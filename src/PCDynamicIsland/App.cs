@@ -56,6 +56,9 @@ public sealed class App : Application
     private DiscordVoiceModule _discord = null!;
     private AutoAssistModule _assist = null!;
     private VolumeModule _volume = null!;
+    private bool _away;
+    private readonly Dictionary<Cue, DateTime> _cueLast = new();
+    private readonly AwayDigest _awayDigest = new();
     private DateTime? _callStart;
     private readonly List<string> _missed = new();
     private readonly DispatcherTimer _callTick = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -93,12 +96,12 @@ public sealed class App : Application
         _clip = new ClipboardModule(); _focus = new FocusTimerModule();
         _sysStats = new SystemStatsModule(); _privacy = new PrivacyModule(); _reminders = new ReminderModule();
         _update = new UpdateModule(); _adaptive = new AdaptiveModule(); _gpu = new GpuStatsModule(); _bright = new BrightnessModule(); _mouse = new MouseBatteryModule(); _headset = new HeadsetBatteryModule();
-        _calendar = new CalendarModule(); _lyrics = new LyricsModule(); _football = new FootballModule(); _thermal = new ThermalModule(); var appAware = new AppAwareModule(); _usage = new UsageModule(); _discord = new DiscordVoiceModule(); _assist = new AutoAssistModule(); var care = new SystemCareModule();
+        _calendar = new CalendarModule(); _lyrics = new LyricsModule(); _football = new FootballModule(); _thermal = new ThermalModule(); var appAware = new AppAwareModule(); _usage = new UsageModule(); _discord = new DiscordVoiceModule(); _assist = new AutoAssistModule(); var care = new SystemCareModule(); var away = new AwayModule();
         _arbiter = new MediaArbiter(_bus);
         _arbiter.Register(SpotifyModule.ProviderId, spotify);
         _arbiter.Register(VlcModule.ProviderId, vlc);
         _arbiter.Register(BraveBridgeModule.ProviderId, brave);
-        _modules = new IIslandModule[] { spotify, vlc, brave, volume, toast, _battery, _network, _weather, _clip, _focus, _sysStats, _privacy, _reminders, _adaptive, _update, _gpu, _bright, _mouse, _headset, _calendar, _lyrics, _football, _thermal, appAware, _usage, _discord, _assist, care };
+        _modules = new IIslandModule[] { spotify, vlc, brave, volume, toast, _battery, _network, _weather, _clip, _focus, _sysStats, _privacy, _reminders, _adaptive, _update, _gpu, _bright, _mouse, _headset, _calendar, _lyrics, _football, _thermal, appAware, _usage, _discord, _assist, care, away };
 
         _island = new IslandWindow(_s, _arbiter) { PeakProvider = volume.GetPeak, AppPeakProvider = volume.GetPeakFor };
         _mgr = new SmartExpansionManager(_s, _island);
@@ -159,11 +162,13 @@ public sealed class App : Application
         _bus.Subscribe<AppThemeChanged>(a => UI(() => { _island.SetAppTheme(a.Theme, a.Argb); GuardFocus(a); }));
         _bus.Subscribe<SummaryDue>(d => UI(() => _mgr.Submit(SummaryCard(d.Summary))));
         _bus.Subscribe<DiscordVoiceChanged>(d => UI(() => OnVoice(d)));
-        _bus.Subscribe<BreakDue>(b => UI(() => _mgr.Submit(BreakCard(b.Streak))));
+        _bus.Subscribe<BreakDue>(b => UI(() => { _mgr.Submit(BreakCard(b.Streak)); Play(Cue.Break); }));
         _bus.Subscribe<MorningDue>(_ => UI(() => _mgr.Submit(MorningCard())));
         _bus.Subscribe<DownloadFinished>(d => UI(() => OnDownload(d)));
         _mgr.Gate = r =>
         {
+            // away: nothing pops up to an empty room; it's collected for the welcome-back card
+            if (_away && _s.AwayDigest) { _awayDigest.Add(r); return false; }
             if (!_onCall || !_s.AutoQuietOnCall || CallQuiet.Allows(r)) return true;
             // held back during the call: remember what mattered for the recap afterwards
             string line = MissedRecap.Line(r);
@@ -171,6 +176,7 @@ public sealed class App : Application
             return false;
         };
         _callTick.Tick += (_, _) => UpdateBadge();
+        _bus.Subscribe<AwayChanged>(a => UI(() => OnAway(a)));
         _bus.Subscribe<HabitSuggestion>(h => UI(() => _mgr.Submit(HabitCard(h))));
         _bus.Subscribe<FocusHourDue>(_ => UI(() => { if (_s.FocusTimer) _mgr.Submit(FocusHourCard()); }));
         _bus.Subscribe<LateNightNote>(n => UI(() => _mgr.Submit(new IslandRequest(IslandKind.Notification, 2, "late:" + n.Nights, 7,
@@ -186,7 +192,7 @@ public sealed class App : Application
             n.Issue == NetIssue.RouterDown ? "No connection to your router" : "Internet is down", NetDoctor.Explain(n.Issue, n.PingMs), Glyph: "\uF384"))));
         _bus.Subscribe<NetBack>(b => UI(() => _mgr.Submit(new IslandRequest(IslandKind.Notification, 2, "netback:" + DateTime.Now.Ticks, 5,
             "Back online", $"The internet was gone for {Formatters.Duration(b.Down)}", Glyph: "\uE701"))));
-        _bus.Subscribe<FootballLineups>(x => UI(() => { if (_s.FootballEnabled) _mgr.Submit(MoreCards.Prematch(x.Match, x.Home, x.Away) with { Title = "Line-ups are out", Priority = 3 }); }));
+        _bus.Subscribe<FootballLineups>(x => UI(() => { if (_s.FootballEnabled) { _mgr.Submit(MoreCards.Prematch(x.Match, x.Home, x.Away) with { Title = "Line-ups are out", Priority = 3 }); Play(Cue.Whistle); } }));
         _bus.Subscribe<FootballUpdated>(_ => UI(() =>
         {
             if (_island.IsShowingWidget(IslandKind.Football) && !_fbTable) _island.RefreshWidget(FootballCard());
@@ -214,6 +220,7 @@ public sealed class App : Application
             0, false, d.Kind == "disconnected" ? "\uE7F6" : "\uE7F5"))));
         _bus.Subscribe<NotificationPosted>(n =>
         {
+            if (n.Source == "reminder") UI(() => Play(Cue.Reminder));
             if (_s.NotificationHistoryEnabled) _history.Add(n.Title, n.Message, n.Source);
             UI(() =>
             {
@@ -389,6 +396,7 @@ public sealed class App : Application
             case "summary": _mgr.Show(BuildCard(IslandKind.Summary), false); break;
             case "discord": _mgr.Show(BuildCard(IslandKind.Discord), true); break;
             case "note": OpenQuickInput(); break;
+            case "table": _mgr.Show(BuildCard(IslandKind.Football), true); ShowTable(); break;
             case "notes": OpenNotes(); break;
             case "look-next": _lookBump++; UpdateLook(true); break;
             case var c when c.StartsWith("timer-", StringComparison.Ordinal):
@@ -517,7 +525,7 @@ public sealed class App : Application
         if (_timer.TakeFinished(now))
         {
             _timerTick.Stop();
-            try { System.Media.SystemSounds.Exclamation.Play(); } catch { }
+            Play(Cue.Timer);
             _bus.Publish(new NotificationPosted("Time's up", $"{label} timer finished", "timer", 10));
         }
         if (_island.IsShowingWidget(IslandKind.Timer)) _island.RefreshWidget(TimerCard());
@@ -685,6 +693,7 @@ public sealed class App : Application
         if (!_s.DownloadCards) return;
         string name = System.IO.Path.GetFileName(d.Path);
         if (_s.ShelfEnabled) _shelf.Add(new[] { d.Path });          // ready to drag straight out of the island
+        Play(Cue.Pop);
         _mgr.Submit(new IslandRequest(IslandKind.Shelf, 2, "dl:" + d.Path, 9, Formatters.Truncate(name, 38),
             $"{Downloads.Kind(d.Path)} · {Formatters.Size(d.Size)} · downloaded" + (_s.ShelfEnabled ? " · drag it from the icon" : ""), Glyph: "",
             Action1: "Open", OnAction1: () => Launch(d.Path, null),
@@ -705,6 +714,38 @@ public sealed class App : Application
         _island.SetCompactNetwork(chip);
     }
 
+    // ------------------------------------------------------------------ sounds
+    /// <summary>Plays one of the island's own sounds if the moment allows it (not on a call, not at night, not while away...).</summary>
+    private void Play(Cue c)
+    {
+        var (play, gain) = SoundCues.Decide(c, _s.SoundCues, _onCall, _focusSnap is { Run: FocusRun.Running }, _away, DateTime.Now.Hour, _s.QuietHoursStart, _s.QuietHoursEnd);
+        if (!play || !SoundCues.NotRepeated(c, DateTime.UtcNow, _cueLast)) return;
+        double vol = Math.Clamp(_s.SoundVolume, 0, 100) / 100.0 * gain;
+        _ = System.Threading.Tasks.Task.Run(() =>
+        {
+            try { using var ms = new System.IO.MemoryStream(SoundCues.Wav(c, vol)); using var p = new System.Media.SoundPlayer(ms); p.PlaySync(); }
+            catch (Exception ex) { Logger.Info("Sound cue failed: " + ex.GetType().Name); }
+        });
+    }
+
+    // ------------------------------------------------------------------ away mode
+    private void OnAway(AwayChanged a)
+    {
+        if (a.Away) { _away = true; _awayDigest.Clear(); return; }
+        _away = false;
+        if (!_awayDigest.Any) return;
+        var lines = _awayDigest.Lines();
+        string took = a.Duration.TotalMinutes >= 1 ? " · " + Formatters.Duration(a.Duration) : "";
+        _mgr.Submit(WelcomeBackCard(_awayDigest.Headline(), lines, took));
+        Play(Cue.Welcome);
+        _awayDigest.Clear();
+    }
+
+    private IslandRequest WelcomeBackCard(string headline, IReadOnlyList<string> lines, string took) =>
+        new(IslandKind.Summary, 3, "away:" + DateTime.Now.Ticks, 15, "While you were away" + took, headline,
+            Glyph: "\uE823", Body: string.Join("\n", lines), Expandable: lines.Count > 2,
+            Action1: lines.Count > 0 ? "History" : "", OnAction1: () => _mgr.Show(BuildCard(IslandKind.History), true));
+
     // ------------------------------------------------------------------ calls, smart clipboard, learned habits, care
     private void OnCallChanged(bool on, string app)
     {
@@ -718,7 +759,7 @@ public sealed class App : Application
             if (_missed.Count > 0 && _s.AutoQuietOnCall)
             {
                 var lines = _missed.ToList(); _missed.Clear();
-                _mgr.Submit(new IslandRequest(IslandKind.History, 3, "missed:" + DateTime.Now.Ticks, 12,
+                _mgr.Submit(new IslandRequest(IslandKind.Summary, 3, "missed:" + DateTime.Now.Ticks, 12,
                     "While you were on the call", lines[0] + (dur.TotalMinutes >= 1 ? $"  ·  call {Formatters.Duration(dur)}" : ""),
                     Glyph: "\uE81C", Body: string.Join("\n", lines.Skip(1))));
             }
@@ -842,7 +883,7 @@ public sealed class App : Application
     private void OnPrematch(FootballPrematch p)
     {
         if (!_s.FootballEnabled || !_s.FootballPrematch) return;
-        if (Football.IsFollowed(p.Match, _s.FootballTeams)) { _mgr.Submit(MoreCards.Prematch(p.Match, p.Home, p.Away)); UpdateBadge(); return; }
+        if (Football.IsFollowed(p.Match, _s.FootballTeams)) { _mgr.Submit(MoreCards.Prematch(p.Match, p.Home, p.Away)); Play(Cue.Whistle); UpdateBadge(); return; }
         if (!string.IsNullOrWhiteSpace(_s.FootballTeams) || !_s.FootballAlertAll) return;
         _preQueue.Add(p);
         _preFlush ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
@@ -865,6 +906,7 @@ public sealed class App : Application
         if (!_s.FootballEnabled || (!_s.FootballAlertAll && !mine)) return;
         var card = c.Kind == "goal" && c.Goal != null ? MoreCards.Goal(c.Match, c.Goal) : MoreCards.MatchUpdate(c);
         if (c.Kind == "goal") _history.Add(card.Title, card.Subtitle, "football");
+        Play(c.Kind == "goal" ? Cue.Goal : c.Kind is "kickoff" or "fulltime" ? Cue.Whistle : Cue.Pop);
         _mgr.Submit(card);
         UpdateBadge();
     }
@@ -939,9 +981,11 @@ public sealed class App : Application
             (new IslandRequest(IslandKind.Clipboard, 3, "demo:otp", 4, "482 913", "Verification code · copied, ready to paste", Glyph: "\uE72E", Action1: "Copy code"), 4),
             (new IslandRequest(IslandKind.Clipboard, 3, "demo:meet", 4, "Zoom link copied", "https://us02web.zoom.us/j/88123456789", Glyph: "\uE8AA", Action1: "Join"), 4),
             (HabitCard(new HabitSuggestion("Gaming night?", new[] { ("Spotify", ""), ("Discord", ""), ("VALORANT", "") })), 4),
-            (new IslandRequest(IslandKind.History, 3, "demo:missed", 4, "While you were on the call", "⚽ LIV 2-1 EVE · Mohamed Salah 67'  ·  call 42m",
+            (new IslandRequest(IslandKind.Summary, 3, "demo:missed", 4, "While you were on the call", "⚽ LIV 2-1 EVE · Mohamed Salah 67'  ·  call 42m",
                 Glyph: "\uE81C", Body: "🔔 Omar: are you coming tonight?"), 4.5),
             (new IslandRequest(IslandKind.Notification, 3, "demo:net", 4, "Internet is down", NetDoctor.Explain(NetIssue.IspDown, 0), Glyph: "\uF384"), 4),
+            (WelcomeBackCard("4 notifications · 1 goal · 1 download", new[] { "WhatsApp ×3 · Omar: are you coming tonight?", "Discord · Sara: gg",
+                "⚽ LIV 2-1 EVE · Mohamed Salah 67'", "📥 PCDynamicIsland-win-x64-v0.7.6.zip" }, " · 23m"), 5),
             (MorningCard(), 4.5),
             (BreakCard(TimeSpan.FromMinutes(52)), 4),
             (new IslandRequest(IslandKind.Shelf, 2, "dl:demo", 4, "PCDynamicIsland-win-x64-v0.6.0.zip", "Archive · 73.5 MB · downloaded · drag it from the icon", Glyph: "",
@@ -962,6 +1006,8 @@ public sealed class App : Application
             t.Interval = TimeSpan.FromSeconds(secs + 0.1);
             _mgr.Show(c with { Seconds = secs }, false);
             if (c.Kind == IslandKind.Discord) DemoSpeaking();
+            if (c.Match?.Kind == MatchViewKind.Goal && i == cards.FindIndex(x => x.Card.Match?.Kind == MatchViewKind.Goal) + 1) Play(Cue.Goal);   // hear it once
+            if (c.Key.StartsWith("away:", StringComparison.Ordinal)) Play(Cue.Welcome);
         }
         t.Tick += (_, _) => Next();
         Next(); t.Start();

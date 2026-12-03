@@ -52,6 +52,9 @@ public partial class IslandWindow : Window, IIslandPresenter
     private CompactStyle _cstyle = (CompactStyle)(-1);
     private AppTheme? _appTheme; private Color? _appColor; private Color? _chromeColor;
     private bool _privMic, _privCam;
+    private readonly ScaleTransform _pillScale = new(1, 1);
+    private readonly TranslateTransform _pillShift = new();
+    private string? _lastTrackTitle;
     private LiveActivity? _bubble; private Action? _bubbleClick; private bool _bubbleShown; private double _bubbleBaseX;
     private readonly DispatcherTimer _styleTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     private RotateTransform? _neonRot;
@@ -112,6 +115,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         };
 
         Pill.BorderBrush = _border;
+        Pill.RenderTransform = new TransformGroup { Children = { _pillScale, _pillShift } };
         ProgressFill.Background = _accent; VolFill.Background = _accent;
         StatusText.Foreground = _accent; CompactViz.Fill = _accent; MediaViz.Fill = _accent;
         Pill.SizeChanged += (_, _) => ApplyCorners();
@@ -603,6 +607,47 @@ public partial class IslandWindow : Window, IIslandPresenter
             default: Transition(IslandMode.Media); break;
         }
         PlayOpenEffect(r);
+        PlayContentEntrance();
+    }
+
+    /// <summary>Card content arrives in a little sequence: the icon pops, then title, subtitle, details and buttons slide in one
+    /// after another. Live refreshes of the same card don't replay it.</summary>
+    private void PlayContentEntrance()
+    {
+        if (_effectsReduced) return;
+        if (_mode == IslandMode.Widget && WidgetContent.Visibility == Visibility.Visible)
+        {
+            int i = 0;
+            Enter(WidgetTile, 0, 0, i++, pop: true);
+            Enter(WidgetTitle.Visibility == Visibility.Visible ? WidgetTitle : WidgetDual, 14, 0, i++);
+            Enter(WidgetSub, 14, 0, i++);
+            Enter(WidgetBody, 0, 6, i++);
+            Enter(WidgetBarHost, 0, 0, i++);
+            Enter(WidgetBtn1, 10, 0, i++); Enter(WidgetBtn2, 10, 0, i++);
+        }
+        else if (_mode == IslandMode.Widget) { Enter(MatchBtns, 10, 0, 6); }
+        else if (_mode == IslandMode.Notice) { int i = 0; Enter(NoticeGlyph, 0, 0, i++, pop: true); Enter(NoticeTitle, 14, 0, i++); Enter(NoticeMsg, 14, 0, i++); }
+    }
+
+    private void Enter(UIElement e, double dx, double dy, int order, bool pop = false)
+    {
+        if (e.Visibility != Visibility.Visible) return;
+        var begin = TimeSpan.FromMilliseconds((150 + order * 55) / Speed);
+        var d = TimeSpan.FromMilliseconds((pop ? 420 : 320) / Speed);
+        var tr = new TranslateTransform(dx, dy); var sc = new ScaleTransform(pop ? 0.55 : 1, pop ? 0.55 : 1);
+        e.RenderTransformOrigin = new Point(0.5, 0.5);
+        e.RenderTransform = new TransformGroup { Children = { sc, tr } };
+        e.Opacity = 0;
+        e.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, d) { BeginTime = begin, EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        if (dx != 0) tr.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(dx, 0, d) { BeginTime = begin, EasingFunction = ease });
+        if (dy != 0) tr.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(dy, 0, d) { BeginTime = begin, EasingFunction = ease });
+        if (pop)
+        {
+            var back = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.55 };
+            sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.55, 1, d) { BeginTime = begin, EasingFunction = back });
+            sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.55, 1, d) { BeginTime = begin, EasingFunction = back });
+        }
     }
 
     // ------------------------------------------------------------------ opening effects, ambience, privacy dots, live bubble
@@ -619,12 +664,16 @@ public partial class IslandWindow : Window, IIslandPresenter
                 uint lc = r.Match?.League.Argb ?? 0xFFFFFFFF;
                 var c = Color.FromRgb((byte)(lc >> 16), (byte)(lc >> 8), (byte)lc);
                 Ring(c, 0.18); Ring(c, 0.42);
+                // the island takes the hit as the GOAL banner lands
+                var shake = new DoubleAnimationUsingKeyFrames { BeginTime = TimeSpan.FromMilliseconds(300 / Speed + 900) };
+                double[] xs = { 0, -4, 4, -3, 3, -1.5, 1.5, 0 };
+                for (int i = 0; i < xs.Length; i++) shake.KeyFrames.Add(new LinearDoubleKeyFrame(xs[i], KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(i * 45))));
+                _pillShift.BeginAnimation(TranslateTransform.XProperty, shake);
                 break;
             }
             case OpenEffect.Pulse:
             {
-                var st = new ScaleTransform(1, 1);
-                Pill.RenderTransform = st;
+                var st = _pillScale;
                 var a = new DoubleAnimationUsingKeyFrames { BeginTime = TimeSpan.FromMilliseconds(380 / Speed) };
                 a.KeyFrames.Add(new EasingDoubleKeyFrame(1.045, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(130)), new SineEase { EasingMode = EasingMode.EaseOut }));
                 a.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(420)), new ElasticEase { Oscillations = 1, Springiness = 5 }));
@@ -687,7 +736,12 @@ public partial class IslandWindow : Window, IIslandPresenter
             var c = Color.FromRgb((byte)(a.Argb >> 16), (byte)(a.Argb >> 8), (byte)a.Argb);
             BubbleText.Text = a.Text;
             BubbleGlyph.Text = image == null ? a.Glyph : "";
-            if (image != null) { var ib = new ImageBrush(image) { Stretch = Stretch.UniformToFill }; ib.Freeze(); BubbleDisc.Fill = ib; }
+            // crests sit whole on a light disc (dark crests stay visible); avatars and artwork fill the circle
+            bool crest = image != null && a.Opens == IslandKind.Football;
+            BubbleCrest.Source = crest ? image : null;
+            BubbleCrest.Visibility = crest ? Visibility.Visible : Visibility.Collapsed;
+            if (crest) BubbleDisc.Fill = new SolidColorBrush(Color.FromArgb(0xF5, 0xFF, 0xFF, 0xFF));
+            else if (image != null) { var ib = new ImageBrush(image) { Stretch = Stretch.UniformToFill }; ib.Freeze(); BubbleDisc.Fill = ib; }
             else BubbleDisc.Fill = new SolidColorBrush(Color.FromArgb(0x38, c.R, c.G, c.B));
             BubbleRing.Stroke = new SolidColorBrush(c);
             BubbleRing.Data = a.Progress >= 0 ? RingGeometry(Math.Clamp(a.Progress, 0, 1)) : null;
@@ -756,7 +810,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         outAnim.Completed += (_, _) =>
         {
             if (token != _swapToken) return;
-            _widgetExpanded = false; UpdateWidget(r); Transition(IslandMode.Widget);
+            _widgetExpanded = false; UpdateWidget(r); Transition(IslandMode.Widget); PlayContentEntrance();
             WidgetPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220 / Speed)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
         };
         WidgetPanel.BeginAnimation(OpacityProperty, outAnim);
@@ -961,18 +1015,29 @@ public partial class IslandWindow : Window, IIslandPresenter
         if (v.Kind == MatchViewKind.Goal && v.Goal != null && _s.FootballPhotos) Apply(FootballImages.PlayerAsync(v.Goal, m), b => Board.Photo = b);
     }
 
+    private static string Strip(string s) => new string(s.Where(c => !char.IsDigit(c)).ToArray());
+
     /// <summary>Picture before the badge text (team crest, speaker's avatar); null hides it.</summary>
     public void SetCompactBadgeIcon(ImageSource? icon)
     {
         if (ReferenceEquals(BadgeIcon.Source, icon)) return;
         BadgeIcon.Source = icon;
-        BadgeIcon.Visibility = icon == null ? Visibility.Collapsed : Visibility.Visible;
+        BadgeIconDisc.Visibility = icon == null ? Visibility.Collapsed : Visibility.Visible;
         RefreshChips();
     }
 
     /// <summary>Small text in the compact pill (focus countdown). null clears it.</summary>
     public void SetCompactBadge(string? text, bool dim = false)
     {
+        string? old = _badge;
+        bool clock = (text ?? "").Contains(':');
+        // a new thing, or a changed score / label: pop it in (a ticking clock doesn't jump every second)
+        if (!_effectsReduced && !string.IsNullOrEmpty(text) && text != old && (old == null || !clock || Strip(old) != Strip(text)))
+        {
+            var tr = new TranslateTransform(0, 7); CompactBadge.RenderTransform = tr;
+            tr.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(7, 0, TimeSpan.FromMilliseconds(320)) { EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.5 } });
+            CompactBadge.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260)));
+        }
         _badge = string.IsNullOrEmpty(text) ? null : text;
         CompactBadge.Text = _badge ?? "";
         CompactBadge.Opacity = dim ? 0.55 : 1;
@@ -1156,7 +1221,22 @@ public partial class IslandWindow : Window, IIslandPresenter
         _info = info;
         bool hasTitle = info.HasSession && !string.IsNullOrEmpty(info.Title);
         string src = string.IsNullOrEmpty(info.SourceName) ? "Media" : info.SourceName;
-        TitleText.Text = hasTitle ? info.Title : info.HasSession ? src : "Nothing playing";
+        string newTitle = hasTitle ? info.Title : info.HasSession ? src : "Nothing playing";
+        if (newTitle != _lastTrackTitle && _lastTrackTitle != null && !_effectsReduced && _mode == IslandMode.Media)
+        {
+            // next song: title and artist glide in, the artwork gives a small bounce
+            foreach (var (el, dl) in new (FrameworkElement, int)[] { (TitleText, 0), (ArtistText, 60) })
+            {
+                var tr = new TranslateTransform(18, 0); el.RenderTransform = tr;
+                tr.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(18, 0, TimeSpan.FromMilliseconds(360)) { BeginTime = TimeSpan.FromMilliseconds(dl), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                el.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(320)) { BeginTime = TimeSpan.FromMilliseconds(dl) });
+            }
+            var asc = new ScaleTransform(0.9, 0.9); ArtBorder.RenderTransformOrigin = new Point(0.5, 0.5); ArtBorder.RenderTransform = asc;
+            var pop = new DoubleAnimation(0.9, 1, TimeSpan.FromMilliseconds(420)) { EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.5 } };
+            asc.BeginAnimation(ScaleTransform.ScaleXProperty, pop); asc.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
+        }
+        _lastTrackTitle = newTitle;
+        TitleText.Text = newTitle;
         ArtistText.Text = hasTitle ? info.Artist : info.HasSession ? "Nothing playing" : "Play something in Spotify, a browser or VLC";
         if (_lyricsKey != TrackKey) { _lyrics = null; _lyricsKey = ""; }
         if (_lyrics == null || !_s.LyricsEnabled) RestoreStatus(); else _lyricIdx = -2;

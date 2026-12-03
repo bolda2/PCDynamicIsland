@@ -44,6 +44,12 @@ public sealed class AppSettings
     public int LookIndex { get; set; }                    // the look used in Fixed mode (index into Looks.All)
     public int CompactStyleMode { get; set; } = -1;       // resting pill style: -1 = rotate every 20 min, else a CompactStyle index
     public bool AppAwareLook { get; set; } = true;
+    public bool SoundCues { get; set; } = true;           // the island's own short sounds (goal, reminder, timer, download, welcome back)
+    public int SoundVolume { get; set; } = 60;
+    public int QuietHoursStart { get; set; } = 23;        // at night only timers and reminders make a sound (quietly)
+    public int QuietHoursEnd { get; set; } = 8;
+    public bool AwayDigest { get; set; } = true;          // while you are away (locked / no input) hold everything back, then one summary
+    public int AwayMinutes { get; set; } = 5;
     public bool NetChipSmart { get; set; } = true;
     public bool SmartClipboard { get; set; } = true;      // understands copied codes, meeting links, tracking numbers, prices (on this PC only)
     public bool ClipTranslate { get; set; }               // translate copied English sentences to Arabic (sends the sentence to MyMemory) - off by default

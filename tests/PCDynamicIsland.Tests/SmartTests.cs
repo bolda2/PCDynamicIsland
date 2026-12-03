@@ -150,3 +150,85 @@ public class CrestTests
         Assert.Null(MoreCards.Table(Leagues.Find("eng.1"), null, () => { }).Match);       // loading: plain card
     }
 }
+
+public class AwayTests
+{
+    [Fact]
+    public void Tracker_LockOrIdleMeansAwayInputMeansBack()
+    {
+        var t = new AwayTracker(); var now = DateTime.UtcNow;
+        Assert.Equal(AwayChange.None, t.Update(60, false, now, 5).Change);
+        Assert.Equal(AwayChange.Left, t.Update(1, true, now, 5).Change);              // locked
+        Assert.Equal(AwayChange.None, t.Update(400, true, now.AddMinutes(10), 5).Change);
+        var back = t.Update(2, false, now.AddMinutes(23), 5);
+        Assert.Equal(AwayChange.Back, back.Change); Assert.Equal(23, back.Duration.TotalMinutes, 3);
+        Assert.Equal(AwayChange.Left, t.Update(301, false, now.AddMinutes(40), 5).Change);   // idle 5 min
+        var b2 = t.Update(1, false, now.AddMinutes(50), 5);
+        Assert.Equal(15.0, b2.Duration.TotalMinutes, 1);                                     // counted from the last input
+        Assert.Equal(AwayChange.None, new AwayTracker().Update(9999, false, now, 0).Change);  // 0 = only when locked
+    }
+
+    [Fact]
+    public void Digest_GroupsWhatHappened()
+    {
+        var d = new AwayDigest();
+        Assert.False(d.Any);
+        d.Add(new IslandRequest(IslandKind.Notification, 2, "n:WhatsApp|Omar|hi", 4, "Omar", "hi"));
+        d.Add(new IslandRequest(IslandKind.Notification, 2, "n:WhatsApp|Omar|are you coming?", 4, "Omar", "are you coming?"));
+        d.Add(new IslandRequest(IslandKind.Notification, 2, "n:Discord|Sara|gg", 4, "Sara", "gg"));
+        d.Add(new IslandRequest(IslandKind.Notification, 2, "n:reminder|Call mum|", 4, "Call mum"));
+        d.Add(new IslandRequest(IslandKind.Notification, 2, "n:reminder-set|Reminder set|", 4, "Reminder set"));
+        d.Add(new IslandRequest(IslandKind.Shelf, 2, "dl:C:/x.zip", 9, "x.zip"));
+        d.Add(new IslandRequest(IslandKind.Track, 1, "track:1", 4, "Song"));                 // songs are not news
+        var m = new FootballMatch("1", "eng.1", "Liverpool", "LIV", 1, 2, "Everton", "EVE", 2, 1, "in", "", "67'", "", DateTime.UtcNow, Array.Empty<GoalInfo>(), Array.Empty<CardInfo>());
+        d.Add(MoreCards.Goal(m, new GoalInfo("Mohamed Salah", "67'", true, false, false)));
+        Assert.True(d.Any);
+        Assert.Equal("3 notifications · 1 goal · 1 download · 1 reminder", d.Headline());
+        var lines = d.Lines();
+        Assert.Equal("WhatsApp ×2 · Omar: are you coming?", lines[0]);
+        Assert.Contains("Discord · Sara: gg", lines);
+        Assert.Contains(lines, l => l.StartsWith("⚽ LIV 2-1 EVE"));
+        Assert.Contains("⏰ Call mum", lines);
+        Assert.Contains("📥 x.zip", lines);
+        d.Clear(); Assert.False(d.Any);
+    }
+}
+
+public class SoundTests
+{
+    [Fact]
+    public void Cues_StayQuietWhenTheyShould()
+    {
+        Assert.Equal((true, 1.0), SoundCues.Decide(Cue.Goal, true, false, false, false, 20, 23, 8));
+        Assert.False(SoundCues.Decide(Cue.Goal, false, false, false, false, 20, 23, 8).Play);       // turned off
+        Assert.False(SoundCues.Decide(Cue.Goal, true, true, false, false, 20, 23, 8).Play);         // on a call
+        Assert.True(SoundCues.Decide(Cue.Reminder, true, true, false, false, 20, 23, 8).Play);      // ...but a reminder still speaks, softly
+        Assert.False(SoundCues.Decide(Cue.Pop, true, false, true, false, 20, 23, 8).Play);          // focus session
+        Assert.False(SoundCues.Decide(Cue.Goal, true, false, false, false, 1, 23, 8).Play);         // night
+        Assert.Equal(0.55, SoundCues.Decide(Cue.Timer, true, false, false, false, 1, 23, 8).Gain);
+        Assert.False(SoundCues.Decide(Cue.Timer, true, false, false, true, 20, 23, 8).Play);        // nobody there
+        Assert.True(SoundCues.IsQuietHour(23, 23, 8)); Assert.True(SoundCues.IsQuietHour(7, 23, 8)); Assert.False(SoundCues.IsQuietHour(8, 23, 8));
+        Assert.False(SoundCues.IsQuietHour(3, 8, 8));
+        var last = new System.Collections.Generic.Dictionary<Cue, DateTime>(); var t = DateTime.UtcNow;
+        Assert.True(SoundCues.NotRepeated(Cue.Goal, t, last));
+        Assert.False(SoundCues.NotRepeated(Cue.Goal, t.AddSeconds(2), last));
+        Assert.True(SoundCues.NotRepeated(Cue.Pop, t.AddSeconds(2), last));
+    }
+
+    [Fact]
+    public void Cues_AreValidShortWavFiles()
+    {
+        foreach (Cue c in Enum.GetValues<Cue>())
+        {
+            var wav = SoundCues.Wav(c, 0.6);
+            Assert.Equal((byte)'R', wav[0]); Assert.Equal((byte)'W', wav[8]);
+            int data = BitConverter.ToInt32(wav, 40);
+            Assert.Equal(wav.Length - 44, data);
+            double seconds = data / 2.0 / SoundCues.Rate;
+            Assert.InRange(seconds, 0.1, 1.2);
+            short max = 0; for (int i = 44; i < wav.Length; i += 2) max = Math.Max(max, Math.Abs(BitConverter.ToInt16(wav, i)));
+            Assert.InRange(max, 5000, 16000);                    // audible but never harsh
+        }
+        Assert.True(SoundCues.Wav(Cue.Goal, 0).Skip(44).All(b => b == 0));
+    }
+}

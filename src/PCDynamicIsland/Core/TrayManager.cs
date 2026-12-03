@@ -62,7 +62,7 @@ public sealed class TrayManager : IDisposable
                                                  ("System (CPU / RAM)", "system"), ("Notification history", "history"),
                                                  ("GPU", "gpu"), ("Brightness", "brightness"), ("App launcher", "launcher"), ("Updates", "update"), ("Mouse battery", "mouse"), ("Headphones battery", "headset"),
                                                  ("Next meeting", "calendar"), ("File shelf", "shelf"), ("Quick timer", "timer"),
-                                                 ("Live football", "football"), ("Temperatures", "thermal"), ("Discord voice", "discord"), ("Today's summary", "summary"), ("Quick note / reminder (Ctrl+Alt+N)", "note"), ("My notes", "notes"), ("Preview all effects", "fx-demo") })
+                                                 ("Live football", "football"), ("League table", "table"), ("Temperatures", "thermal"), ("Discord voice", "discord"), ("Today's summary", "summary"), ("Quick note / reminder (Ctrl+Alt+N)", "note"), ("My notes", "notes"), ("Preview all effects", "fx-demo") })
                 widgets.DropDownItems.Add(label, null, (_, _) => widgetCommand(cmd));
             widgets.DropDownItems.Add(new ToolStripSeparator());
             widgets.DropDownItems.Add("Focus: start / pause", null, (_, _) => widgetCommand("focus-toggle"));

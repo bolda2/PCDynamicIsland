@@ -144,3 +144,13 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
   "hotter than usual for this app" (needs Argus Monitor's data).
 - **Care**: drive almost full (with how much sits in old downloads), internet doctor (router or provider?) and "back online".
 - **Football**: your teams' line-ups as soon as they're published (~1 hour before), a quiet match-day countdown with the crest.
+
+## v0.8 — away mode, animations everywhere, the island's own sounds
+
+- **Away mode**: lock the screen or step away (5 min, adjustable) and nothing pops up to an empty room; when you're back one card tells
+  what happened - messages per app with the latest one, goals and results, downloads, reminders - and how long you were gone.
+- **Animations**: every card's content arrives in sequence (icon pop, title, details, buttons), the next song glides in, the compact
+  badge pops on a new score, and the island shakes as the GOAL banner lands.
+- **Sounds** (synthesized, no files): goal, kick-off whistle, reminder bells, timer, download pop, welcome back, break.
+  Smart: during calls / focus / at night only timers and reminders speak (softly); nothing while you're away.
+- **Crests that always show**: every crest sits on a light disc (dark crests like Spurs' were invisible on black); tray > League table.

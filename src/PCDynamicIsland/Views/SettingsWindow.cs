@@ -570,6 +570,12 @@ public sealed class SettingsWindow : Window
 
         // ---------------- Smart features
         Section("Smart features", "", "When the island opens by itself, notifications and battery-friendly behaviour.");
+        Toggle("Island sounds (goal, reminder, timer, download, welcome back; quiet during calls, focus and at night)", () => _s.SoundCues, v => _s.SoundCues = v);
+        Slider("Sound volume", 0, 100, 5, () => _s.SoundVolume, v => _s.SoundVolume = (int)Math.Round(v), "{0:0}%");
+        Slider("Night starts (only timers / reminders sound)", 18, 24, 1, () => _s.QuietHoursStart, v => _s.QuietHoursStart = (int)Math.Round(v) % 24, "{0:00}:00");
+        Slider("Night ends", 5, 11, 1, () => _s.QuietHoursEnd, v => _s.QuietHoursEnd = (int)Math.Round(v), "{0:00}:00");
+        Toggle("Away mode (screen locked or no input: nothing pops up; one summary of what happened when you're back)", () => _s.AwayDigest, v => _s.AwayDigest = v);
+        Slider("Away after no input for", 2, 30, 1, () => _s.AwayMinutes, v => _s.AwayMinutes = (int)Math.Round(v), "{0:0} min");
         Toggle("Quiet during calls (while the microphone is in use only meetings, timers, reminders and warnings pop up)", () => _s.AutoQuietOnCall, v => _s.AutoQuietOnCall = v);
         Toggle("Lower music and videos during calls (the call itself is never touched), restore afterwards", () => _s.CallDucking, v => _s.CallDucking = v);
         Toggle("Smart clipboard (copied codes, meeting links, tracking numbers and prices get a helpful card; on this PC only)", () => _s.SmartClipboard, v => _s.SmartClipboard = v);

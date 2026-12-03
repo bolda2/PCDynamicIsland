@@ -28,6 +28,13 @@ public sealed class MatchBoard : FrameworkElement
     public void SetTeamLogo(string teamId, ImageSource img) { _teamLogos[teamId] = img; if (!_running) UpdateRunning(); InvalidateVisual(); }
     public bool HasTeamLogo(string teamId) => _teamLogos.ContainsKey(teamId);
     private ImageSource? Logo(string id) => id.Length > 0 && _teamLogos.TryGetValue(id, out var i) ? i : null;
+
+    /// <summary>A crest on a light disc: many crests are navy / black on transparent and would vanish on the black island.</summary>
+    private static void Crest(DrawingContext dc, ImageSource img, Point c, double r)
+    {
+        dc.DrawEllipse(B(0xF5FFFFFF), new Pen(B(0x26000000), 0.8), c, r, r);
+        Img(dc, img, new Rect(c.X - r * 0.78, c.Y - r * 0.78, r * 1.56, r * 1.56));
+    }
     private double _photoAt = -1;
 
     private static readonly Dictionary<uint, SolidColorBrush> Brushes = new();
@@ -409,8 +416,8 @@ public sealed class MatchBoard : FrameworkElement
             if (logo != null)
             {
                 double pop = 0.85 + 0.15 * OutBack(P(0.25, 0.5));
-                dc.DrawEllipse(B(Alpha(col, 0.35)), null, new Point(lx + 20, ly + 20), 21 * pop, 21 * pop);
-                Img(dc, logo, new Rect(lx + 20 - 18 * pop, ly + 20 - 18 * pop, 36 * pop, 36 * pop));
+                dc.DrawEllipse(B(Alpha(col, 0.55)), null, new Point(lx + 20, ly + 20), 23 * pop, 23 * pop);
+                Crest(dc, logo, new Point(lx + 20, ly + 20), 20 * pop);
             }
             else { dc.DrawEllipse(B(col), null, new Point(lx + 20, ly + 20), 18, 18); TextMid(dc, home ? m.HomeTag : m.AwayTag, 10, lx + 20, ly + 20, 800, MatchViewLayout.DarkText(col) ? 0xFF111111 : White); }
             double nx = home ? lx + 48 : lx - 8;
@@ -489,8 +496,8 @@ public sealed class MatchBoard : FrameworkElement
             double cx = (x0 + stripR) / 2;
             var hl = Logo(m.HomeId); var al = Logo(m.AwayId);
             double hx = x0 + 14, ax = stripR - 14;
-            if (hl != null) { Img(dc, hl, new Rect(hx - 2, y + 3, 18, 18)); hx += 20; }
-            if (al != null) { Img(dc, al, new Rect(ax - 16, y + 3, 18, 18)); ax -= 20; }
+            if (hl != null) { Crest(dc, hl, new Point(hx + 7, y + 12), 9.5); hx += 21; }
+            if (al != null) { Crest(dc, al, new Point(ax - 7, y + 12), 9.5); ax -= 21; }
             double nameW = cx - 38 - hx - 4;
             TextAt(dc, m.Home, 12.5, hx, y + 3, 600, White, nameW);
             TextAt(dc, m.Away, 12.5, ax, y + 3, 600, White, nameW, 1);
@@ -540,7 +547,7 @@ public sealed class MatchBoard : FrameworkElement
             if (zone != 0) dc.DrawRoundedRectangle(B(zone), null, new Rect(14, y + 2, 3, MatchViewLayout.TableRowH - 7), 1.5, 1.5);
             TextAt(dc, r.Rank.ToString(CultureInfo.InvariantCulture), 11.5, 24, y + 1, 700, r.Rank <= 4 ? White : Dim, 0, 0);
             double nx = 40;
-            if (Logo(r.TeamId) is { } crest) { Img(dc, crest, new Rect(nx, y + 1, 17, 17)); }
+            if (Logo(r.TeamId) is { } crest) Crest(dc, crest, new Point(nx + 8.5, y + 9.5), 9);
             else dc.DrawEllipse(B(0x26FFFFFF), null, new Point(nx + 8.5, y + 9.5), 7, 7);
             TextAt(dc, r.Team, 12, nx + 24, y + 1, 600, White, xP - (nx + 24) - 16);
             TextAt(dc, r.Played.ToString(CultureInfo.InvariantCulture), 11.5, xP, y + 1, 500, Dim, 0, 0);
