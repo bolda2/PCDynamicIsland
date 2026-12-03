@@ -96,14 +96,15 @@ public sealed class App : Application
         _clip = new ClipboardModule(); _focus = new FocusTimerModule();
         _sysStats = new SystemStatsModule(); _privacy = new PrivacyModule(); _reminders = new ReminderModule();
         _update = new UpdateModule(); _adaptive = new AdaptiveModule(); _gpu = new GpuStatsModule(); _bright = new BrightnessModule(); _mouse = new MouseBatteryModule(); _headset = new HeadsetBatteryModule();
-        _calendar = new CalendarModule(); _lyrics = new LyricsModule(); _football = new FootballModule(); _thermal = new ThermalModule(); var appAware = new AppAwareModule(); _usage = new UsageModule(); _discord = new DiscordVoiceModule(); _assist = new AutoAssistModule(); var care = new SystemCareModule(); var away = new AwayModule();
+        _calendar = new CalendarModule(); _lyrics = new LyricsModule(); _football = new FootballModule(); _thermal = new ThermalModule(); var appAware = new AppAwareModule(); _usage = new UsageModule(); _discord = new DiscordVoiceModule(); _assist = new AutoAssistModule(); var care = new SystemCareModule(); var away = new AwayModule(); var spectrum = new SpectrumModule();
         _arbiter = new MediaArbiter(_bus);
         _arbiter.Register(SpotifyModule.ProviderId, spotify);
         _arbiter.Register(VlcModule.ProviderId, vlc);
         _arbiter.Register(BraveBridgeModule.ProviderId, brave);
-        _modules = new IIslandModule[] { spotify, vlc, brave, volume, toast, _battery, _network, _weather, _clip, _focus, _sysStats, _privacy, _reminders, _adaptive, _update, _gpu, _bright, _mouse, _headset, _calendar, _lyrics, _football, _thermal, appAware, _usage, _discord, _assist, care, away };
+        _modules = new IIslandModule[] { spotify, vlc, brave, volume, toast, _battery, _network, _weather, _clip, _focus, _sysStats, _privacy, _reminders, _adaptive, _update, _gpu, _bright, _mouse, _headset, _calendar, _lyrics, _football, _thermal, appAware, _usage, _discord, _assist, care, away, spectrum };
 
-        _island = new IslandWindow(_s, _arbiter) { PeakProvider = volume.GetPeak, AppPeakProvider = volume.GetPeakFor };
+        _island = new IslandWindow(_s, _arbiter) { PeakProvider = volume.GetPeak, AppPeakProvider = volume.GetPeakFor, BandsProvider = spectrum.Bands };
+        _island.SpectrumWanted += spectrum.SetActive;
         _mgr = new SmartExpansionManager(_s, _island);
         _island.Manager = _mgr;
         if (_softwareRendering) _island.EffectsReduced = true;   // graceful degradation: no GPU acceleration -> no visualizer, shorter animations
@@ -170,7 +171,8 @@ public sealed class App : Application
             // away: nothing pops up to an empty room; it's collected for the welcome-back card
             if (_away && _s.AwayDigest) { _awayDigest.Add(r); return false; }
             if (!_onCall || !_s.AutoQuietOnCall || CallQuiet.Allows(r)) return true;
-            // held back during the call: remember what mattered for the recap afterwards
+            // held back during the call: its icon still drops into the island (nothing opens), and it's kept for the recap afterwards
+            if (r.Kind == IslandKind.Notification && _s.DropIn) _island.DropInto(string.IsNullOrEmpty(r.Glyph) ? "\uE8BD" : r.Glyph);
             string line = MissedRecap.Line(r);
             if (line.Length > 0 && !_missed.Contains(line)) { _missed.Add(line); if (_missed.Count > 6) _missed.RemoveAt(0); }
             return false;
@@ -214,10 +216,14 @@ public sealed class App : Application
         _bus.Subscribe<VolumeChanged>(v => UI(() => _mgr.Submit(new IslandRequest(
             IslandKind.Volume, 3, $"vol:{Math.Round(v.Level * 100)}:{v.Muted}", Math.Min(_s.AutoCollapseSeconds, 3),
             v.Device, "", v.Level, v.Muted))));
-        _bus.Subscribe<DeviceChanged>(d => UI(() => _mgr.Submit(new IslandRequest(
+        _bus.Subscribe<DeviceChanged>(d => UI(() =>
+        {
+            if (d.Kind == "connected" && d.Headphones && _s.HeadphonesCard) { HeadphonesConnected(d.Device); return; }
+            _mgr.Submit(new IslandRequest(
             IslandKind.Device, 2, $"dev:{d.Kind}:{d.Device}", 3, d.Device,
             d.Kind switch { "connected" => "Connected", "disconnected" => "Disconnected", _ => "Now playing audio on this device" },
-            0, false, d.Kind == "disconnected" ? "\uE7F6" : "\uE7F5"))));
+            0, false, d.Kind == "disconnected" ? "\uE7F6" : "\uE7F5"));
+        }));
         _bus.Subscribe<NotificationPosted>(n =>
         {
             if (n.Source == "reminder") UI(() => Play(Cue.Reminder));
@@ -900,11 +906,21 @@ public sealed class App : Application
         UpdateBadge();
     }
 
-    private void OnFootballAlert(MatchChange c)
+    private async void OnFootballAlert(MatchChange c)
     {
         bool mine = Football.IsFollowed(c.Match, _s.FootballTeams);
         if (!_s.FootballEnabled || (!_s.FootballAlertAll && !mine)) return;
         var card = c.Kind == "goal" && c.Goal != null ? MoreCards.Goal(c.Match, c.Goal) : MoreCards.MatchUpdate(c);
+        if (c.Kind == "fulltime" && _s.MatchStatsFlip)
+        {
+            // the full-time card turns over to the stats: fetch them first (a few seconds at most), else show it without
+            try
+            {
+                var stats = await _football.StatsAsync(c.Match.LeagueId, c.Match.Id).WaitAsync(TimeSpan.FromSeconds(6));
+                if (stats.Count > 0) card = MoreCards.WithStats(card, stats);
+            }
+            catch { }
+        }
         if (c.Kind == "goal") _history.Add(card.Title, card.Subtitle, "football");
         Play(c.Kind == "goal" ? Cue.Goal : c.Kind is "kickoff" or "fulltime" ? Cue.Whistle : Cue.Pop);
         _mgr.Submit(card);
@@ -938,6 +954,31 @@ public sealed class App : Application
 
     private void NextLeague() { _fbLeague++; _fbTable = false; _island.RefreshWidget(FootballCard()); }
 
+    /// <summary>Bluetooth headphones connected: the connect ring right away, then (when Windows reports it) the battery fills the ring.</summary>
+    private async void HeadphonesConnected(string endpoint)
+    {
+        Play(Cue.Connect);
+        _mgr.Submit(DeviceCards.Connected(endpoint, null, null, _s.HeadsetLowPercent));
+        string want = DeviceCards.FriendlyName(endpoint);
+        for (int i = 0; i < 3; i++)
+        {
+            await System.Threading.Tasks.Task.Delay(i == 0 ? 1500 : 2500);
+            if (!_island.IsShowingWidget(IslandKind.HeadsetBattery)) return;
+            try
+            {
+                var list = await BluetoothBatteryScanner.Shared.ScanAsync(DeviceKind.Headset);
+                var hit = list.FirstOrDefault(r => r.Name.Length > 0 && (want.Contains(r.Name, StringComparison.OrdinalIgnoreCase) || r.Name.Contains(want, StringComparison.OrdinalIgnoreCase)))
+                    ?? (list.Count(r => r.Connected) == 1 ? list.First(r => r.Connected) : null);
+                if (hit?.Percent is int p)
+                {
+                    _island.RefreshWidget(DeviceCards.Connected(endpoint, p, hit.Charging, _s.HeadsetLowPercent));
+                    return;
+                }
+            }
+            catch (Exception ex) { Logger.Info("Headphones battery: " + ex.GetType().Name); }
+        }
+    }
+
     /// <summary>Plays every card animation once (tray > Widgets > Preview effects): weather, charging, heat, goal styles.</summary>
     private void FxDemo()
     {
@@ -970,7 +1011,11 @@ public sealed class App : Application
             (MoreCards.Goal(m, new GoalInfo("Mohamed Salah", "67'", true, false, false)), 6),
             (MoreCards.Goal(pl, new GoalInfo("Mohamed Salah", "67'", true, false, false)), 6),
             (MoreCards.Goal(m with { LeagueId = "fifa.world", Home = "Egypt", HomeTag = "EGY", HomeArgb = 0xFFCE1126, HomeId = "" }, new GoalInfo("Mohamed Salah", "90'+2'", true, false, true)), 6),
-            (MoreCards.MatchUpdate(new MatchChange(ft, "fulltime")), 4),
+            (MoreCards.WithStats(MoreCards.MatchUpdate(new MatchChange(ft, "fulltime")), new[]
+            {
+                new MatchStat("Possession", 61.4, 38.6, true), new MatchStat("Shots", 18, 9, false), new MatchStat("On target", 8, 3, false),
+                new MatchStat("Corners", 7, 2, false), new MatchStat("Fouls", 9, 14, false)
+            }), 8.5),
             (MoreCards.Scoreboard(Leagues.Find("eng.1"), rows, true, "", () => { }, false), 4.5),
             (MoreCards.Table(Leagues.Find("eng.1"), new List<TableRow>
             {
@@ -983,6 +1028,9 @@ public sealed class App : Application
             (HabitCard(new HabitSuggestion("Gaming night?", new[] { ("Spotify", ""), ("Discord", ""), ("VALORANT", "") })), 4),
             (new IslandRequest(IslandKind.Summary, 3, "demo:missed", 4, "While you were on the call", "⚽ LIV 2-1 EVE · Mohamed Salah 67'  ·  call 42m",
                 Glyph: "\uE81C", Body: "🔔 Omar: are you coming tonight?"), 4.5),
+            (DeviceCards.Connected("Headphones (WH-1000XM5 Stereo)", null, null), 1.8),
+            (DeviceCards.Connected("Headphones (WH-1000XM5 Stereo)", 82, false), 3.2),
+            (new IslandRequest(IslandKind.Notification, 2, "n:WhatsApp|Omar|are you coming tonight?", 4, "Omar", "are you coming tonight?", Glyph: "\uE8BD"), 3.5),
             (new IslandRequest(IslandKind.Notification, 3, "demo:net", 4, "Internet is down", NetDoctor.Explain(NetIssue.IspDown, 0), Glyph: "\uF384"), 4),
             (WelcomeBackCard("4 notifications · 1 goal · 1 download", new[] { "WhatsApp ×3 · Omar: are you coming tonight?", "Discord · Sara: gg",
                 "⚽ LIV 2-1 EVE · Mohamed Salah 67'", "📥 PCDynamicIsland-win-x64-v0.7.6.zip" }, " · 23m"), 5),
@@ -1004,7 +1052,14 @@ public sealed class App : Application
             if (i >= cards.Count) { t.Stop(); _mgr.Show(null, false); _island.Collapse(); DemoCompact(); return; }
             var (c, secs) = cards[i++];
             t.Interval = TimeSpan.FromSeconds(secs + 0.1);
-            _mgr.Show(c with { Seconds = secs }, false);
+            // the headphones' second step refreshes the same card (battery arrives), like the real flow
+            if (c.Kind == IslandKind.HeadsetBattery && _island.IsShowingWidget(IslandKind.HeadsetBattery)) _island.RefreshWidget(c);
+            else
+            {
+                if (c.Kind == IslandKind.Notification && i > 1) { _island.Collapse(); var shown = c; var d = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(650) }; d.Tick += (_, _) => { d.Stop(); _mgr.Show(shown with { Seconds = secs }, false); }; d.Start(); }
+                else _mgr.Show(c with { Seconds = secs }, false);
+            }
+            if (c.Kind == IslandKind.HeadsetBattery && c.Progress < 0) Play(Cue.Connect);
             if (c.Kind == IslandKind.Discord) DemoSpeaking();
             if (c.Match?.Kind == MatchViewKind.Goal && i == cards.FindIndex(x => x.Card.Match?.Kind == MatchViewKind.Goal) + 1) Play(Cue.Goal);   // hear it once
             if (c.Key.StartsWith("away:", StringComparison.Ordinal)) Play(Cue.Welcome);
@@ -1037,11 +1092,21 @@ public sealed class App : Application
     /// <summary>Demo: the resting island with a Live Activity bubble and the mic / camera dots, then back to normal.</summary>
     private void DemoCompact()
     {
+        // the clock counts down and the score changes: the digits roll like an odometer
+        int left = 4 * 60 + 32, n = 0;
         _island.SetCompactBadge("⏱ 4:32", false);
-        SetBubble(new LiveActivity("demo-match", "LIV 2-1 EVE", -1, 0xFFC8102E, FootballMatch.LogoUrl("364"), true, IslandKind.Football, "⚽"));
+        var bubble = new LiveActivity("demo-match", "LIV 2-1 EVE", -1, 0xFFC8102E, FootballMatch.LogoUrl("364"), true, IslandKind.Football, "⚽");
+        SetBubble(bubble);
         _island.SetPrivacy(true, true, "Discord", "Camera");
-        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(7) };
-        t.Tick += (_, _) => { t.Stop(); _island.SetPrivacy(_privMic && _s.PrivacyIndicator, _privCam && _s.PrivacyIndicator, "", ""); UpdateBadge(); };
+        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        t.Tick += (_, _) =>
+        {
+            n++; left--;
+            _island.SetCompactBadge($"⏱ {left / 60}:{left % 60:00}", false);
+            if (n == 3) SetBubble(bubble with { Text = "LIV 3-1 EVE" });
+            if (n < 9) return;
+            t.Stop(); _island.SetPrivacy(_privMic && _s.PrivacyIndicator, _privCam && _s.PrivacyIndicator, "", ""); UpdateBadge();
+        };
         t.Start();
     }
 

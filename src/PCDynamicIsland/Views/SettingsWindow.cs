@@ -387,6 +387,9 @@ public sealed class SettingsWindow : Window
         Toggle("App-aware look (the island takes the colour and style of the app you are using)", () => _s.AppAwareLook, v => _s.AppAwareLook = v);
         Toggle("Time-of-day light (a soft glow on the island: gold morning, warm afternoon, violet dusk, blue night)", () => _s.Ambience, v => _s.Ambience = v);
         Toggle("Live Activities (a second thing going on - match, timer, call - splits off as a bubble beside the island)", () => _s.LiveBubble, v => _s.LiveBubble = v);
+        Toggle("Real music bars (the bars follow the song's bass, mids and treble; the sound is analysed in memory, never recorded or sent)", () => _s.SpectrumVisualizer, v => _s.SpectrumVisualizer = v);
+        Toggle("Beat glow (a light in the album's colour breathes with the bass while music plays)", () => _s.BeatGlow, v => _s.BeatGlow = v);
+        Toggle("Drop-in notifications (the app's icon drops into the island before it opens)", () => _s.DropIn, v => _s.DropIn = v);
         Toggle("Calm look (soft border, dimmed island while idle or paused, smoother visualizer)", () => _s.CalmLook, v => _s.CalmLook = v);
         Slider("Animation speed", 0.5, 2.0, 0.1, () => _s.AnimationSpeed, v => _s.AnimationSpeed = v, "{0:0.0}×");
         Group("Colour");
@@ -473,6 +476,7 @@ public sealed class SettingsWindow : Window
         Toggle("Pre-match countdown with the starting line-ups (my teams; every match when no team is set)", () => _s.FootballPrematch, v => _s.FootballPrematch = v);
         Slider("Countdown starts before kick-off", 5, 60, 5, () => _s.FootballPrematchMinutes, v => _s.FootballPrematchMinutes = (int)Math.Round(v), "{0:0} min");
         Toggle("Scorer photo on goal cards (Wikipedia, else the shirt with their number)", () => _s.FootballPhotos, v => _s.FootballPhotos = v);
+        Toggle("Full-time stats (the full-time card turns over to possession, shots, corners and fouls)", () => _s.MatchStatsFlip, v => _s.MatchStatsFlip = v);
         Group("Competitions I follow");
         foreach (var lg in Leagues.All)
         {
@@ -566,6 +570,7 @@ public sealed class SettingsWindow : Window
         Group("Headphones");
         Toggle("Headphones battery", () => _s.HeadsetBatteryWidget, v => _s.HeadsetBatteryWidget = v, "");
         Toggle("Headphones notifications (low battery, connect / disconnect)", () => _s.HeadsetBatteryNotifications, v => _s.HeadsetBatteryNotifications = v);
+        Toggle("Connect animation (when Bluetooth headphones connect: a connect ring, then their battery if Windows reports it)", () => _s.HeadphonesCard, v => _s.HeadphonesCard = v);
         Slider("Headphones low battery at", 5, 50, 5, () => _s.HeadsetLowPercent, v => _s.HeadsetLowPercent = (int)v, "{0:0} %");
 
         // ---------------- Smart features

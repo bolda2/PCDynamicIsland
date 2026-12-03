@@ -15,7 +15,7 @@ public sealed record TeamLineup(string Formation, IReadOnlyList<LineupPlayer> XI
 /// the goal (the scoring side's digit rolls from it); -1 = no roll.</summary>
 public sealed record MatchView(MatchViewKind Kind, League League, FootballMatch? Match, IReadOnlyList<FootballMatch> Rows,
     string Headline, string Detail, GoalInfo? Goal = null, TeamLineup? HomeXI = null, TeamLineup? AwayXI = null,
-    int PrevHome = -1, int PrevAway = -1, string Tag = "", IReadOnlyList<TableRow>? Table = null);
+    int PrevHome = -1, int PrevAway = -1, string Tag = "", IReadOnlyList<TableRow>? Table = null, IReadOnlyList<MatchStat>? Stats = null);
 
 /// <summary>Sizes of the match card (pure, testable).</summary>
 public static class MatchViewLayout
@@ -31,7 +31,7 @@ public static class MatchViewLayout
     public static (double W, double H) Size(MatchView v, bool expanded) => v.Kind switch
     {
         MatchViewKind.Goal => (Width, 128),
-        MatchViewKind.Update => (Width, HasTimeline(v) ? 136 : 100),
+        MatchViewKind.Update => (Width, HasStats(v) ? 58 + StatRows(v) * StatRowH + 14 : HasTimeline(v) ? 136 : 100),
         MatchViewKind.Prematch => (Width, expanded && HasLineups(v) ? 132 + 30 + XiLineH * 11 : 132),
         MatchViewKind.Table => (Width, BoardHeader + 16 + Math.Max(1, TableRows(v, expanded)) * TableRowH + 10),
         _ => (Width, BoardHeader + Math.Max(1, BoardRows(v, expanded)) * BoardRowH + 12),
@@ -48,6 +48,20 @@ public static class MatchViewLayout
             if (double.TryParse(part, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)) { total += v; any = true; }
         return any ? total : -1;
     }
+
+    /// <summary>Full-time card with stats: after the timeline it flips over to show them.</summary>
+    public static bool HasStats(MatchView v) => v.Tag == "fulltime" && v.Stats is { Count: > 0 };
+    public static int StatRows(MatchView v) => Math.Min(5, v.Stats?.Count ?? 0);
+    public const double StatRowH = 17;
+    /// <summary>Second at which the full-time card turns over (after the timeline has drawn itself).</summary>
+    public static double FlipAt(MatchView v) => HasTimeline(v) ? 4.4 : 2.2;
+
+    /// <summary>"59%" / "25" / "6.5".</summary>
+    public static string StatText(double x, bool pct) => pct ? Math.Round(x).ToString(System.Globalization.CultureInfo.InvariantCulture) + "%" :
+        (Math.Abs(x - Math.Round(x)) < 0.05 ? Math.Round(x).ToString(System.Globalization.CultureInfo.InvariantCulture) : x.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
+
+    /// <summary>Share of the home side for the bar (0.5 when both are zero).</summary>
+    public static double HomeShare(MatchStat s) => s.Home + s.Away <= 0 ? 0.5 : s.Home / (s.Home + s.Away);
 
     public static bool HasLineups(MatchView v) => v.HomeXI is { XI.Count: > 0 } || v.AwayXI is { XI.Count: > 0 };
 

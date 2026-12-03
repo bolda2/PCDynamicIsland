@@ -91,6 +91,11 @@ public partial class IslandWindow : Window, IIslandPresenter
     public event Action? QuickInputHotkey;
 
     public Func<float>? PeakProvider { get; set; }
+    /// <summary>Real frequency bands of the sound playing (bass .. treble), or null when not available.</summary>
+    public Func<int, float[]?>? BandsProvider { get; set; }
+    /// <summary>Raised when the visualizer starts / stops needing live bands (the analyzer listens only while it does).</summary>
+    public event Action<bool>? SpectrumWanted;
+    private double _beat;
     /// <summary>Per-app audio level for a media source (see AppSettings.PerAppVisualizer); null result = use PeakProvider.</summary>
     public Func<MediaSource, float>? AppPeakProvider { get; set; }
     private bool _effectsReduced;
@@ -98,7 +103,12 @@ public partial class IslandWindow : Window, IIslandPresenter
     public bool EffectsReduced
     {
         get => _effectsReduced;
-        set { if (_effectsReduced == value) return; _effectsReduced = value; UpdateMedia(_info); UpdateTimers(); }
+        set
+        {
+            if (_effectsReduced == value) return; _effectsReduced = value;
+            foreach (var rt in new[] { CompactBadge, BatteryChipText, NetDnVal, NetUpVal, BubbleText, DualDownVal, DualUpVal }) rt.Animate = !value;
+            UpdateMedia(_info); UpdateTimers();
+        }
     }
     /// <summary>Adaptive night dim: window opacity multiplier (1 = none). Applied to the whole layered window, no per-frame cost.</summary>
     public double AdaptiveDim { get => Opacity; set { double v = Math.Clamp(value, 0.3, 1.0); if (Math.Abs(Opacity - v) > 0.001) Opacity = v; } }
@@ -127,7 +137,8 @@ public partial class IslandWindow : Window, IIslandPresenter
 
         Pill.MouseEnter += (_, _) => { _hovering = true; UpdateIdleVisibility(); Manager?.HoverEnter(); };
         Pill.MouseLeave += (_, _) => { _hovering = false; UpdateIdleVisibility(); Manager?.HoverLeave(); };
-        Pill.MouseLeftButtonDown += (_, e) => { _downPoint = e.GetPosition(this); _dragged = false; };
+        Pill.MouseLeftButtonDown += (_, e) => { _downPoint = e.GetPosition(this); _dragged = false; Press(true); };
+        Pill.MouseLeave += (_, _) => Press(false);
         Pill.MouseMove += Pill_MouseMove;
         Pill.MouseWheel += (_, e) => { PageScroll?.Invoke(e.Delta > 0 ? -1 : 1); e.Handled = true; };
         WidgetBtn1.Click += (_, _) => Action1Click();
@@ -165,7 +176,7 @@ public partial class IslandWindow : Window, IIslandPresenter
             catch (Exception ex) { Logger.Error("Drag out failed", ex); }
             finally { _dragOut = false; }
         };
-        Pill.MouseLeftButtonUp += (_, _) => { if (!_dragged) Manager?.ClickToggle(); _dragged = false; };
+        Pill.MouseLeftButtonUp += (_, _) => { Press(false); if (!_dragged) Manager?.ClickToggle(); _dragged = false; };
 
         PrevBtn.Click += (_, _) => Fire(_media.PreviousAsync);
         NextBtn.Click += (_, _) => Fire(_media.NextAsync);
@@ -476,6 +487,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         if (_hwnd != IntPtr.Zero) for (int i = 1; i <= 5; i++) NativeMethods.UnregisterHotKey(_hwnd, i);
         _progressTimer.Stop(); _vizTimer.Stop(); _styleTimer.Stop();
         if (_vizOnFrame) { _vizOnFrame = false; CompositionTarget.Rendering -= VizFrame; }
+        StopSpring();
         StopChromeMotion();
         base.OnClosed(e);
     }
@@ -576,6 +588,23 @@ public partial class IslandWindow : Window, IIslandPresenter
     // ------------------------------------------------------------------ presenting
     public void Present(IslandRequest r)
     {
+        int token = ++_dropToken;
+        // a notification while resting: its icon drops into the island first, the island catches it, then opens
+        if (r.Kind == IslandKind.Notification && _mode == IslandMode.Compact && !_effectsReduced && IsVisible && _s.DropIn)
+        {
+            DropInto(string.IsNullOrEmpty(r.Glyph) ? "\uE8BD" : r.Glyph);
+            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(430 / Speed) };
+            t.Tick += (_, _) => { t.Stop(); if (token == _dropToken) PresentNow(r); };
+            t.Start();
+            return;
+        }
+        PresentNow(r);
+    }
+
+    private int _dropToken;
+
+    private void PresentNow(IslandRequest r)
+    {
         switch (r.Kind)
         {
             case IslandKind.Volume: UpdateVolume(r); Transition(IslandMode.Volume); break;
@@ -648,6 +677,70 @@ public partial class IslandWindow : Window, IIslandPresenter
             sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.55, 1, d) { BeginTime = begin, EasingFunction = back });
             sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.55, 1, d) { BeginTime = begin, EasingFunction = back });
         }
+    }
+
+    // ------------------------------------------------------------------ touch feel: press, drop-in
+    /// <summary>The island gives a little under the mouse button and springs back when released.</summary>
+    private void Press(bool down)
+    {
+        if (_effectsReduced) return;
+        double to = down ? 0.965 : 1;
+        if (!down && Math.Abs(_pillScale.ScaleX - 1) < 0.001 && !_pillScale.HasAnimatedProperties) return;
+        IEasingFunction ease = down ? new QuadraticEase { EasingMode = EasingMode.EaseOut } : new ElasticEase { EasingMode = EasingMode.EaseOut, Oscillations = 1, Springiness = 6 };
+        var a = new DoubleAnimation(to, TimeSpan.FromMilliseconds(down ? 110 : 420)) { EasingFunction = ease };
+        _pillScale.BeginAnimation(ScaleTransform.ScaleXProperty, a); _pillScale.BeginAnimation(ScaleTransform.ScaleYProperty, a);
+    }
+
+    /// <summary>An app icon falls into the resting island from the open side (above it for bottom corners, below it for the top), the
+    /// island catches it with a small squash. Also used on its own when a notification is held back (call, focus): you see that
+    /// something arrived without anything opening.</summary>
+    public void DropInto(string glyph)
+    {
+        if (_effectsReduced || !IsVisible) return;
+        bool bottom = IslandPlacement.IsBottom(_s.Position);
+        DropGlyph.Text = glyph;
+        DropGlyph.Foreground = _accent;
+        DropIcon.HorizontalAlignment = Pill.HorizontalAlignment; DropIcon.VerticalAlignment = Pill.VerticalAlignment;
+        int hz = IslandPlacement.Horizontal(_s.Position);
+        double pw = Pill.ActualWidth > 0 ? Pill.ActualWidth : 84, ph = Pill.ActualHeight > 0 ? Pill.ActualHeight : 26;
+        double cx = hz < 0 ? 4 + pw / 2 - 11 : hz > 0 ? -(4 + pw / 2 - 11) : 0;
+        double edge = (bottom ? -4 : (Docked ? 0 : 4)) + (bottom ? -(ph / 2 - 11) : ph / 2 - 11);
+        DropIcon.Margin = new Thickness(0);
+        DropMove.X = cx;
+        double start = edge + (bottom ? -58 : 58);
+        DropIcon.Visibility = Visibility.Visible;
+        var d = TimeSpan.FromMilliseconds(380 / Speed);
+        var fall = new DoubleAnimation(start, edge, d) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } };
+        DropMove.BeginAnimation(TranslateTransform.YProperty, fall);
+        var shrink = new DoubleAnimationUsingKeyFrames { Duration = d };
+        shrink.KeyFrames.Add(new LinearDoubleKeyFrame(1.15, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        shrink.KeyFrames.Add(new EasingDoubleKeyFrame(0.9, KeyTime.FromTimeSpan(d * 0.8), new QuadraticEase()));
+        shrink.KeyFrames.Add(new EasingDoubleKeyFrame(0.3, KeyTime.FromTimeSpan(d), new QuadraticEase { EasingMode = EasingMode.EaseIn }));
+        DropScale.BeginAnimation(ScaleTransform.ScaleXProperty, shrink); DropScale.BeginAnimation(ScaleTransform.ScaleYProperty, shrink);
+        var op = new DoubleAnimationUsingKeyFrames { Duration = d };
+        op.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        op.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(d * 0.25)));
+        op.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(d * 0.85)));
+        op.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(d)));
+        op.Completed += (_, _) => DropIcon.Visibility = Visibility.Collapsed;
+        DropIcon.BeginAnimation(OpacityProperty, op);
+        // the catch: the island squashes along the drop and bounces back
+        var sy = new DoubleAnimationUsingKeyFrames { BeginTime = d * 0.9 };
+        sy.KeyFrames.Add(new EasingDoubleKeyFrame(0.84, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(70)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        sy.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(460)), new ElasticEase { Oscillations = 2, Springiness = 5 }));
+        var sx = new DoubleAnimationUsingKeyFrames { BeginTime = d * 0.9 };
+        sx.KeyFrames.Add(new EasingDoubleKeyFrame(1.07, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(70)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        sx.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(460)), new ElasticEase { Oscillations = 2, Springiness = 5 }));
+        _pillScale.BeginAnimation(ScaleTransform.ScaleXProperty, sx); _pillScale.BeginAnimation(ScaleTransform.ScaleYProperty, sy);
+        // a flash of light where it landed
+        Ripple.Width = pw; Ripple.Height = ph; Ripple.CornerRadius = new CornerRadius(ph / 2);
+        Ripple.BorderBrush = new SolidColorBrush(Color.FromArgb(0xC0, _accent.Color.R, _accent.Color.G, _accent.Color.B));
+        var grow = new DoubleAnimation(1, 1.18, TimeSpan.FromMilliseconds(520)) { BeginTime = d * 0.9, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+        RippleScale.BeginAnimation(ScaleTransform.ScaleXProperty, grow); RippleScale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
+        var fade = new DoubleAnimationUsingKeyFrames { BeginTime = d * 0.9 };
+        fade.KeyFrames.Add(new LinearDoubleKeyFrame(0.8, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        fade.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(520)), new QuadraticEase { EasingMode = EasingMode.EaseIn }));
+        Ripple.BeginAnimation(OpacityProperty, fade);
     }
 
     // ------------------------------------------------------------------ opening effects, ambience, privacy dots, live bubble
@@ -934,7 +1027,8 @@ public partial class IslandWindow : Window, IIslandPresenter
         _widgetW = w; _widgetH = h;
         WidgetPanel.Width = w; WidgetPanel.Height = h;
         Board.Width = w; Board.Height = h;
-        CardFxBack.Set(r.Fx is { } fx ? fx with { Live = false } : null, _effectsReduced);   // the board draws its own live dots
+        // the board draws its own live dots and goal celebration
+        CardFxBack.Set(r.Fx is { } fx ? fx with { Live = false, Kind = fx.Kind == FxKind.Goal ? FxKind.Football : fx.Kind } : null, _effectsReduced);
         TileFx.Set(null, true);
         Board.Set(v, _widgetExpanded, _effectsReduced);
         LoadMatchImages(v);
@@ -1112,7 +1206,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         double ir = Math.Max(0, r - 1);
         ShimmerBorder.CornerRadius = Docked ? new CornerRadius(0, 0, ir, ir) : new CornerRadius(ir);
         CardFxBack.Corner = ir;
-        AmbienceGlow.RadiusX = AmbienceGlow.RadiusY = ir;
+        AmbienceGlow.RadiusX = AmbienceGlow.RadiusY = BeatGlow.RadiusX = BeatGlow.RadiusY = ir;
         Backdrop.RadiusX = Backdrop.RadiusY = AmbientArt.RadiusX = AmbientArt.RadiusY = AmbientShade.RadiusX = AmbientShade.RadiusY = ir;
     }
 
@@ -1146,28 +1240,43 @@ public partial class IslandWindow : Window, IIslandPresenter
 
     private double Speed => Math.Clamp(_s.AnimationSpeed * (_effectsReduced ? AdaptivePolicy.ReducedSpeedFactor : 1.0), 0.3, 3.0);
 
+    // ------------------------------------------------------------------ spring morph
+    // The island's size follows a real spring (see SpringMotion): it keeps its momentum when a new card arrives mid-motion,
+    // stretches a little past the new size and settles, like the phone. Frames run only while it moves.
+    private double _sw = double.NaN, _sh, _vw, _vh;
+    private Size _springTo;
+    private (double Response, double Damping) _springP;
+    private bool _springOn;
+    private TimeSpan _springLast;
+
     private void AnimatePill(Size to, Action done)
     {
-        var dur = TimeSpan.FromMilliseconds(400 / Speed);
-        bool grow = to.Width * to.Height >= Pill.Width * Pill.Height;
-        // expanding: a gentle spring that settles into place (like the phone's island); shrinking: a smooth glide
-        IEasingFunction ease = !grow ? new CubicEase { EasingMode = EasingMode.EaseInOut }
-            : _effectsReduced ? new CubicEase { EasingMode = EasingMode.EaseOut }
-            : _look.Entrance switch
-            {
-                EntranceStyle.Rise => new QuinticEase { EasingMode = EasingMode.EaseOut },
-                EntranceStyle.Bloom => new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.42 },
-                EntranceStyle.Zoom => new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.18 },
-                EntranceStyle.Elastic => new ElasticEase { EasingMode = EasingMode.EaseOut, Oscillations = 1, Springiness = 7 },
-                _ => new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.28 },
-            };
-        if (grow && !_effectsReduced) dur = TimeSpan.FromMilliseconds((_look.Entrance == EntranceStyle.Elastic ? 620 : 460) / Speed);
-        var aw = new DoubleAnimation(to.Width, dur) { EasingFunction = ease };
-        var ah = new DoubleAnimation(to.Height, dur) { EasingFunction = ease };
-        ah.Completed += (_, _) => done();
-        Pill.BeginAnimation(WidthProperty, aw);
-        Pill.BeginAnimation(HeightProperty, ah);
+        if (double.IsNaN(_sw) || !_springOn) { _sw = double.IsNaN(Pill.Width) ? to.Width : Pill.Width; _sh = double.IsNaN(Pill.Height) ? to.Height : Pill.Height; if (!_springOn) { _vw = _vh = 0; } }
+        bool grow = to.Width * to.Height >= _sw * _sh;
+        var p = SpringMotion.For(_look.Entrance, grow, _effectsReduced);
+        _springP = (p.Response / Speed, p.Damping);
+        _springTo = to;
+        Pill.BeginAnimation(WidthProperty, null); Pill.BeginAnimation(HeightProperty, null);
+        if (!IsVisible) { _sw = to.Width; _sh = to.Height; _vw = _vh = 0; Pill.Width = to.Width; Pill.Height = to.Height; StopSpring(); done(); return; }
+        if (!_springOn) { _springOn = true; _springLast = TimeSpan.Zero; CompositionTarget.Rendering += SpringFrame; }
+        done();
     }
+
+    private void SpringFrame(object? sender, EventArgs e)
+    {
+        var now = ((RenderingEventArgs)e).RenderingTime;
+        if (_springLast != TimeSpan.Zero && (now - _springLast).TotalMilliseconds < FrameGate.MinMs) return;
+        double dt = _springLast == TimeSpan.Zero ? 1 / 60.0 : Math.Min(1 / 30.0, (now - _springLast).TotalSeconds);
+        _springLast = now;
+        (_sw, _vw) = SpringMotion.Step(_sw, _vw, _springTo.Width, _springP.Response, _springP.Damping, dt);
+        (_sh, _vh) = SpringMotion.Step(_sh, _vh, _springTo.Height, _springP.Response, _springP.Damping, dt);
+        bool done = SpringMotion.Settled(_sw, _vw, _springTo.Width) && SpringMotion.Settled(_sh, _vh, _springTo.Height);
+        if (done || !IsVisible) { _sw = _springTo.Width; _sh = _springTo.Height; _vw = _vh = 0; }
+        Pill.Width = Math.Max(10, _sw); Pill.Height = Math.Max(10, _sh);
+        if (done || !IsVisible) StopSpring();
+    }
+
+    private void StopSpring() { if (!_springOn) return; _springOn = false; CompositionTarget.Rendering -= SpringFrame; }
 
     private void ShowPanel(IslandMode m)
     {
@@ -1330,6 +1439,8 @@ public partial class IslandWindow : Window, IIslandPresenter
         ApplyBackdrop(c);
         var bc = _s.CalmLook ? Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x70, c.R, c.G, c.B);
         _border.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(bc, dur));
+        BeatA.BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(Color.FromArgb(0x8C, c.R, c.G, c.B), dur));
+        BeatB.Color = Color.FromArgb(0, c.R, c.G, c.B);
     }
 
     // ------------------------------------------------------------------ timers
@@ -1344,6 +1455,8 @@ public partial class IslandWindow : Window, IIslandPresenter
         {
             _vizOnFrame = onFrame;
             if (onFrame) CompositionTarget.Rendering += VizFrame; else CompositionTarget.Rendering -= VizFrame;
+            SpectrumWanted?.Invoke(onFrame);
+            if (!onFrame) { _beat = 0; BeatGlow.Opacity = 0; }
         }
         if (viz && !onFrame) { _vizTimer.Interval = TimeSpan.FromMilliseconds(100); _vizTimer.Start(); }
         else _vizTimer.Stop();
@@ -1364,7 +1477,18 @@ public partial class IslandWindow : Window, IIslandPresenter
         float peak = -1;
         if (_info.IsPlaying) { try { peak = (_s.PerAppVisualizer ? AppPeakProvider?.Invoke(_info.Source) : null) ?? PeakProvider?.Invoke() ?? -1f; } catch { } }
         var st = _info.IsPlaying ? VizState.Playing : _info.HasSession ? VizState.Paused : VizState.Stopped;
-        (_mode == IslandMode.Media ? MediaViz : CompactViz).Step(peak, st, dt);
+        var viz = _mode == IslandMode.Media ? MediaViz : CompactViz;
+        float[]? bands = null;
+        if (_info.IsPlaying && _s.SpectrumVisualizer) { try { bands = BandsProvider?.Invoke(4); } catch { } }
+        if (bands != null && bands.Any(b => b > 0.01f)) viz.StepBands(bands, st, dt); else viz.Step(peak, st, dt);
+        // the album-coloured glow breathes with the bass (compact pill only)
+        if (_s.BeatGlow && _mode == IslandMode.Compact && _info.IsPlaying)
+        {
+            double target = bands != null ? Math.Pow(bands[0], 1.6) : Math.Max(0, peak);
+            _beat += (target - _beat) * (target > _beat ? 0.6 : 0.12);
+            BeatGlow.Opacity = 0.25 + 0.75 * _beat;
+        }
+        else if (BeatGlow.Opacity > 0) BeatGlow.Opacity = Math.Max(0, BeatGlow.Opacity - dt * 3);
     }
 
     // ------------------------------------------------------------------ helpers

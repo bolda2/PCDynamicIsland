@@ -57,6 +57,9 @@ public sealed record FootballMatch(string Id, string LeagueId, string Home, stri
 /// <summary>Kind: kickoff | goal | red | halftime | fulltime.</summary>
 public sealed record MatchChange(FootballMatch Match, string Kind, GoalInfo? Goal = null, CardInfo? Card = null);
 
+/// <summary>One line of the full-time stats: "Possession 59 | 41". <paramref name="Percent"/> = the values are percentages.</summary>
+public sealed record MatchStat(string Label, double Home, double Away, bool Percent);
+
 public sealed record TableRow(int Rank, string Tag, string Team, int Played, int Points, int GoalDiff, string TeamId = "");
 
 /// <summary>Parses the ESPN soccer scoreboard / standings JSON and works out what changed between two polls. Pure logic.</summary>
@@ -170,6 +173,33 @@ public static class Football
         }
         if (home is not { XI.Count: > 0 } && away is not { XI.Count: > 0 }) return null;
         return (home ?? new TeamLineup("", Array.Empty<LineupPlayer>()), away ?? new TeamLineup("", Array.Empty<LineupPlayer>()));
+    }
+
+    private static readonly (string Key, string Label, bool Pct)[] StatKeys =
+    {
+        ("possessionPct", "Possession", true), ("totalShots", "Shots", false), ("shotsOnTarget", "On target", false),
+        ("wonCorners", "Corners", false), ("foulsCommitted", "Fouls", false),
+    };
+
+    /// <summary>Full-time stats from the ESPN match summary ("boxscore.teams[].statistics"); empty when not published.</summary>
+    public static List<MatchStat> ParseStats(string json)
+    {
+        var res = new List<MatchStat>();
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("boxscore", out var bx) || !bx.TryGetProperty("teams", out var teams) || teams.ValueKind != JsonValueKind.Array) return res;
+        Dictionary<string, double>? home = null, away = null;
+        foreach (var t in teams.EnumerateArray())
+        {
+            var map = new Dictionary<string, double>();
+            if (t.TryGetProperty("statistics", out var st) && st.ValueKind == JsonValueKind.Array)
+                foreach (var x in st.EnumerateArray())
+                    if (double.TryParse(Str(x, "displayValue"), NumberStyles.Float, CultureInfo.InvariantCulture, out var v)) map[Str(x, "name")] = v;
+            if (Str(t, "homeAway") == "away") away = map; else home ??= map;
+        }
+        if (home == null || away == null) return res;
+        foreach (var (key, label, pct) in StatKeys)
+            if (home.TryGetValue(key, out var h) && away.TryGetValue(key, out var a)) res.Add(new MatchStat(label, h, a, pct));
+        return res;
     }
 
     /// <summary>True if the team name / short tag matches one of the user's teams (comma separated, case-insensitive, partial names allowed).</summary>

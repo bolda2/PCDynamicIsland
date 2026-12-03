@@ -46,6 +46,22 @@ public sealed class VisualizerBars : FrameworkElement
         InvalidateVisual();
     }
 
+    /// <summary>Real frequency bands (bass .. treble, 0..1): each bar follows its own band, so the bars dance to the song itself.</summary>
+    public void StepBands(float[] bands, VizState state, double dt)
+    {
+        _t += dt;
+        Simulated = false;
+        for (int i = 0; i < N; i++)
+        {
+            double b = i < bands.Length ? bands[i] : 0;
+            double target = state != VizState.Playing ? (state == VizState.Paused ? 0.14 : 0.08)
+                : Calm ? Math.Clamp(0.2 + b * 0.62, 0.2, 0.85) : Math.Clamp(0.12 + b * 0.9, 0.12, 1.0);
+            double up = Calm ? 0.35 : 0.7, down = Calm ? 0.12 : 0.22;
+            _lv[i] += (target - _lv[i]) * (target > _lv[i] ? up : down);
+        }
+        InvalidateVisual();
+    }
+
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = ActualHeight;

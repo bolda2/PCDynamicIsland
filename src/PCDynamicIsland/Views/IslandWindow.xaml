@@ -81,9 +81,17 @@
                     <Path x:Name="BubbleRing" StrokeThickness="2.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                     <TextBlock x:Name="BubbleGlyph" FontFamily="Segoe UI Emoji" FontSize="10.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Grid>
-                <TextBlock x:Name="BubbleText" Foreground="White" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="11.5" FontWeight="SemiBold"
-                           Typography.NumeralAlignment="Tabular" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                <v:RollingText x:Name="BubbleText" FontSize="11.5" RightAlign="False" Margin="6,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
+        </Border>
+        <!-- a notification's icon dropping into the resting island before it opens -->
+        <Border x:Name="DropIcon" Width="22" Height="22" CornerRadius="11" Background="#FF1C1C1E" BorderThickness="1" BorderBrush="#40FFFFFF"
+                IsHitTestVisible="False" Visibility="Collapsed" RenderTransformOrigin="0.5,0.5">
+            <Border.RenderTransform>
+                <TransformGroup><ScaleTransform x:Name="DropScale"/><TranslateTransform x:Name="DropMove"/></TransformGroup>
+            </Border.RenderTransform>
+            <TextBlock x:Name="DropGlyph" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11.5" Foreground="White"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
         </Border>
         <Border x:Name="Pill" Background="#FF000000" BorderThickness="1" CornerRadius="17"
                 HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,4,0,0"
@@ -95,6 +103,15 @@
                         <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                             <GradientStop x:Name="AmbA" Color="#00FFFFFF" Offset="0"/>
                             <GradientStop x:Name="AmbB" Color="#00FFFFFF" Offset="0.6"/>
+                        </LinearGradientBrush>
+                    </Rectangle.Fill>
+                </Rectangle>
+                <!-- music: a glow in the album's colour from the artwork side that breathes with the bass -->
+                <Rectangle x:Name="BeatGlow" IsHitTestVisible="False" Opacity="0">
+                    <Rectangle.Fill>
+                        <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                            <GradientStop x:Name="BeatA" Color="#00FFFFFF" Offset="0"/>
+                            <GradientStop x:Name="BeatB" Color="#00FFFFFF" Offset="0.7"/>
                         </LinearGradientBrush>
                     </Rectangle.Fill>
                 </Rectangle>
@@ -117,22 +134,23 @@
                             <Border x:Name="BadgeIconDisc" Width="17" Height="17" CornerRadius="8.5" Background="#F5FFFFFF" Margin="0,0,5,0" Visibility="Collapsed" VerticalAlignment="Center">
                                 <Image x:Name="BadgeIcon" Width="13" Height="13" RenderOptions.BitmapScalingMode="HighQuality"/>
                             </Border>
-                            <TextBlock x:Name="CompactBadge" Foreground="White" FontSize="11.5" FontWeight="SemiBold"
-                                       FontFamily="Segoe UI Variable Display, Segoe UI" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center"/>
+                            <v:RollingText x:Name="CompactBadge" FontSize="11.5" RightAlign="False" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Border>
                         <Border x:Name="BatCap" CornerRadius="9" Padding="4,0" Margin="1,0" VerticalAlignment="Center" Visibility="Collapsed">
                             <StackPanel x:Name="BatteryChipPanel" Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock x:Name="BatteryChipIcon" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12.5" Foreground="White" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="BatteryChipText" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="11" FontWeight="SemiBold" Foreground="White"
-                                           Typography.NumeralAlignment="Tabular" Margin="4,0,0,0" MinWidth="30" VerticalAlignment="Center"/>
+                                <v:RollingText x:Name="BatteryChipText" FontSize="11" RightAlign="False" Margin="4,0,0,0" MinWidth="30" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Border>
                         <Border x:Name="NetCap" CornerRadius="9" Padding="4,0" Margin="1,0" VerticalAlignment="Center" Visibility="Collapsed">
-                            <TextBlock x:Name="NetChipText" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="11" FontWeight="SemiBold" Foreground="#E6FFFFFF"
-                                       Typography.NumeralAlignment="Tabular" VerticalAlignment="Center">
-                                <Run x:Name="NetDnArrow" Text="&#x2193;" Foreground="#64D2FF" FontWeight="Bold"/><Run x:Name="NetDnVal" Text="0"/><Run x:Name="NetGap" Text="  "/><Run x:Name="NetUpArrow" Text="&#x2191;" Foreground="#30D158" FontWeight="Bold"/><Run x:Name="NetUpVal" Text="0"/>
-                            </TextBlock>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" TextElement.FontFamily="Segoe UI Variable Display, Segoe UI" TextElement.FontSize="11">
+                                <TextBlock x:Name="NetDnArrow" Text="&#x2193;" Foreground="#64D2FF" FontWeight="Bold" VerticalAlignment="Center"/>
+                                <v:RollingText x:Name="NetDnVal" FontSize="11" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="NetGap" Text="  " VerticalAlignment="Center"/>
+                                <TextBlock x:Name="NetUpArrow" Text="&#x2191;" Foreground="#30D158" FontWeight="Bold" VerticalAlignment="Center"/>
+                                <v:RollingText x:Name="NetUpVal" FontSize="11" VerticalAlignment="Center"/>
+                            </StackPanel>
                         </Border>
                     </StackPanel>
                     <v:VisualizerBars x:Name="CompactViz" Width="16" Height="12" HorizontalAlignment="Right"
@@ -257,12 +275,12 @@
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                     <StackPanel Orientation="Horizontal">
                                         <Path Data="M7,1.5 L7,12 M2.5,7.8 L7,12.3 L11.5,7.8" Stroke="#64D2FF" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="14" Height="14" Stretch="None" VerticalAlignment="Center"/>
-                                        <TextBlock x:Name="DualDownVal" Foreground="White" FontSize="17" FontWeight="SemiBold" Margin="6,0,3,0" MinWidth="34" TextAlignment="Right" FontFamily="Segoe UI Variable Display, Segoe UI"/>
+                                        <v:RollingText x:Name="DualDownVal" FontSize="17" Margin="6,0,3,0" MinWidth="34" VerticalAlignment="Center"/>
                                         <TextBlock x:Name="DualDownUnit" Foreground="#99FFFFFF" FontSize="11.5" VerticalAlignment="Bottom" Margin="0,0,0,2"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Orientation="Horizontal">
                                         <Path Data="M7,12.5 L7,2 M2.5,6.2 L7,1.7 L11.5,6.2" Stroke="#30D158" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="14" Height="14" Stretch="None" VerticalAlignment="Center"/>
-                                        <TextBlock x:Name="DualUpVal" Foreground="White" FontSize="17" FontWeight="SemiBold" Margin="6,0,3,0" MinWidth="34" TextAlignment="Right" FontFamily="Segoe UI Variable Display, Segoe UI"/>
+                                        <v:RollingText x:Name="DualUpVal" FontSize="17" Margin="6,0,3,0" MinWidth="34" VerticalAlignment="Center"/>
                                         <TextBlock x:Name="DualUpUnit" Foreground="#99FFFFFF" FontSize="11.5" VerticalAlignment="Bottom" Margin="0,0,0,2"/>
                                     </StackPanel>
                                 </Grid>

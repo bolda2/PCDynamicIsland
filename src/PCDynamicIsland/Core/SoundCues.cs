@@ -5,7 +5,7 @@ using System.Text;
 
 namespace PCDynamicIsland.Core;
 
-public enum Cue { Goal, Whistle, Reminder, Timer, Pop, Welcome, Break }
+public enum Cue { Goal, Whistle, Reminder, Timer, Pop, Welcome, Break, Connect }
 
 /// <summary>
 /// The island's own sounds, synthesized (no audio files): short, soft, each with its own character. And the rules that keep them
@@ -50,6 +50,7 @@ public static class SoundCues
         Cue.Pop => new[] { (0.0, 900.0, 0.09, 0.6), (0.04, 1400.0, 0.12, 0.5) },
         Cue.Welcome => new[] { (0.0, G4, 0.3, 0.55), (0.12, C5, 0.3, 0.6), (0.24, E5, 0.55, 0.65) },
         Cue.Break => new[] { (0.0, E5, 0.35, 0.55), (0.2, C5, 0.6, 0.5) },
+        Cue.Connect => new[] { (0.0, G5, 0.22, 0.5), (0.11, C6, 0.45, 0.55) },
         _ => Array.Empty<(double, double, double, double)>()
     };
 

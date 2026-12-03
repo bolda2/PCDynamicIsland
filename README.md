@@ -154,3 +154,18 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Sounds** (synthesized, no files): goal, kick-off whistle, reminder bells, timer, download pop, welcome back, break.
   Smart: during calls / focus / at night only timers and reminders speak (softly); nothing while you're away.
 - **Crests that always show**: every crest sits on a light disc (dark crests like Spurs' were invisible on black); tray > League table.
+
+## v0.9 — springs, rolling digits, real music bars, goal celebration
+
+- **Spring morph**: the island's size follows a real spring - it stretches a little past the new size and settles, keeps its momentum
+  when a new card arrives mid-motion, and gives under the mouse button. Playful looks spring more, calm ones less.
+- **Rolling digits**: scores, timers, battery and network speeds roll like an odometer (up when they grow, down on a countdown).
+- **Real music bars**: the bars follow the song's bass, mids and treble (Windows loopback, analysed in memory only, never recorded or
+  sent), and a glow in the album's colour breathes with the bass in the resting pill.
+- **Goal celebration**: the scoring team's crest flies out of the score bug, lands with a shock wave and confetti in the team's colours,
+  then flies on to become the badge on the scorer's photo.
+- **Full-time stats**: after the timeline the full-time card turns over to possession, shots, on target, corners and fouls.
+- **Headphones**: when Bluetooth headphones connect, a connect ring and a soft chime, then the ring fills to the battery level
+  (when Windows reports it).
+- **Drop-in notifications**: the app's icon drops into the resting island, which catches it, then opens; during a call it only drops in
+  (nothing opens) so you still see something arrived.

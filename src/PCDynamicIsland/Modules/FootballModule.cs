@@ -148,6 +148,18 @@ public sealed class FootballModule : IIslandModule
         catch (Exception ex) { Logger.Error($"Line-ups {leagueId}/{eventId} failed", ex); return null; }
     }
 
+    /// <summary>Full-time stats of one match (possession, shots, corners, fouls); empty when unavailable.</summary>
+    public async Task<List<MatchStat>> StatsAsync(string leagueId, string eventId)
+    {
+        if (!eventId.All(char.IsDigit) || eventId.Length == 0) return new List<MatchStat>();
+        try
+        {
+            string json = await Http.GetStringAsync($"apis/site/v2/sports/soccer/{Uri.EscapeDataString(leagueId)}/summary?event={eventId}");
+            return Football.ParseStats(json);
+        }
+        catch (Exception ex) { Logger.Error($"Stats {leagueId}/{eventId} failed", ex); return new List<MatchStat>(); }
+    }
+
     /// <summary>League table (cached 30 min); null while unavailable.</summary>
     public async Task<List<TableRow>?> TableAsync(string leagueId)
     {

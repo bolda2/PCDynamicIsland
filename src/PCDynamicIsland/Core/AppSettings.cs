@@ -44,6 +44,11 @@ public sealed class AppSettings
     public int LookIndex { get; set; }                    // the look used in Fixed mode (index into Looks.All)
     public int CompactStyleMode { get; set; } = -1;       // resting pill style: -1 = rotate every 20 min, else a CompactStyle index
     public bool AppAwareLook { get; set; } = true;
+    public bool SpectrumVisualizer { get; set; } = true;  // bars follow the real bass / mids / treble of the song (analysed in memory, never recorded)
+    public bool BeatGlow { get; set; } = true;            // album-coloured glow in the resting pill that breathes with the bass
+    public bool DropIn { get; set; } = true;              // a notification's icon drops into the island before it opens
+    public bool HeadphonesCard { get; set; } = true;      // connect animation + battery when Bluetooth headphones connect
+    public bool MatchStatsFlip { get; set; } = true;      // full-time card turns over to the match stats
     public bool SoundCues { get; set; } = true;           // the island's own short sounds (goal, reminder, timer, download, welcome back)
     public int SoundVolume { get; set; } = 60;
     public int QuietHoursStart { get; set; } = 23;        // at night only timers and reminders make a sound (quietly)

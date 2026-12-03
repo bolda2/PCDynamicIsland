@@ -37,6 +37,44 @@ public static class DeviceCards
         return string.Join("  ", parts);
     }
 
+    private static readonly string[] HeadphoneWords =
+        { "headphone", "headset", "earbud", "buds", "airpods", "pods", "earphone", "hands-free", "handsfree", "wh-", "wf-", "jbl", "beats", "bose", "sony", "soundcore", "freebuds", "qcy", "galaxy buds", "nothing ear", "ear (" };
+
+    /// <summary>Whether an audio output is headphones / earbuds: Windows' form factor (3 headphones, 5 headset) or, failing that, its name.</summary>
+    public static bool LooksLikeHeadphones(string name, int formFactor = -1)
+    {
+        if (formFactor is 3 or 5) return true;
+        if (formFactor is 1 or 2 or 4 or 6 or 7 or 8 or 9) return false;   // speakers, line level, microphone, SPDIF, HDMI, ...
+        string n = name.ToLowerInvariant();
+        if (n.Contains("speaker") || n.Contains("realtek") || n.Contains("hdmi") || n.Contains("display")) return false;
+        return HeadphoneWords.Any(n.Contains);
+    }
+
+    /// <summary>"Headphones (WH-1000XM5 Stereo)" -> "WH-1000XM5"; "Headset (Galaxy Buds2 Hands-Free AG Audio)" -> "Galaxy Buds2".</summary>
+    public static string FriendlyName(string endpoint)
+    {
+        string n = endpoint.Trim();
+        int open = n.IndexOf('('), close = n.LastIndexOf(')');
+        if (open >= 0 && close > open + 1)
+        {
+            string inner = n[(open + 1)..close];
+            foreach (var junk in new[] { " Hands-Free AG Audio", " Hands-Free", " Stereo" }) inner = inner.Replace(junk, "", StringComparison.OrdinalIgnoreCase);
+            if (inner.Trim().Length > 0) return inner.Trim();
+        }
+        return n;
+    }
+
+    /// <summary>Headphones just connected: a connect ring while the battery is unknown (<paramref name="percent"/> null), then the
+    /// ring fills to the level Windows reports.</summary>
+    public static IslandRequest Connected(string name, int? percent, bool? charging, int lowPercent = 20)
+    {
+        string clean = FriendlyName(name);
+        string sub = percent is { } p ? $"Connected \u00B7 {p}%{(charging == true ? " \u00B7 charging" : "")}" : "Connected";
+        return new IslandRequest(IslandKind.HeadsetBattery, 2, "hp:" + name, percent == null ? 7 : 5, clean, sub, Glyph: HeadsetGlyph,
+            Progress: percent is { } q ? q / 100.0 : -1, Tint: percent is { } t ? Tint(t, lowPercent) : null,
+            Fx: new FxSpec(FxKind.Earbuds, A: percent is { } a ? a / 100.0 : -1));
+    }
+
     public static IslandRequest Card(DeviceKind kind, IReadOnlyList<DeviceBatteryReading> devices, int lowPercent)
     {
         var wk = WidgetKind(kind);

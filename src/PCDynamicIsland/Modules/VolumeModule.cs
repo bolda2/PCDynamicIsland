@@ -205,12 +205,23 @@ public sealed class VolumeModule : IIslandModule, IMMNotificationClient
             {
                 using var d = _enum!.GetDevice(deviceId);
                 if (d.DataFlow != DataFlow.Render) return;
-                if (newState == DeviceState.Active) _ctx.Bus.Publish(new DeviceChanged(d.FriendlyName, "connected"));
+                if (newState == DeviceState.Active) _ctx.Bus.Publish(new DeviceChanged(d.FriendlyName, "connected", DeviceCards.LooksLikeHeadphones(d.FriendlyName, FormFactor(d))));
                 else if (newState is DeviceState.Unplugged or DeviceState.NotPresent)
                     _ctx.Bus.Publish(new DeviceChanged(d.FriendlyName, "disconnected"));
             }
             catch { /* device vanished between callback and lookup */ }
         });
+    }
+
+    /// <summary>Windows' endpoint form factor (3 = headphones, 5 = headset); -1 when not available.</summary>
+    private static int FormFactor(MMDevice d)
+    {
+        try
+        {
+            var v = d.Properties[PropertyKeys.PKEY_AudioEndpoint_FormFactor]?.Value;
+            return v is uint u ? (int)u : v is int i ? i : -1;
+        }
+        catch { return -1; }
     }
 
     public void OnDeviceAdded(string pwstrDeviceId) { }

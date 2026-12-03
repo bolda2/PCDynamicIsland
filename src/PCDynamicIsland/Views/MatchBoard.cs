@@ -58,7 +58,7 @@ public sealed class MatchBoard : FrameworkElement
     public void Set(MatchView? v, bool expanded, bool reduced)
     {
         string key = v == null ? "" : $"{v.Kind}|{v.Tag}|{v.Match?.Id}|{v.Match?.HomeScore}-{v.Match?.AwayScore}|{v.League.Id}|{v.Rows.Count}|{v.Goal?.Scorer}|{v.Match?.HomeId}|{v.Match?.AwayId}|{v.Table?.Count}";
-        if (key != _key) { _key = key; _t = 0; _photo = null; _photoAt = -1; _homeLogo = _awayLogo = null; _texts.Clear(); }
+        if (key != _key) { _key = key; _t = 0; _photo = null; _photoAt = -1; _homeLogo = _awayLogo = null; _texts.Clear(); _confetti = null; }
         _v = v; _expanded = expanded; _reduced = reduced;
         Visibility = v == null ? Visibility.Collapsed : Visibility.Visible;
         if (reduced) _t = 99;
@@ -82,13 +82,17 @@ public sealed class MatchBoard : FrameworkElement
         double dt = _last == TimeSpan.Zero ? 0.016 : Math.Min(0.05, (now - _last).TotalSeconds);
         _last = now; _t += dt;
         // full frame rate during the intro; afterwards only what still moves: live dot (20 fps), countdown (4 fps)
-        bool intro = _t < 3.4 || (_photoAt >= 0 && _t - _photoAt < 0.8);
+        bool intro = _t < IntroEnd || (_photoAt >= 0 && _t - _photoAt < 0.8);
         double minGap = intro ? 0 : NeedsPulse ? 0.05 : _v?.Kind == MatchViewKind.Prematch || _v?.Tag == "pre" ? 0.25 : double.PositiveInfinity;
         if (double.IsPositiveInfinity(minGap)) { InvalidateVisual(); _running = false; CompositionTarget.Rendering -= OnFrame; return; }
         if ((now - _lastDraw).TotalSeconds < minGap) return;
         _lastDraw = now;
         InvalidateVisual();
     }
+
+    /// <summary>How long the card's own motion lasts (full frame rate until then).</summary>
+    private double IntroEnd => _v == null ? 0 : _v.Kind == MatchViewKind.Goal ? 4.9 : MatchViewLayout.HasStats(_v) ? MatchViewLayout.FlipAt(_v) + 1.8 : 3.4;
+    private List<Confetti.Piece>? _confetti;
 
     private bool NeedsPulse => _v != null && (_v.Match is { Live: true } || _v.Rows.Any(r => r.Live));
 
@@ -243,16 +247,37 @@ public sealed class MatchBoard : FrameworkElement
         dc.Pop(); dc.Pop();
     }
 
+    // goal sequence (seconds): score bug 0-0.45, digit rolls 0.6, the scoring crest flies out of the bug to the centre 0.75-1.25,
+    // lands with a shock wave and confetti in the team's colours 1.25, GOAL banner 1.5-2.6 while the crest flies on to the scorer's badge,
+    // scorer photo, name and minute from 2.4
+    private const double FlyOut = 0.75, Land = 1.25, BannerIn = 1.5, FlyOn = 1.55, Badge = 2.0, Scorer = 2.4;
+
     private void DrawGoal(DrawingContext dc, MatchView v, double w)
     {
         var m = v.Match!; var g = v.Goal;
         bool home = g?.ForHome ?? true;
         uint teamC = home ? m.HomeArgb : m.AwayArgb;
+        double h = ActualHeight;
         ScoreBug(dc, v, m, w / 2, 12, P(0, 0.45), home ? 1 : 2, P(0.6, 0.5), Math.Max(0, 1 - P(0.6, 0.8)) * (_t >= 0.6 ? 1 : 0));
+        var crest = home ? _homeLogo : _awayLogo;
+        var centre = new Point(w / 2, 84);
+
+        // the landing: a flash of the team colour and a shock wave
+        double lk = P(Land, 0.7);
+        if (lk is > 0 and < 1 && !_reduced)
+        {
+            byte fa = (byte)(0x70 * (1 - lk));
+            var rb = new RadialGradientBrush(Color.FromArgb(fa, (byte)(teamC >> 16), (byte)(teamC >> 8), (byte)teamC), Color.FromArgb(0, (byte)(teamC >> 16), (byte)(teamC >> 8), (byte)teamC));
+            dc.DrawEllipse(rb, null, centre, 90 + 60 * lk, 60 + 30 * lk);
+            dc.PushOpacity(1 - lk);
+            dc.DrawEllipse(null, new Pen(B(teamC), 3 * (1 - lk) + 0.5), centre, 30 + 70 * OutCubic(lk), 30 + 70 * OutCubic(lk));
+            dc.DrawEllipse(null, new Pen(B(0xCCFFFFFF), 1.2), centre, 26 + 50 * OutCubic(P(Land + 0.08, 0.6)), 26 + 50 * OutCubic(P(Land + 0.08, 0.6)));
+            dc.Pop();
+        }
 
         // GOAL banner sweeping across the lower half, in the competition colour
-        double bin = OutCubic(P(0.85, 0.35)), bout = P(1.65, 0.32);
-        if (_t >= 0.85 && bout < 1)
+        double bin = OutCubic(P(BannerIn, 0.35)), bout = P(BannerIn + 0.8, 0.32);
+        if (_t >= BannerIn && bout < 1)
         {
             double by = 56, bh = 58, left = -w + w * bin + w * OutCubic(bout) * 1.05;
             uint lc = v.League.Argb;
@@ -267,7 +292,7 @@ public sealed class MatchBoard : FrameworkElement
             dc.Pop();
             // letters drift together as the band arrives
             const string word = "GOAL!";
-            double spacing = 4 + 22 * (1 - OutCubic(P(0.95, 0.5))), size = 36;
+            double spacing = 4 + 22 * (1 - OutCubic(P(BannerIn + 0.1, 0.5))), size = 36;
             uint tc = MatchViewLayout.DarkText(lc) ? 0xFF111111 : White;
             double tw = word.Sum(c => Txt(c.ToString(), size, 900, tc).WidthIncludingTrailingWhitespace) + spacing * (word.Length - 1);
             double lx = left + w / 2 - tw / 2;
@@ -280,40 +305,91 @@ public sealed class MatchBoard : FrameworkElement
         }
 
         // scorer: photo in a ring drawn in the team colour, name and minute sliding in
-        double sp = P(1.75, 0.55);
-        if (sp <= 0) return;
+        double sp = P(Scorer, 0.55);
         double cx = 52, cy = 88, r = 27 * (0.6 + 0.4 * OutBack(sp));
-        dc.PushOpacity(C01(sp * 2));
-        dc.DrawEllipse(B(Shade(teamC, 0.55)), null, new Point(cx, cy), r, r);
-        if (_photo != null)
+        if (sp > 0)
         {
-            double fade = _photoAt < 0 ? 1 : C01((_t - _photoAt) / 0.5);
-            dc.PushClip(new EllipseGeometry(new Point(cx, cy), r - 2.5, r - 2.5));
-            dc.PushOpacity(fade);
-            double iw = _photo.Width, ih = _photo.Height, d = (r - 2.5) * 2, k = Math.Max(d / iw, d / ih);
-            dc.DrawImage(_photo, new Rect(cx - iw * k / 2, cy - (r - 2.5) - Math.Max(0, ih * k - d) * 0.08, iw * k, ih * k));
-            dc.Pop(); dc.Pop();
-        }
-        else TextMid(dc, MatchViewLayout.Initials(g?.Scorer ?? ""), 17, cx, cy, 800, MatchViewLayout.DarkText(teamC) ? 0xFF111111 : White);
-        dc.DrawGeometry(null, new Pen(B(teamC), 3) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, Arc(new Point(cx, cy), r, OutCubic(P(1.9, 0.7))));
-        var crest = home ? _homeLogo : _awayLogo;
-        double cb = OutBack(P(2.25, 0.4));
-        if (crest != null && cb > 0)
-        {
-            var bc = new Point(cx + r * 0.78, cy + r * 0.72); double br = 11.5 * cb;
-            dc.DrawEllipse(B(0xFFFFFFFF), new Pen(B(teamC), 2), bc, br, br);
-            Img(dc, crest, new Rect(bc.X - br * 0.78, bc.Y - br * 0.78, br * 1.56, br * 1.56));
-        }
-        dc.Pop();
+            dc.PushOpacity(C01(sp * 2));
+            dc.DrawEllipse(B(Shade(teamC, 0.55)), null, new Point(cx, cy), r, r);
+            if (_photo != null)
+            {
+                double fade = _photoAt < 0 ? 1 : C01((_t - _photoAt) / 0.5);
+                dc.PushClip(new EllipseGeometry(new Point(cx, cy), r - 2.5, r - 2.5));
+                dc.PushOpacity(fade);
+                double iw = _photo.Width, ih = _photo.Height, d = (r - 2.5) * 2, k = Math.Max(d / iw, d / ih);
+                dc.DrawImage(_photo, new Rect(cx - iw * k / 2, cy - (r - 2.5) - Math.Max(0, ih * k - d) * 0.08, iw * k, ih * k));
+                dc.Pop(); dc.Pop();
+            }
+            else TextMid(dc, MatchViewLayout.Initials(g?.Scorer ?? ""), 17, cx, cy, 800, MatchViewLayout.DarkText(teamC) ? 0xFF111111 : White);
+            dc.DrawGeometry(null, new Pen(B(teamC), 3) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, Arc(new Point(cx, cy), r, OutCubic(P(Scorer + 0.15, 0.7))));
+            dc.Pop();
 
-        double tx = 92 + (1 - OutCubic(P(1.85, 0.5))) * 26;
-        dc.PushOpacity(P(1.85, 0.4));
-        string name = (g?.Scorer ?? "") + (g?.OwnGoal == true ? " (OG)" : g?.Penalty == true ? " (pen)" : "");
-        TextAt(dc, name, 19, tx, 64, 750, White, w - tx - 18);
-        TextAt(dc, v.Detail, 12.5, tx, 90, 500, Dim, w - tx - 18, display: false);
-        dc.Pop();
-        dc.PushOpacity(P(2.2, 0.5));
-        TextAt(dc, v.League.Name.ToUpperInvariant(), 9.5, w - 16, 112, 700, Faint, 0, 1);
+            double tx = 92 + (1 - OutCubic(P(Scorer + 0.1, 0.5))) * 26;
+            dc.PushOpacity(P(Scorer + 0.1, 0.4));
+            string name = (g?.Scorer ?? "") + (g?.OwnGoal == true ? " (OG)" : g?.Penalty == true ? " (pen)" : "");
+            TextAt(dc, name, 19, tx, 64, 750, White, w - tx - 18);
+            TextAt(dc, v.Detail, 12.5, tx, 90, 500, Dim, w - tx - 18, display: false);
+            dc.Pop();
+            dc.PushOpacity(P(Scorer + 0.45, 0.5));
+            TextAt(dc, v.League.Name.ToUpperInvariant(), 9.5, w - 16, 112, 700, Faint, 0, 1);
+            dc.Pop();
+        }
+
+        // confetti in the scoring team's colours, fired from both bottom corners as the crest lands
+        double ct = _t - Land;
+        if (ct > 0 && ct < 3.4 && !_reduced && h > 0)
+        {
+            _confetti ??= Confetti.Burst(64, w, h, _key.GetHashCode());
+            uint[] cols = { teamC, Shade(teamC, 1.45), Shade(teamC, 0.62), 0xFFFFFFFF };
+            double fade = ct < 2.6 ? 1 : 1 - (ct - 2.6) / 0.8;
+            dc.PushOpacity(Math.Max(0, fade));
+            foreach (var p in _confetti)
+            {
+                var (x, y) = Confetti.At(p, ct);
+                if (y > h + 8 || x < -8 || x > w + 8) continue;
+                double flip = Math.Cos(ct * (4 + Math.Abs(p.Spin)) + p.Phase);       // paper turning over in 3D
+                dc.PushTransform(new RotateTransform(p.Spin * ct * 40 + p.Phase * 57, x, y));
+                dc.DrawRectangle(B(Shade(cols[p.Color], 0.75 + 0.25 * Math.Round(Math.Abs(flip) * 4) / 4)), null,
+                    new Rect(x - p.Size / 2 * Math.Abs(flip), y - p.Size * 0.8, Math.Max(0.6, p.Size * Math.Abs(flip)), p.Size * 1.6));
+                dc.Pop();
+            }
+            dc.Pop();
+        }
+
+        // the crest: out of the score bug, spinning to the centre, then on to the scorer's badge
+        if (crest == null) return;
+        double bugX = w / 2 - 172 + (home ? 53 : 271), bugY = 29;
+        var badge = new Point(cx + 27 * 0.78, cy + 27 * 0.72);
+        if (_t < FlyOut) return;
+        Point pos; double cr, spin = 1;
+        if (_t < Land)
+        {
+            double k = OutCubic(P(FlyOut, Land - FlyOut));
+            // a small arc rather than a straight line
+            pos = new Point(bugX + (centre.X - bugX) * k, bugY + (centre.Y - bugY) * k - Math.Sin(k * Math.PI) * 16);
+            cr = 14 + 16 * k;
+            spin = Math.Cos(k * Math.PI * 2);
+        }
+        else if (_t < FlyOn)
+        {
+            double k = P(Land, 0.3);
+            pos = centre; cr = 30 * (1 + 0.12 * Math.Sin(k * Math.PI));
+        }
+        else
+        {
+            double k = OutCubic(P(FlyOn, Badge - FlyOn));
+            pos = new Point(centre.X + (badge.X - centre.X) * k, centre.Y + (badge.Y - centre.Y) * k - Math.Sin(k * Math.PI) * 22);
+            cr = 30 + (11.5 - 30) * k;
+            if (_t >= Badge) cr = 11.5 * (1 + 0.25 * Math.Sin(C01((_t - Badge) / 0.3) * Math.PI));
+        }
+        if (_t < Land + 0.6 && _t >= FlyOut)
+        {
+            // soft halo in the team colour while it travels
+            dc.DrawEllipse(B(Alpha(teamC, 0.35)), null, pos, cr + 7, cr + 7);
+        }
+        dc.PushTransform(new ScaleTransform(Math.Max(0.06, Math.Abs(spin)), 1, pos.X, pos.Y));
+        dc.DrawEllipse(B(0xFFFFFFFF), new Pen(B(teamC), cr > 20 ? 3 : 2), pos, cr, cr);
+        Img(dc, crest, new Rect(pos.X - cr * 0.78, pos.Y - cr * 0.78, cr * 1.56, cr * 1.56));
         dc.Pop();
     }
 
@@ -321,6 +397,52 @@ public sealed class MatchBoard : FrameworkElement
     {
         var m = v.Match!;
         ScoreBug(dc, v, m, w / 2, 12, P(0, 0.45), 0, 1, 0);
+        if (!MatchViewLayout.HasStats(v)) { DrawUpdateFront(dc, v, m, w); return; }
+        // the lower half turns over like a card: timeline on the front, the match stats on the back
+        double f = P(MatchViewLayout.FlipAt(v), 0.62), yc = (52 + ActualHeight) / 2;
+        double sy = f < 0.5 ? Math.Cos(f * Math.PI) : -Math.Cos(f * Math.PI);
+        dc.PushTransform(new ScaleTransform(1, Math.Max(0.001, sy), w / 2, yc));
+        if (f < 0.5) DrawUpdateFront(dc, v, m, w); else DrawStats(dc, v, m, w);
+        dc.Pop();
+        // a light glint along the turning edge
+        if (f is > 0.3 and < 0.7)
+        {
+            double a = 1 - Math.Abs(f - 0.5) / 0.2;
+            dc.DrawRoundedRectangle(B(Alpha(0x99FFFFFF, a)), null, new Rect(16, yc - 1, w - 32, 2), 1, 1);
+        }
+    }
+
+    /// <summary>Back of the full-time card: possession, shots, on target, corners, fouls as split bars in the team colours,
+    /// the numbers counting up as the bars grow.</summary>
+    private void DrawStats(DrawingContext dc, MatchView v, FootballMatch m, double w)
+    {
+        double t0 = MatchViewLayout.FlipAt(v) + 0.31;
+        TextAt(dc, "MATCH STATS", 9.5, w / 2, 52, 750, Faint, 0, 0, false);
+        var stats = v.Stats!;
+        int n = MatchViewLayout.StatRows(v);
+        double x0 = 74, x1 = w - 74;
+        for (int i = 0; i < n; i++)
+        {
+            var st = stats[i];
+            double k = OutCubic((_t - t0 - 0.1 - i * 0.08) / 0.55);
+            if (k <= 0) continue;
+            double y = 66 + i * MatchViewLayout.StatRowH;
+            bool hb = st.Home > st.Away, ab = st.Away > st.Home;
+            dc.PushOpacity(Math.Min(1, k * 1.6));
+            TextAt(dc, MatchViewLayout.StatText(st.Home * k, st.Percent), 12.5, 22, y - 1, hb ? 800 : 600, hb ? White : Dim);
+            TextAt(dc, MatchViewLayout.StatText(st.Away * k, st.Percent), 12.5, w - 22, y - 1, ab ? 800 : 600, ab ? White : Dim, 0, 1);
+            TextAt(dc, st.Label, 9.5, w / 2, y - 2, 650, Faint, 0, 0, false);
+            double share = MatchViewLayout.HomeShare(st), split = x0 + (x1 - x0) * share, by = y + 11;
+            dc.DrawRoundedRectangle(B(0x1FFFFFFF), null, new Rect(x0, by, x1 - x0, 3.5), 1.75, 1.75);
+            double hw = (split - x0 - 1) * k, aw = (x1 - split - 1) * k;
+            if (hw > 0) dc.DrawRoundedRectangle(B(m.HomeArgb), null, new Rect(split - 1 - hw, by, hw, 3.5), 1.75, 1.75);
+            if (aw > 0) dc.DrawRoundedRectangle(B(m.AwayArgb), null, new Rect(split + 1, by, aw, 3.5), 1.75, 1.75);
+            dc.Pop();
+        }
+    }
+
+    private void DrawUpdateFront(DrawingContext dc, MatchView v, FootballMatch m, double w)
+    {
         double k = OutCubic(P(0.45, 0.45));
         if (k <= 0) return;
         uint chip = v.Tag switch { "kickoff" => 0xFF30D158, "halftime" => 0xFFFF9F0A, "fulltime" => 0xFFE5E5EA, "red" => 0xFFFF3B30, _ => v.League.Argb };

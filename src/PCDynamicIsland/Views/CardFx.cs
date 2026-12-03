@@ -24,7 +24,7 @@ public sealed class CardFx : FrameworkElement
     private double _t;
     private readonly Random _rng = new(7);
     private readonly List<(double X, double Y, double V, double S)> _p = new();
-    private double _flash, _nextFlash = 2.5, _burst = -1;
+    private double _flash, _nextFlash = 2.5, _burst = -1, _levelAt = -1;
 
     private static readonly Pen RainPen = Frozen(new Pen(new SolidColorBrush(Color.FromArgb(0x70, 0x64, 0xD2, 0xFF)), 1.2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round });
     private static readonly Brush SnowBrush = Frozen(new SolidColorBrush(Color.FromArgb(0xC0, 0xFF, 0xFF, 0xFF)));
@@ -51,6 +51,7 @@ public sealed class CardFx : FrameworkElement
     public void Set(FxSpec? spec, bool reduced)
     {
         bool kindChanged = spec?.Kind != _spec?.Kind;
+        if (spec?.Kind == FxKind.Earbuds && spec.A >= 0 && (kindChanged || _spec!.A < 0)) _levelAt = kindChanged ? 0.6 : _t;
         _spec = spec; _reduced = reduced;
         Visibility = spec == null ? Visibility.Collapsed : Visibility.Visible;
         if (kindChanged) { _p.Clear(); _t = 0; _burst = spec?.Kind == FxKind.Goal ? 0 : -1; }
@@ -189,6 +190,28 @@ public sealed class CardFx : FrameworkElement
                 var b = new RadialGradientBrush(Color.FromArgb((byte)(0x30 + 0x50 * beat), c.R, c.G, c.B), Color.FromArgb(0, c.R, c.G, c.B));
                 double r = h * (1.1 + 0.25 * beat);
                 dc.DrawEllipse(b, null, new Point(h * 0.55, h * 0.5), r, r);
+                break;
+            }
+            case FxKind.Earbuds:
+            {
+                // pairing waves leaving the headphones tile until the battery is known, then one soft wash in the level colour
+                var c = new Point(38, h / 2);
+                bool known = _spec.A >= 0;
+                var col = known ? LevelColor(_spec.A) : Color.FromRgb(0x5A, 0xC8, 0xFA);
+                for (int i = 0; i < 3; i++)
+                {
+                    double ph = ((_t * 0.8) + i / 3.0) % 1;
+                    if (known && _t - _levelAt > 1.2) break;
+                    dc.PushOpacity((1 - ph) * 0.5);
+                    dc.DrawEllipse(null, new Pen(new SolidColorBrush(col), 1.4), c, 22 + ph * 90, 22 + ph * 90);
+                    dc.Pop();
+                }
+                if (known)
+                {
+                    double k = Math.Clamp((_t - _levelAt) / 0.9, 0, 1);
+                    var wash = new LinearGradientBrush(Color.FromArgb((byte)(0x38 * (0.4 + 0.6 * k)), col.R, col.G, col.B), Color.FromArgb(0, col.R, col.G, col.B), 0);
+                    dc.DrawRectangle(wash, null, new Rect(0, 0, w * (0.35 + 0.5 * k), h));
+                }
                 break;
             }
             case FxKind.Football:
@@ -355,6 +378,30 @@ public sealed class CardFx : FrameworkElement
                 dc.DrawText(ft, new Point(c.X - ft.Width / 2, c.Y - ft.Height / 2));
                 break;
             }
+            case FxKind.Earbuds:
+            {
+                // connecting: a ring chasing itself around the headphones; connected: the ring fills to the battery level
+                double r = Math.Min(w, h) / 2 - 3; var c = new Point(w / 2, h / 2);
+                dc.DrawEllipse(null, TrackPen, c, r, r);
+                if (s.A < 0)
+                {
+                    double rot = _t * 300 % 360;
+                    dc.PushTransform(new RotateTransform(rot, c.X, c.Y));
+                    dc.DrawGeometry(null, new Pen(new SolidColorBrush(Color.FromRgb(0x5A, 0xC8, 0xFA)), 3.2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, Arc(c, r, 0.28));
+                    dc.Pop();
+                }
+                else
+                {
+                    double k = Math.Clamp((_t - _levelAt) / 0.9, 0, 1); k = 1 - Math.Pow(1 - k, 3);
+                    double frac = Math.Clamp(s.A, 0, 1) * k;
+                    if (frac > 0.005) dc.DrawGeometry(null, new Pen(new SolidColorBrush(LevelColor(s.A)), 3.2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, Arc(c, r, frac));
+                }
+                double bounce = s.A >= 0 ? 1 + 0.12 * Math.Sin(Math.Clamp((_t - _levelAt) / 0.4, 0, 1) * Math.PI) : 1 + 0.04 * Math.Sin(_t * 6);
+                var g = new FormattedText(DeviceCards.HeadsetGlyph, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                    new Typeface(new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), 17 * bounce, White, 1.25);
+                dc.DrawText(g, new Point(c.X - g.Width / 2, c.Y - g.Height / 2));
+                break;
+            }
             case FxKind.Football:
             case FxKind.Goal:
             {
@@ -387,5 +434,7 @@ public sealed class CardFx : FrameworkElement
     }
 
     /// <summary>True when this spec draws its own tile picture (the glyph / icon are hidden then).</summary>
-    public static bool DrawsTile(FxSpec? s) => s != null && s.Kind is FxKind.Charge or FxKind.Thermal or FxKind.Football or FxKind.Goal;
+    public static bool DrawsTile(FxSpec? s) => s != null && s.Kind is FxKind.Charge or FxKind.Thermal or FxKind.Football or FxKind.Goal or FxKind.Earbuds;
+
+    private static Color LevelColor(double frac) => frac <= 0.1 ? Color.FromRgb(0xFF, 0x45, 0x3A) : frac <= 0.2 ? Color.FromRgb(0xFF, 0x9F, 0x0A) : Color.FromRgb(0x30, 0xD1, 0x58);
 }

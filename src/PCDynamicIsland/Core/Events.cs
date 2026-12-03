@@ -20,7 +20,7 @@ public sealed record IslandRequest(
     Action? OnAction1 = null, Action? OnAction2 = null, bool Expandable = false,
     bool EmojiGlyph = false, Color? Tint = null, string IconKey = "", SpeedPair? Speeds = null, FxSpec? Fx = null, MatchView? Match = null, VoiceRoom? Voice = null, DaySummary? Summary = null);
 
-public enum FxKind { Rain, Snow, Storm, Sun, Night, Cloud, Fog, Charge, Thermal, Football, Goal }
+public enum FxKind { Rain, Snow, Storm, Sun, Night, Cloud, Fog, Charge, Thermal, Football, Goal, Earbuds }
 
 /// <summary>Live animation of a card. Charge: A = fraction 0..1. Thermal: A = CPU °C (NaN = unknown), B = GPU °C, C = load 0..1.
 /// Football / Goal: Home / Away colours (ARGB) and initials; Live = pulsing live dot.</summary>
@@ -33,7 +33,8 @@ public sealed record SpeedPair(string DownValue, string DownUnit, string UpValue
 
 public sealed record VolumeChanged(double Level, bool Muted, string Device);
 /// <summary>Kind: "default" (default output changed), "connected", "disconnected".</summary>
-public sealed record DeviceChanged(string Device, string Kind);
+/// <summary>Audio output connected / disconnected / became default. <paramref name="Headphones"/> = it looks like headphones or earbuds.</summary>
+public sealed record DeviceChanged(string Device, string Kind, bool Headphones = false);
 public sealed record NotificationPosted(string Title, string Message, string Source, double Seconds);
 /// <summary>Ask the reminder module to schedule a reminder from free text such as "10m stretch" or "14:30 stand-up".</summary>
 public sealed record ReminderRequested(string Input);

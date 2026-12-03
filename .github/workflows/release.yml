@@ -32,7 +32,7 @@ jobs:
       - name: Version
         id: v
         shell: pwsh
-        run: "\"ver=0.8.${{ github.run_number }}\" | Out-File -Append $env:GITHUB_OUTPUT"
+        run: "\"ver=0.9.${{ github.run_number }}\" | Out-File -Append $env:GITHUB_OUTPUT"
 
       - name: Test
         shell: pwsh

@@ -108,6 +108,10 @@ public static class MoreCards
             Match: new MatchView(MatchViewKind.Update, lg, m, new[] { m }, headline, detail, Tag: c.Kind));
     }
 
+    /// <summary>The full-time card with the match stats on its back (it turns over after the timeline) and a little longer on screen.</summary>
+    public static IslandRequest WithStats(IslandRequest card, IReadOnlyList<MatchStat> stats) =>
+        card.Match is { Tag: "fulltime" } v && stats.Count > 0 ? card with { Seconds = Math.Max(card.Seconds, 13), Match = v with { Stats = stats } } : card;
+
     /// <summary>Countdown before kick-off with the formations; "Line-ups" expands both starting XIs (when published).</summary>
     public static IslandRequest Prematch(FootballMatch m, TeamLineup? home, TeamLineup? away)
     {
