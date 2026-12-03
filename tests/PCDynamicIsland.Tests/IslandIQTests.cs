@@ -382,3 +382,33 @@ public class ThemeAndSkinTests
         Assert.InRange(IslandSkins.Height(0.5, loud, 1.7, 2), 0, 1);
     }
 }
+
+public class DesktopWidgetTests
+{
+    private static readonly DateTime Now = new(2026, 12, 6, 14, 0, 0, DateTimeKind.Utc);
+    private static FootballMatch M(string id, string home, string state, double hoursFromNow, string league = "eng.1") =>
+        new(id, league, home, home[..3].ToUpperInvariant(), 0xFFFF0000, 1, "Other" + id, "OT" + id, 0xFF0000FF, 0, state,
+            state == "in" ? "STATUS_IN_PROGRESS" : state == "post" ? "STATUS_FULL_TIME" : "STATUS_SCHEDULED", "60'", "", Now.AddHours(hoursFromNow),
+            Array.Empty<GoalInfo>(), Array.Empty<CardInfo>());
+
+    [Fact]
+    public void Picks_the_match_that_matters()
+    {
+        var next = M("1", "Liverpool", "pre", 30);
+        var live = M("2", "Arsenal", "in", -1);
+        Assert.Equal("2", DesktopWidgetLogic.PickMatch(new[] { next, live }, new[] { "eng.1" }, "Liverpool", Now)!.Id);   // something live wins
+        Assert.Equal("1", DesktopWidgetLogic.PickMatch(new[] { next }, new[] { "eng.1" }, "Liverpool", Now)!.Id);          // else my next match
+        Assert.Null(DesktopWidgetLogic.PickMatch(new[] { M("3", "Liverpool", "pre", 24 * 9) }, new[] { "eng.1" }, "Liverpool", Now));   // not weeks ahead
+    }
+
+    [Fact]
+    public void Status_lines()
+    {
+        Assert.Equal("Full-time", DesktopWidgetLogic.Status(M("1", "Liverpool", "post", -3), Now, TimeSpan.Zero));
+        Assert.Equal("60'", DesktopWidgetLogic.Status(M("1", "Liverpool", "in", -1), Now, TimeSpan.Zero));
+        Assert.Contains("in 2h 00m", DesktopWidgetLogic.Status(M("1", "Liverpool", "pre", 2), Now, TimeSpan.Zero));
+        Assert.Equal("Good morning", DesktopWidgetLogic.Greeting(new DateTime(2026, 1, 1, 9, 0, 0)));
+        Assert.Equal("Late night", DesktopWidgetLogic.Greeting(new DateTime(2026, 1, 1, 2, 0, 0)));
+        Assert.Equal("09:05", DesktopWidgetLogic.Clock(new DateTime(2026, 1, 1, 9, 5, 0)).Time);
+    }
+}

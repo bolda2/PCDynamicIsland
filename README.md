@@ -203,3 +203,10 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
   *Neo-Glass Dark* (neon strands), *Cyber-Minimalist* (cyan edge, spectral line on a progress track), *Nord Frost Calm* (frosted, soft mint
   swell), *Mocha Dusk* (warm lens with the song's progress). "Match the settings theme" pairs them: Sand → Nord Frost, Ember → Mocha,
   Aurora → Neo-Glass, Midnight → Cyber. Tray > Widgets > Preview island skins.
+
+## v1.2 — Desktop widget
+
+- **Desktop widget** in the Settings theme (Sand / Ember / Aurora Glass / Midnight): the time and date with a greeting, the song
+  playing (artwork, prev / play / next, progress), the weather, and the match that matters (live score with crests and the ticking
+  minute, or your next kick-off with a countdown; click it for the scoreboard). It sits on the desktop under your windows, stays on
+  "show desktop", drag it anywhere, right-click to lock or hide. Tray > Desktop widget, or Settings > Widgets (each section can be hidden).

@@ -10,7 +10,7 @@ namespace PCDynamicIsland.Core;
 public sealed class TrayManager : IDisposable
 {
     private readonly NotifyIcon _icon;
-    private readonly ToolStripMenuItem _startItem, _hideItem, _gameItem, _clickItem;
+    private readonly ToolStripMenuItem _startItem, _hideItem, _gameItem, _clickItem, _deskItem;
     private readonly IntPtr _hIcon;
     private readonly System.Collections.Generic.Dictionary<TrayState, (Icon Icon, IntPtr Handle)> _stateIcons = new();
     private TrayState _state = TrayState.Normal;
@@ -64,6 +64,9 @@ public sealed class TrayManager : IDisposable
         _clickItem = new ToolStripMenuItem("Click-through (island not clickable)") { Checked = s.ClickThrough, CheckOnClick = true, Tag = "" };
         _clickItem.Click += (_, _) => { s.ClickThrough = _clickItem.Checked; s.Commit(); };
         menu.Items.Add(_clickItem);
+        _deskItem = new ToolStripMenuItem("Desktop widget") { Checked = s.DesktopWidget, CheckOnClick = true, Tag = "" };
+        _deskItem.Click += (_, _) => { s.DesktopWidget = _deskItem.Checked; s.Commit(); };
+        menu.Items.Add(_deskItem);
         if (widgetCommand != null)
         {
             menu.Items.Add(new ToolStripSeparator());
@@ -180,6 +183,7 @@ public sealed class TrayManager : IDisposable
         _startItem.Checked = s.StartWithWindows;
         _gameItem.Checked = s.HideInFullscreen;
         _clickItem.Checked = s.ClickThrough;
+        _deskItem.Checked = s.DesktopWidget;
     }
 
     public void Dispose()

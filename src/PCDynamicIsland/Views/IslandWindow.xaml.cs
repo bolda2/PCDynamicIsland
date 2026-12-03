@@ -728,7 +728,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// <summary>Island skins: Neo-Glass Dark, Cyber-Minimalist, Nord Frost Calm, Mocha Dusk (or the classic looks).</summary>
     private void ApplySkin()
     {
-        var skin = IslandSkins.Resolve(_s.IslandSkinMode, UiThemes.Resolve(_s.SettingsTheme, UiThemes.WindowsLight()));
+        var skin = IslandSkins.Resolve(_previewSkin ?? _s.IslandSkinMode, UiThemes.Resolve(_s.SettingsTheme, UiThemes.WindowsLight()));
         _skinSpec = skin == IslandSkin.Classic ? null : IslandSkins.Specs[skin];
         SkinWaveView.Spec = _skinSpec;
         if (_skinSpec is { } sk)
@@ -758,7 +758,8 @@ public partial class IslandWindow : Window, IIslandPresenter
     }
 
     /// <summary>Preview a skin without saving it (tray > Widgets > Preview island skins).</summary>
-    public void PreviewSkin(int mode) { _s.IslandSkinMode = mode; ApplySkin(); }
+    public void PreviewSkin(int? mode) { _previewSkin = mode; ApplySkin(); }
+    private int? _previewSkin;
 
     /// <summary>Which parts of the skin show: the wave when there's room (no chips), the ring whenever something plays.</summary>
     private void UpdateSkinParts()

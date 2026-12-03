@@ -127,7 +127,7 @@ public sealed class App : Application
         _island.FilesDropped += OnFilesDropped;
         _island.DragOutProvider = k => k == IslandKind.Shelf && _shelf.Count > 0 ? new DataObject(DataFormats.FileDrop, _shelf.Items.ToArray()) : null;
         _timerTick.Tick += (_, _) => OnTimerTick();
-        _minuteTick.Tick += (_, _) => { UpdateLook(false); UpdateBadge(); AdaptScreen(); };
+        _minuteTick.Tick += (_, _) => { UpdateLook(false); UpdateBadge(); AdaptScreen(); _desk?.SetWeather(_weather.Latest); };
         _minuteTick.Start();
         UpdateLook(false);
 
@@ -149,6 +149,7 @@ public sealed class App : Application
             () => _profiles.List(), () => _s.ActiveProfile, SwitchProfile,
             () => _s.LauncherItems.ToArray(), LaunchItem);
         _tray.Sync(_s);
+        Dispatcher.BeginInvoke(new Action(UpdateDesk), DispatcherPriority.ApplicationIdle);
         _pipe = new ControlPipe();
         _pipe.Received += parts => UI(() => HandleCommand(parts));
         _pipe.Start();
@@ -163,7 +164,7 @@ public sealed class App : Application
 
     private void WireEvents()
     {
-        _bus.Subscribe<MediaUpdated>(m => UI(() => { _lastMedia = m.Info; _island.UpdateMedia(m.Info); _playing = m.Info.HasSession && m.Info.IsPlaying; UpdateTray(); }));
+        _bus.Subscribe<MediaUpdated>(m => UI(() => { _lastMedia = m.Info; _desk?.SetMedia(m.Info); _island.UpdateMedia(m.Info); _playing = m.Info.HasSession && m.Info.IsPlaying; UpdateTray(); }));
         _bus.Subscribe<TrackStarted>(t => UI(() =>
         {
             _trackCounter++;
@@ -314,6 +315,7 @@ public sealed class App : Application
         }));
         _bus.Subscribe<NetworkStatusChanged>(n => UI(() => { if (_s.NetworkNotifications) _mgr.Submit(WidgetCards.NetworkStatus(n)); }));
         _bus.Subscribe<NetworkSpeed>(n => UI(() => { _speed = n; _island.RefreshWidget(WidgetCards.NetSpeed(n)); SetNetChip(n); }));
+        _bus.Subscribe<WeatherUpdated>(w => UI(() => { _desk?.SetWeather(w.Snapshot); } ));
         _bus.Subscribe<WeatherUpdated>(w => UI(() => _island.RefreshWidget(WidgetCards.Weather(w.Snapshot, w.Error, _s.WeatherFahrenheit, _s.ColoredWeatherIcons))));
         _bus.Subscribe<ClipboardCopied>(c => UI(() =>
         {
@@ -640,6 +642,11 @@ public sealed class App : Application
         {
             var talk = _voice.Speakers.FirstOrDefault();
             acts.Add(new LiveActivity("discord", talk?.Name ?? $"{_voice.Members.Count} in call", -1, 0xFF5865F2, talk?.AvatarUrl ?? "", talk != null, IslandKind.Discord, "ðŸŽ§"));
+        }
+        if (_desk != null && _s.FootballEnabled)
+        {
+            var dm = DesktopWidgetLogic.PickMatch(AllMatches().ToList(), _s.FootballLeagues, _s.FootballTeams, now);
+            _desk.SetMatch(dm, dm == null ? "" : DesktopWidgetLogic.Status(dm, now, now - _fbPolledAt));
         }
         var (badge, bubble) = LiveActivities.Split(acts);
         bool dim = badge?.Id == "focus" ? _focusDim : badge?.Id == "meet" && meetingDim;
@@ -1228,10 +1235,36 @@ public sealed class App : Application
 
     /// <summary>Demo: the four island skins on a playing song, three seconds each, then back to your own setting.</summary>
     private MediaInfo _lastMedia = MediaInfo.Idle;
+    private DesktopWidget? _desk;
+    private string _deskTheme = "";
+
+    /// <summary>Shows / hides the desktop widget and keeps it in the Settings theme.</summary>
+    private void UpdateDesk()
+    {
+        if (!_s.DesktopWidget) { if (_desk != null) { _desk.Close(); _desk = null; } return; }
+        var pal = UiThemes.Resolve(_s.SettingsTheme, UiThemes.WindowsLight());
+        if (_desk == null)
+        {
+            _desk = new DesktopWidget(_s, _arbiter)
+            {
+                OpenFootball = () => { _fbTable = false; _mgr.Show(FootballCard(), true); },
+                HideRequested = () => { _s.DesktopWidget = false; _s.Commit(); },
+            };
+            _desk.Closed += (_, _) => _desk = null;
+            _desk.SetMedia(_lastMedia);
+            _desk.SetWeather(_weather.Latest);
+            _deskTheme = pal.Name;
+            _desk.Show();
+            UpdateBadge();
+            return;
+        }
+        if (pal.Name != _deskTheme) { _deskTheme = pal.Name; _desk.ApplyTheme(pal); }
+        _desk.SetMedia(_lastMedia);
+    }
 
     private void DemoSkins()
     {
-        int keep = _s.IslandSkinMode, i = 0;
+        int i = 0;
         _mgr.Show(null, false); _island.Collapse();
         var art = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/AppIcon.png"));
         var fake = new MediaInfo { HasSession = true, IsPlaying = true, Title = "Preview", Artist = "PC Dynamic Island", Status = "Playing", Duration = TimeSpan.FromMinutes(3.5),
@@ -1240,7 +1273,7 @@ public sealed class App : Application
         var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.2) };
         void Next()
         {
-            if (i >= 4) { t.Stop(); _island.PreviewSkin(keep); _island.UpdateMedia(_lastMedia, force: true); return; }
+            if (i >= 4) { t.Stop(); _island.PreviewSkin(null); _island.UpdateMedia(_lastMedia, force: true); return; }
             _island.PreviewSkin(2 + i++);
         }
         t.Tick += (_, _) => Next();
@@ -1473,6 +1506,7 @@ public sealed class App : Application
             _island.ApplySettings();
             UpdateAdaptive();
             AdaptScreen();
+            UpdateDesk();
             UpdateCompactChips();
             UpdateAutoProfile();
             UpdateVisibility();
@@ -1490,6 +1524,7 @@ public sealed class App : Application
         SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
         SystemEvents.PowerModeChanged -= OnPowerChanged;
         SystemEvents.SessionSwitch -= OnSessionSwitch;
+        _desk?.Close();
         _pipe.Dispose(); _fs.Dispose(); _tray.Dispose(); _arbiter.Dispose();
         foreach (var m in _modules) { try { m.Dispose(); } catch (Exception ex) { Logger.Error("Dispose failed", ex); } }
         _settingsWin?.Close();
