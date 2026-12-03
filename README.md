@@ -82,3 +82,15 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 * **File shelf:** drop files on the island, drag them out of the card's icon into any app, or Copy and paste them in a folder.
 * **Quick timer:** tray > Timer, mouse-wheel page, or `PCDynamicIsland.exe --timer 10m`.
 * Fix: the island no longer hides when Windows reports "busy" while a normal maximized window is in front.
+
+## v0.4 — corner island, live football, temperatures, effects, auto-update
+
+- **Placement**: rests bottom-right above the clock and grows upward (Settings > Island & position: 6 corners/edges).
+- **Live football** (ESPN public feed, no key): pick leagues in Settings > Football. Goal cards show the scorer with a league-styled
+  animation (confetti / stars / fireworks), kick-off, half-time, full-time and red cards; scroll the island to the scoreboard, "Table" opens standings.
+  The Egyptian Premier League is not in the feed; Al Ahly / Zamalek appear through the CAF competitions.
+- **Temperatures**: CPU/GPU heat gauge from Argus Monitor. Enable it in Argus: Settings > Stability > *Enable Argus Data API*.
+- **Effects**: animated rain / storm / snow / sun / night weather, charging fill, heat pulse. Tray > *Preview all effects*.
+- **Auto-update**: every push to `main` publishes release `v0.4.<run>` (`.github/workflows/release.yml`). The app checks every
+  2 hours and installs it by itself. The repo is private, so paste a fine-grained token (this repo only, *Contents: Read-only*) in
+  Settings > General & updates. It is stored encrypted with Windows DPAPI.
