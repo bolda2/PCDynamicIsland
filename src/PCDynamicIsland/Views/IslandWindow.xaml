@@ -389,6 +389,9 @@
                         </StackPanel>
                     </Grid>
                 </Grid>
+                <!-- CONTROL CENTER: pull the island toward the screen to open it -->
+                <v:ControlCenterView x:Name="ControlView" Visibility="Collapsed"/>
+
                 <!-- depth: glass sheen and a thin light along the top edge; they drift a little with the cursor (parallax) -->
                 <Rectangle x:Name="Sheen" IsHitTestVisible="False" VerticalAlignment="Top" Margin="-12,0">
                     <Rectangle.Fill>

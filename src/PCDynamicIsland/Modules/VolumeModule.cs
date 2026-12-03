@@ -178,6 +178,26 @@ public sealed class VolumeModule : IIslandModule, IMMNotificationClient
         catch (Exception ex) { Logger.Error("Ducking failed", ex); }
     }
 
+    /// <summary>Current master volume (0..1) and mute of the default output.</summary>
+    public (double Level, bool Muted, string Device) Current
+    {
+        get { try { var d = _dev; return d == null ? (0, false, "") : (d.AudioEndpointVolume.MasterVolumeLevelScalar, d.AudioEndpointVolume.Mute, _deviceName); } catch { return (0, false, ""); } }
+    }
+
+    /// <summary>Sets the master volume (0..1); un-mutes when raised above zero.</summary>
+    public void SetLevel(double level)
+    {
+        try
+        {
+            var d = _dev; if (d == null) return;
+            d.AudioEndpointVolume.MasterVolumeLevelScalar = (float)Math.Clamp(level, 0, 1);
+            if (level > 0.001 && d.AudioEndpointVolume.Mute) d.AudioEndpointVolume.Mute = false;
+        }
+        catch (Exception ex) { Logger.Error("Set volume failed", ex); }
+    }
+
+    public void ToggleMute() { try { var d = _dev; if (d != null) d.AudioEndpointVolume.Mute = !d.AudioEndpointVolume.Mute; } catch (Exception ex) { Logger.Error("Mute failed", ex); } }
+
     public float GetPeak()
     {
         try { var d = _dev; return d == null ? -1f : d.AudioMeterInformation.MasterPeakValue; }

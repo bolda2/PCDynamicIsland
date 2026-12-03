@@ -14,7 +14,7 @@ using PCDynamicIsland.Modules;
 
 namespace PCDynamicIsland.Views;
 
-public enum IslandMode { Compact, Media, Volume, Notice, Widget, Glance }
+public enum IslandMode { Compact, Media, Volume, Notice, Widget, Glance, Control }
 
 public partial class IslandWindow : Window, IIslandPresenter
 {
@@ -121,7 +121,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         _panels = new()
         {
             [IslandMode.Compact] = CompactPanel, [IslandMode.Media] = MediaPanel,
-            [IslandMode.Volume] = VolumePanel, [IslandMode.Notice] = NoticePanel, [IslandMode.Widget] = WidgetPanel, [IslandMode.Glance] = GlancePanel
+            [IslandMode.Volume] = VolumePanel, [IslandMode.Notice] = NoticePanel, [IslandMode.Widget] = WidgetPanel, [IslandMode.Glance] = GlancePanel, [IslandMode.Control] = ControlView
         };
 
         Pill.BorderBrush = _border;
@@ -192,7 +192,8 @@ public partial class IslandWindow : Window, IIslandPresenter
             catch (Exception ex) { Logger.Error("Drag out failed", ex); }
             finally { _dragOut = false; }
         };
-        Pill.MouseLeftButtonUp += (_, _) => { Press(false); if (!_dragged) Manager?.ClickToggle(); _dragged = false; };
+        Pill.MouseLeftButtonUp += (_, _) => { Press(false); if (_pulling) { EndPull(); _dragged = false; return; } if (!_dragged) Manager?.ClickToggle(); _dragged = false; };
+        ControlView.Action += (id, v) => ControlAction?.Invoke(id, v);
 
         PrevBtn.Click += (_, _) => Fire(_media.PreviousAsync);
         NextBtn.Click += (_, _) => Fire(_media.NextAsync);
@@ -569,8 +570,14 @@ public partial class IslandWindow : Window, IIslandPresenter
 
     private void Pill_MouseMove(object sender, MouseEventArgs e)
     {
-        if (!_s.AllowDrag || _dragging || e.LeftButton != MouseButtonState.Pressed) return;
+        if (e.LeftButton != MouseButtonState.Pressed) return;
         var p = e.GetPosition(this);
+        // pulling the resting island toward the screen opens the control center (the island stretches like rubber while you pull)
+        if (_pulling) { UpdatePull(p); return; }
+        bool bottom = IslandPlacement.IsBottom(_s.Position);
+        if (_s.ControlCenter && _mode is IslandMode.Compact or IslandMode.Glance && !_dragging
+            && ControlCenter.IsPull(p.X - _downPoint.X, p.Y - _downPoint.Y, bottom)) { StartPull(); UpdatePull(p); return; }
+        if (!_s.AllowDrag || _dragging) return;
         if (Math.Abs(p.X - _downPoint.X) + Math.Abs(p.Y - _downPoint.Y) < 8) return;
         _dragging = true; _dragged = true;
         try { DragMove(); } catch { }
@@ -645,6 +652,12 @@ public partial class IslandWindow : Window, IIslandPresenter
         }
         switch (r.Kind)
         {
+            case IslandKind.Control:
+                if (r.Control != null) ControlView.Set(r.Control);
+                bool fresh = _mode != IslandMode.Control;
+                Transition(IslandMode.Control);
+                if (fresh && !_effectsReduced) ControlView.PlayEntrance();
+                return;
             case IslandKind.Volume: UpdateVolume(r); Transition(IslandMode.Volume); break;
             case IslandKind.Notification:
             case IslandKind.Device: UpdateNotice(r); Transition(IslandMode.Notice); break;
@@ -716,6 +729,46 @@ public partial class IslandWindow : Window, IIslandPresenter
             sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.55, 1, d) { BeginTime = begin, EasingFunction = back });
             sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.55, 1, d) { BeginTime = begin, EasingFunction = back });
         }
+    }
+
+    // ------------------------------------------------------------------ control center
+    private bool _pulling, _pullReady;
+    private double _pull;
+
+    /// <summary>The island was pulled far enough: open the control center.</summary>
+    public event Action? ControlCenterRequested;
+    /// <summary>A tile or slider of the control center changed: (id, value).</summary>
+    public event Action<string, double>? ControlAction;
+
+    /// <summary>Live update of the control center on screen (volume moved, radio switched...).</summary>
+    public void RefreshControl(ControlState s) { if (_mode == IslandMode.Control) ControlView.Set(s); }
+    public bool ShowingControl => _mode == IslandMode.Control;
+
+    private void StartPull()
+    {
+        _pulling = true; _dragged = true; _pullReady = false; _pull = 0;
+        Pill.CaptureMouse();
+        _pillScale.BeginAnimation(ScaleTransform.ScaleXProperty, null); _pillScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+    }
+
+    private void UpdatePull(Point p)
+    {
+        _pull = ControlCenter.Pull(p.X - _downPoint.X, p.Y - _downPoint.Y, IslandPlacement.IsBottom(_s.Position));
+        double k = ControlCenter.Stretch(_pull);
+        _pillScale.ScaleY = 1 + k * 1.4; _pillScale.ScaleX = 1 + k * 0.12;
+        bool ready = _pull >= ControlCenter.OpenAt;
+        if (ready && !_pullReady && !_effectsReduced) PlayShimmer(_accent.Color);       // "let go now"
+        _pullReady = ready;
+    }
+
+    private void EndPull()
+    {
+        _pulling = false;
+        Pill.ReleaseMouseCapture();
+        var back = new ElasticEase { EasingMode = EasingMode.EaseOut, Oscillations = 1, Springiness = 6 };
+        _pillScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(420)) { EasingFunction = back });
+        _pillScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(420)) { EasingFunction = back });
+        if (_pull >= ControlCenter.OpenAt) ControlCenterRequested?.Invoke();
     }
 
     // ------------------------------------------------------------------ island skins
@@ -1430,6 +1483,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         IslandMode.Notice => new Size(360, 76),
         IslandMode.Widget => new Size(_widgetW, _widgetH),
         IslandMode.Glance => _glanceSize,
+        IslandMode.Control => new Size(ControlCenterView.W, ControlCenterView.H),
         _ => CompactSize()
     };
 
@@ -1977,6 +2031,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         var bc = _s.CalmLook ? Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x70, c.R, c.G, c.B);
         _border.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(bc, dur));
         BeatA.BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(Color.FromArgb(0x8C, c.R, c.G, c.B), dur));
+        ControlView.SetAccent(new SolidColorBrush(c));
         BeatB.Color = Color.FromArgb(0, c.R, c.G, c.B);
     }
 

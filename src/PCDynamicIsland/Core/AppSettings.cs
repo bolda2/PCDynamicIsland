@@ -44,13 +44,7 @@ public sealed class AppSettings
     public int LookIndex { get; set; }                    // the look used in Fixed mode (index into Looks.All)
     public int CompactStyleMode { get; set; } = -1;       // resting pill style: -1 = rotate every 20 min, else a CompactStyle index
     public bool AppAwareLook { get; set; } = true;
-    public bool DesktopWidget { get; set; } = true;       // a card on the desktop: time, song, weather, match (Settings theme)
-    public double WidgetX { get; set; } = -99999;          // desktop widget position (-99999 = top right of the screen)
-    public double WidgetY { get; set; } = -99999;
-    public bool WidgetLocked { get; set; }
-    public bool WidgetMusic { get; set; } = true;
-    public bool WidgetWeather { get; set; } = true;
-    public bool WidgetMatch { get; set; } = true;
+    public bool ControlCenter { get; set; } = true;       // pull the island down (or up, for bottom corners) for volume, brightness, Wi-Fi, Bluetooth, focus
     public string SettingsTheme { get; set; } = "Follow Windows";   // Settings window + tray menu: Sand, Ember, Aurora Glass, Midnight
     public int IslandSkinMode { get; set; } = 1;          // 0 classic, 1 match the settings theme, 2.. Neo-Glass, Cyber, Nord Frost, Mocha
     public bool FootballTicker { get; set; } = true;      // live scores in the resting island, taking turns between the league's live matches

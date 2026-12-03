@@ -3,7 +3,7 @@ using System.Windows.Media;
 
 namespace PCDynamicIsland.Core;
 
-public enum IslandKind { Track, Volume, Notification, Device, Battery, Network, Weather, Clipboard, Focus, SystemStats, History, MouseBattery, HeadsetBattery, GpuStats, Brightness, Launcher, Update, Calendar, Shelf, Timer, Football, Thermal, Discord, Summary }
+public enum IslandKind { Track, Volume, Notification, Device, Battery, Network, Weather, Clipboard, Focus, SystemStats, History, MouseBattery, HeadsetBattery, GpuStats, Brightness, Launcher, Update, Calendar, Shelf, Timer, Football, Thermal, Discord, Summary, Control }
 
 public enum MediaSource { Spotify, YouTubeMusic, Vlc, Chrome, Brave, Other }
 
@@ -19,7 +19,7 @@ public sealed record IslandRequest(
     string Body = "", double Progress = -1, string Action1 = "", string Action2 = "",
     Action? OnAction1 = null, Action? OnAction2 = null, bool Expandable = false,
     bool EmojiGlyph = false, Color? Tint = null, string IconKey = "", SpeedPair? Speeds = null, FxSpec? Fx = null, MatchView? Match = null, VoiceRoom? Voice = null, DaySummary? Summary = null,
-    IslandShape Shape = IslandShape.Auto, string Motion = "");
+    IslandShape Shape = IslandShape.Auto, string Motion = "", ControlState? Control = null);
 
 /// <summary>Morphing UI: a card (default), a circle (a level with a ring: volume, brightness) or a small card (a short glance).</summary>
 public enum IslandShape { Auto, Circle, Mini }

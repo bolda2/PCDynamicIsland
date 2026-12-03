@@ -204,9 +204,11 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
   swell), *Mocha Dusk* (warm lens with the song's progress). "Match the settings theme" pairs them: Sand → Nord Frost, Ember → Mocha,
   Aurora → Neo-Glass, Midnight → Cyber. Tray > Widgets > Preview island skins.
 
-## v1.2 — Desktop widget
+## v1.3 — Control center
 
-- **Desktop widget** in the Settings theme (Sand / Ember / Aurora Glass / Midnight): the time and date with a greeting, the song
-  playing (artwork, prev / play / next, progress), the weather, and the match that matters (live score with crests and the ticking
-  minute, or your next kick-off with a countdown; click it for the scoreboard). It sits on the desktop under your windows, stays on
-  "show desktop", drag it anywhere, right-click to lock or hide. Tray > Desktop widget, or Settings > Widgets (each section can be hidden).
+- **Control center**: pull the resting island toward the screen (down for the top, up for bottom corners) - it stretches like rubber
+  while you pull and opens when you let go - or tray > Control center. Four round tiles: *Wi-Fi* and *Bluetooth* (Windows' own radio
+  switches; the network's name under Wi-Fi), *Focus* (start / pause, with the time left) and *Quiet* (only urgent things open, the rest
+  just drops in). Two thick sliders: *volume* (click the speaker to mute) and *screen brightness* (monitors with DDC/CI); drag, click or
+  scroll them.
+- The desktop widget from v1.2 was removed.

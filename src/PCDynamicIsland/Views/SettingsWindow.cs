@@ -670,10 +670,7 @@ public sealed class SettingsWindow : Window
 
         // ---------------- Widgets
         Section("Widgets", "", "Cards you can open with the mouse wheel over the island or from the tray menu.");
-        Toggle("Desktop widget (a card on the desktop in this theme: time, the song, the weather and your match; drag it anywhere, right-click to lock or hide)", () => _s.DesktopWidget, v => _s.DesktopWidget = v);
-        Toggle("Desktop widget: music", () => _s.WidgetMusic, v => _s.WidgetMusic = v);
-        Toggle("Desktop widget: weather", () => _s.WidgetWeather, v => _s.WidgetWeather = v);
-        Toggle("Desktop widget: football", () => _s.WidgetMatch, v => _s.WidgetMatch = v);
+        Toggle("Control center (pull the island down - or up, for bottom corners - for volume, brightness, Wi-Fi, Bluetooth, Focus and Quiet)", () => _s.ControlCenter, v => _s.ControlCenter = v);
         Toggle("Weather (from open-meteo.com, animated rain, snow, storms, sun and stars)", () => _s.WeatherWidget, v => _s.WeatherWidget = v, "");
         TextField("Weather city (empty = Windows location, if allowed)", () => _s.WeatherLocation, v => _s.WeatherLocation = v.Trim(), false);
         Toggle("Show °F instead of °C", () => _s.WeatherFahrenheit, v => _s.WeatherFahrenheit = v);

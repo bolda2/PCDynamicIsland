@@ -127,7 +127,7 @@ public sealed class App : Application
         _island.FilesDropped += OnFilesDropped;
         _island.DragOutProvider = k => k == IslandKind.Shelf && _shelf.Count > 0 ? new DataObject(DataFormats.FileDrop, _shelf.Items.ToArray()) : null;
         _timerTick.Tick += (_, _) => OnTimerTick();
-        _minuteTick.Tick += (_, _) => { UpdateLook(false); UpdateBadge(); AdaptScreen(); _desk?.SetWeather(_weather.Latest); };
+        _minuteTick.Tick += (_, _) => { UpdateLook(false); UpdateBadge(); AdaptScreen(); };
         _minuteTick.Start();
         UpdateLook(false);
 
@@ -149,7 +149,6 @@ public sealed class App : Application
             () => _profiles.List(), () => _s.ActiveProfile, SwitchProfile,
             () => _s.LauncherItems.ToArray(), LaunchItem);
         _tray.Sync(_s);
-        Dispatcher.BeginInvoke(new Action(UpdateDesk), DispatcherPriority.ApplicationIdle);
         _pipe = new ControlPipe();
         _pipe.Received += parts => UI(() => HandleCommand(parts));
         _pipe.Start();
@@ -164,7 +163,7 @@ public sealed class App : Application
 
     private void WireEvents()
     {
-        _bus.Subscribe<MediaUpdated>(m => UI(() => { _lastMedia = m.Info; _desk?.SetMedia(m.Info); _island.UpdateMedia(m.Info); _playing = m.Info.HasSession && m.Info.IsPlaying; UpdateTray(); }));
+        _bus.Subscribe<MediaUpdated>(m => UI(() => { _lastMedia = m.Info; _island.UpdateMedia(m.Info); _playing = m.Info.HasSession && m.Info.IsPlaying; UpdateTray(); }));
         _bus.Subscribe<TrackStarted>(t => UI(() =>
         {
             _trackCounter++;
@@ -181,6 +180,8 @@ public sealed class App : Application
         _bus.Subscribe<DownloadFinished>(d => UI(() => OnDownload(d)));
         _mgr.Gate = r =>
         {
+            // quiet (control center): only what matters opens; the rest just drops in
+            if (_quiet && !IslandIQ.Urgent(r)) { if (r.Kind == IslandKind.Notification) _island.DropInto(string.IsNullOrEmpty(r.Glyph) ? "" : r.Glyph); return false; }
             // away: nothing pops up to an empty room; it's collected for the welcome-back card
             if (_away && _s.AwayDigest) { _awayDigest.Add(r); return false; }
             if (!_onCall || !_s.AutoQuietOnCall || CallQuiet.Allows(r)) return true;
@@ -251,9 +252,14 @@ public sealed class App : Application
             UpdateBadge();
         }));
         _bus.Subscribe<CalendarUpdated>(_ => UI(() => { if (_island.IsShowingWidget(IslandKind.Calendar)) _island.RefreshWidget(CalendarCard(false)); UpdateBadge(); }));
-        _bus.Subscribe<VolumeChanged>(v => UI(() => _mgr.Submit(new IslandRequest(
-            IslandKind.Volume, 3, $"vol:{Math.Round(v.Level * 100)}:{v.Muted}", Math.Min(_s.AutoCollapseSeconds, 3),
-            v.Device, "", v.Level, v.Muted))));
+        _bus.Subscribe<VolumeChanged>(v => UI(() =>
+        {
+            if (_island.ShowingControl) { RefreshControl(); return; }          // the control center's own slider moved it
+            _mgr.Submit(new IslandRequest(IslandKind.Volume, 3, $"vol:{Math.Round(v.Level * 100)}:{v.Muted}", Math.Min(_s.AutoCollapseSeconds, 3),
+                v.Device, "", v.Level, v.Muted));
+        }));
+        _island.ControlCenterRequested += OpenControl;
+        _island.ControlAction += OnControlAction;
         _bus.Subscribe<DeviceChanged>(d => UI(() =>
         {
             if (d.Kind == "connected" && d.Headphones && _s.HeadphonesCard) { HeadphonesConnected(d.Device); return; }
@@ -279,7 +285,7 @@ public sealed class App : Application
         });
         _bus.Subscribe<SystemStatsChanged>(s => UI(() => _island.RefreshWidget(WidgetCards.SystemStats(s))));
         _bus.Subscribe<GpuStatsChanged>(g => UI(() => _island.RefreshWidget(WidgetCards.Gpu(g))));
-        _bus.Subscribe<BrightnessChanged>(b => UI(() => { _brightPercent = b.Percent; AdaptScreen(); if (_island.IsShowingWidget(IslandKind.Brightness)) _island.RefreshWidget(BrightnessCard()); }));
+        _bus.Subscribe<BrightnessChanged>(b => UI(() => { _brightPercent = b.Percent; AdaptScreen(); RefreshControl(); if (_island.IsShowingWidget(IslandKind.Brightness)) _island.RefreshWidget(BrightnessCard()); }));
         _bus.Subscribe<UpdateStatusChanged>(u => UI(() =>
         {
             _updateStatus = u;
@@ -315,14 +321,13 @@ public sealed class App : Application
         }));
         _bus.Subscribe<NetworkStatusChanged>(n => UI(() => { if (_s.NetworkNotifications) _mgr.Submit(WidgetCards.NetworkStatus(n)); }));
         _bus.Subscribe<NetworkSpeed>(n => UI(() => { _speed = n; _island.RefreshWidget(WidgetCards.NetSpeed(n)); SetNetChip(n); }));
-        _bus.Subscribe<WeatherUpdated>(w => UI(() => { _desk?.SetWeather(w.Snapshot); } ));
         _bus.Subscribe<WeatherUpdated>(w => UI(() => _island.RefreshWidget(WidgetCards.Weather(w.Snapshot, w.Error, _s.WeatherFahrenheit, _s.ColoredWeatherIcons))));
         _bus.Subscribe<ClipboardCopied>(c => UI(() =>
         {
             if (_s.SmartClipboard && SmartClipCard(c.Text)) return;
             if (_s.ClipboardPreview) _mgr.Submit(WidgetCards.Clipboard(c.Text, () => _clip.CopyAgain(c.Text)));
         }));
-        _bus.Subscribe<FocusTick>(f => UI(() => OnFocusTick(f)));
+        _bus.Subscribe<FocusTick>(f => UI(() => { OnFocusTick(f); RefreshControl(); }));
     }
 
     private IslandRequest DeviceCard(DeviceKind kind)
@@ -447,6 +452,7 @@ public sealed class App : Application
             case "fx-demo": FxDemo(); break;
             case "ticker": _island.Collapse(); DemoCompact(); break;
             case "skins": DemoSkins(); break;
+            case "control": OpenControl(); break;
             case "settings": ShowSettings(); break;
             case "summary": _mgr.Show(BuildCard(IslandKind.Summary), false); break;
             case "discord": _mgr.Show(BuildCard(IslandKind.Discord), true); break;
@@ -642,11 +648,6 @@ public sealed class App : Application
         {
             var talk = _voice.Speakers.FirstOrDefault();
             acts.Add(new LiveActivity("discord", talk?.Name ?? $"{_voice.Members.Count} in call", -1, 0xFF5865F2, talk?.AvatarUrl ?? "", talk != null, IslandKind.Discord, "ðŸŽ§"));
-        }
-        if (_desk != null && _s.FootballEnabled)
-        {
-            var dm = DesktopWidgetLogic.PickMatch(AllMatches().ToList(), _s.FootballLeagues, _s.FootballTeams, now);
-            _desk.SetMatch(dm, dm == null ? "" : DesktopWidgetLogic.Status(dm, now, now - _fbPolledAt));
         }
         var (badge, bubble) = LiveActivities.Split(acts);
         bool dim = badge?.Id == "focus" ? _focusDim : badge?.Id == "meet" && meetingDim;
@@ -1235,31 +1236,44 @@ public sealed class App : Application
 
     /// <summary>Demo: the four island skins on a playing song, three seconds each, then back to your own setting.</summary>
     private MediaInfo _lastMedia = MediaInfo.Idle;
-    private DesktopWidget? _desk;
-    private string _deskTheme = "";
+    // ------------------------------------------------------------------ control center
+    private bool _quiet;
+    private (bool? Wifi, bool? Bt) _radios;
 
-    /// <summary>Shows / hides the desktop widget and keeps it in the Settings theme.</summary>
-    private void UpdateDesk()
+    private ControlState ControlNow()
     {
-        if (!_s.DesktopWidget) { if (_desk != null) { _desk.Close(); _desk = null; } return; }
-        var pal = UiThemes.Resolve(_s.SettingsTheme, UiThemes.WindowsLight());
-        if (_desk == null)
+        var (lvl, muted, dev) = _volume.Current;
+        bool focus = _focusSnap is { Run: FocusRun.Running };
+        string ft = focus ? Formatters.Clock(_focusSnap!.Remaining) : "";
+        return new ControlState(lvl, muted, dev, _bright.Unsupported ? null : _bright.LastPercent, _radios.Wifi, RadioControl.NetworkName(), _radios.Bt, focus, ft, _quiet);
+    }
+
+    private void RefreshControl() { if (_island.ShowingControl) _island.RefreshControl(ControlNow()); }
+
+    /// <summary>Pull the island down (or tray > Control center): volume, brightness, Wi-Fi, Bluetooth, Focus, Quiet.</summary>
+    private async void OpenControl()
+    {
+        if (!_s.ControlCenter) return;
+        _mgr.Show(new IslandRequest(IslandKind.Control, 3, "control", 12, Control: ControlNow()), true);
+        if (_bright.LastPercent == null && !_bright.Unsupported) _bright.Refresh();
+        _radios = await RadioControl.StatesAsync();
+        RefreshControl();
+    }
+
+    private async void OnControlAction(string id, double v)
+    {
+        switch (id)
         {
-            _desk = new DesktopWidget(_s, _arbiter)
-            {
-                OpenFootball = () => { _fbTable = false; _mgr.Show(FootballCard(), true); },
-                HideRequested = () => { _s.DesktopWidget = false; _s.Commit(); },
-            };
-            _desk.Closed += (_, _) => _desk = null;
-            _desk.SetMedia(_lastMedia);
-            _desk.SetWeather(_weather.Latest);
-            _deskTheme = pal.Name;
-            _desk.Show();
-            UpdateBadge();
-            return;
+            case "volume": _volume.SetLevel(v); break;
+            case "mute": _volume.ToggleMute(); break;
+            case "brightness": _bright.SetPercent((int)Math.Round(v * 100)); break;
+            case "focus": if (_s.FocusTimer) _focus.Toggle(); break;
+            case "quiet": _quiet = !_quiet; Play(Cue.Pop); break;
+            case "wifi" when _radios.Wifi is { } w: if (await RadioControl.SetAsync(true, !w)) _radios = (!w, _radios.Bt); break;
+            case "bluetooth" when _radios.Bt is { } b: if (await RadioControl.SetAsync(false, !b)) _radios = (_radios.Wifi, !b); break;
         }
-        if (pal.Name != _deskTheme) { _deskTheme = pal.Name; _desk.ApplyTheme(pal); }
-        _desk.SetMedia(_lastMedia);
+        RefreshControl();
+        if (id is "wifi" or "bluetooth") { await System.Threading.Tasks.Task.Delay(1500); _radios = await RadioControl.StatesAsync(); RefreshControl(); }
     }
 
     private void DemoSkins()
@@ -1506,7 +1520,6 @@ public sealed class App : Application
             _island.ApplySettings();
             UpdateAdaptive();
             AdaptScreen();
-            UpdateDesk();
             UpdateCompactChips();
             UpdateAutoProfile();
             UpdateVisibility();
@@ -1524,7 +1537,6 @@ public sealed class App : Application
         SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
         SystemEvents.PowerModeChanged -= OnPowerChanged;
         SystemEvents.SessionSwitch -= OnSessionSwitch;
-        _desk?.Close();
         _pipe.Dispose(); _fs.Dispose(); _tray.Dispose(); _arbiter.Dispose();
         foreach (var m in _modules) { try { m.Dispose(); } catch (Exception ex) { Logger.Error("Dispose failed", ex); } }
         _settingsWin?.Close();

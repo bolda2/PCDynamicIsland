@@ -383,32 +383,35 @@ public class ThemeAndSkinTests
     }
 }
 
-public class DesktopWidgetTests
+public class ControlCenterTests
 {
-    private static readonly DateTime Now = new(2026, 12, 6, 14, 0, 0, DateTimeKind.Utc);
-    private static FootballMatch M(string id, string home, string state, double hoursFromNow, string league = "eng.1") =>
-        new(id, league, home, home[..3].ToUpperInvariant(), 0xFFFF0000, 1, "Other" + id, "OT" + id, 0xFF0000FF, 0, state,
-            state == "in" ? "STATUS_IN_PROGRESS" : state == "post" ? "STATUS_FULL_TIME" : "STATUS_SCHEDULED", "60'", "", Now.AddHours(hoursFromNow),
-            Array.Empty<GoalInfo>(), Array.Empty<CardInfo>());
+    [Theory]
+    [InlineData(2, 40, false, true)]     // top island pulled down
+    [InlineData(2, -40, true, true)]     // bottom island pulled up
+    [InlineData(40, 10, false, false)]   // sideways = moving the island
+    [InlineData(0, -40, false, false)]   // away from the screen
+    [InlineData(0, 4, false, false)]     // too small
+    public void Recognises_the_pull(double dx, double dy, bool bottom, bool pull) => Assert.Equal(pull, ControlCenter.IsPull(dx, dy, bottom));
 
     [Fact]
-    public void Picks_the_match_that_matters()
+    public void Rubber_band_stretch_and_threshold()
     {
-        var next = M("1", "Liverpool", "pre", 30);
-        var live = M("2", "Arsenal", "in", -1);
-        Assert.Equal("2", DesktopWidgetLogic.PickMatch(new[] { next, live }, new[] { "eng.1" }, "Liverpool", Now)!.Id);   // something live wins
-        Assert.Equal("1", DesktopWidgetLogic.PickMatch(new[] { next }, new[] { "eng.1" }, "Liverpool", Now)!.Id);          // else my next match
-        Assert.Null(DesktopWidgetLogic.PickMatch(new[] { M("3", "Liverpool", "pre", 24 * 9) }, new[] { "eng.1" }, "Liverpool", Now));   // not weeks ahead
+        Assert.Equal(0, ControlCenter.Stretch(-5));
+        Assert.True(ControlCenter.Stretch(20) < ControlCenter.Stretch(60));
+        Assert.True(ControlCenter.Stretch(1000) <= 0.55);
+        Assert.True(ControlCenter.Stretch(ControlCenter.OpenAt) > 0.1, "visible stretch by the time it opens");
     }
 
     [Fact]
-    public void Status_lines()
+    public void Glyphs_labels_and_wheel()
     {
-        Assert.Equal("Full-time", DesktopWidgetLogic.Status(M("1", "Liverpool", "post", -3), Now, TimeSpan.Zero));
-        Assert.Equal("60'", DesktopWidgetLogic.Status(M("1", "Liverpool", "in", -1), Now, TimeSpan.Zero));
-        Assert.Contains("in 2h 00m", DesktopWidgetLogic.Status(M("1", "Liverpool", "pre", 2), Now, TimeSpan.Zero));
-        Assert.Equal("Good morning", DesktopWidgetLogic.Greeting(new DateTime(2026, 1, 1, 9, 0, 0)));
-        Assert.Equal("Late night", DesktopWidgetLogic.Greeting(new DateTime(2026, 1, 1, 2, 0, 0)));
-        Assert.Equal("09:05", DesktopWidgetLogic.Clock(new DateTime(2026, 1, 1, 9, 5, 0)).Time);
+        Assert.Equal("", ControlCenter.VolumeGlyph(0.5, true));
+        Assert.Equal("", ControlCenter.VolumeGlyph(0.9, false));
+        Assert.Equal("Not available", ControlCenter.RadioLabel(null, "x", "Wi-Fi"));
+        Assert.Equal("Off", ControlCenter.RadioLabel(false, "Home", "Wi-Fi"));
+        Assert.Equal("Home", ControlCenter.RadioLabel(true, "Home", "Wi-Fi"));
+        Assert.Equal("Wi-Fi", ControlCenter.RadioLabel(true, "", "Wi-Fi"));
+        Assert.Equal(1, ControlCenter.Wheel(0.98, 120));
+        Assert.Equal(0.45, ControlCenter.Wheel(0.5, -120), 3);
     }
 }

@@ -41,6 +41,21 @@ public sealed class BrightnessModule : IIslandModule
         }
     }
 
+    private int? _pendingAbs;
+
+    /// <summary>Sets brightness to an absolute percent (debounced while a slider is dragged).</summary>
+    public void SetPercent(int percent)
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _pendingAbs = Math.Clamp(percent, 0, 100); _pendingDelta = 0;
+            LastPercent = _pendingAbs;
+            _debounce?.Dispose();
+            _debounce = new Timer(_ => { int? a; lock (_gate) { a = _pendingAbs; _pendingAbs = null; } if (a is { } v) Publish(Run(0, v)); }, null, 120, Timeout.Infinite);
+        }
+    }
+
     private void Publish((int? pct, string name, bool ok) r)
     {
         LastPercent = r.pct; Unsupported = !r.ok;
@@ -48,7 +63,7 @@ public sealed class BrightnessModule : IIslandModule
     }
 
     /// <summary>delta 0 = read only. Returns (percent after the operation, monitor description, supported).</summary>
-    private (int?, string, bool) Run(int delta)
+    private (int?, string, bool) Run(int delta, int? absolute = null)
     {
         try
         {
@@ -66,7 +81,11 @@ public sealed class BrightnessModule : IIslandModule
                     {
                         if (!Native.GetMonitorBrightness(pm.hPhysicalMonitor, out uint min, out uint cur, out uint max) || max <= min) continue;
                         int pct = BrightnessLogic.ToPercent(cur, min, max);
-                        if (delta != 0)
+                        if (absolute is { } abs)
+                        {
+                            if (Native.SetMonitorBrightness(pm.hPhysicalMonitor, BrightnessLogic.FromPercent(abs, min, max))) pct = abs;
+                        }
+                        else if (delta != 0)
                         {
                             int target = BrightnessLogic.Step(pct, delta > 0 ? step : -step, step) ;
                             // several clicks were summed: apply the remaining multiples of the step
