@@ -59,6 +59,15 @@ public sealed class App : Application
     private bool _away;
     private readonly Dictionary<Cue, DateTime> _cueLast = new();
     private readonly AwayDigest _awayDigest = new();
+    // Island IQ + Smart Awareness
+    private IslandIQ _iq = new();
+    private static string IqPath => System.IO.Path.Combine(Logger.Dir, "iq.json");
+    private ActivityMode _activity;
+    private DateTime _activitySince = DateTime.UtcNow;
+    private string _fgProcess = "";
+    private readonly AwayDigest _playDigest = new();
+    private readonly DispatcherTimer _awareTick = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly HashSet<string> _apptSeen = new();
     private DateTime? _callStart;
     private readonly List<string> _missed = new();
     private readonly DispatcherTimer _callTick = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -116,7 +125,7 @@ public sealed class App : Application
         _island.FilesDropped += OnFilesDropped;
         _island.DragOutProvider = k => k == IslandKind.Shelf && _shelf.Count > 0 ? new DataObject(DataFormats.FileDrop, _shelf.Items.ToArray()) : null;
         _timerTick.Tick += (_, _) => OnTimerTick();
-        _minuteTick.Tick += (_, _) => { UpdateLook(false); UpdateBadge(); };
+        _minuteTick.Tick += (_, _) => { UpdateLook(false); UpdateBadge(); AdaptScreen(); };
         _minuteTick.Start();
         UpdateLook(false);
 
@@ -160,7 +169,7 @@ public sealed class App : Application
         }));
         _bus.Subscribe<FootballAlert>(a => UI(() => OnFootballAlert(a.Change)));
         _bus.Subscribe<FootballPrematch>(p => UI(() => OnPrematch(p)));
-        _bus.Subscribe<AppThemeChanged>(a => UI(() => { _island.SetAppTheme(a.Theme, a.Argb); GuardFocus(a); }));
+        _bus.Subscribe<AppThemeChanged>(a => UI(() => { _fgProcess = a.Process; _island.SetAppTheme(a.Theme, a.Argb); GuardFocus(a); UpdateActivity(); }));
         _bus.Subscribe<SummaryDue>(d => UI(() => _mgr.Submit(SummaryCard(d.Summary))));
         _bus.Subscribe<DiscordVoiceChanged>(d => UI(() => OnVoice(d)));
         _bus.Subscribe<BreakDue>(b => UI(() => { _mgr.Submit(BreakCard(b.Streak)); Play(Cue.Break); }));
@@ -178,6 +187,29 @@ public sealed class App : Application
             return false;
         };
         _callTick.Tick += (_, _) => UpdateBadge();
+        _iq = LoadIq();
+        IslandIQ.Current = _iq;
+        _mgr.Brain = r =>
+        {
+            if (!_s.IslandIQ && !_s.SmartAwareness) return null;
+            var mode = _s.SmartAwareness ? _activity : ActivityMode.Normal;
+            bool typing = mode == ActivityMode.Work && NativeMethods.IdleSeconds() < 2.5;
+            bool quiet = SoundCues.IsQuietHour(DateTime.Now.Hour, _s.QuietHoursStart, _s.QuietHoursEnd);
+            var d = (_s.IslandIQ ? _iq : new IslandIQ()).Decide(r, mode, typing, quiet && _s.IslandIQ);
+            if (d.Action == IQAction.Drop && mode == ActivityMode.Gaming) _playDigest.Add(r);
+            return d;
+        };
+        _mgr.Dropped = r => { if (r.Kind is IslandKind.Notification or IslandKind.Summary or IslandKind.Clipboard) _island.DropInto(string.IsNullOrEmpty(r.Glyph) ? "\uE8BD" : r.Glyph); };
+        _mgr.StillBusy = () => _activity == ActivityMode.Work && NativeMethods.IdleSeconds() < 2.5;
+        _mgr.Learned = (r, engaged, secs, action) =>
+        {
+            if (!_s.IslandIQ) return;
+            _iq.Learn(r, engaged, secs, action, DateTime.UtcNow);
+            SaveIq();
+        };
+        _bus.Subscribe<IQResetRequested>(_ => UI(() => { _iq.Reset(); SaveIq(); }));
+        _awareTick.Tick += (_, _) => UpdateActivity();
+        _awareTick.Start();
         _bus.Subscribe<AwayChanged>(a => UI(() => OnAway(a)));
         _bus.Subscribe<HabitSuggestion>(h => UI(() => _mgr.Submit(HabitCard(h))));
         _bus.Subscribe<FocusHourDue>(_ => UI(() => { if (_s.FocusTimer) _mgr.Submit(FocusHourCard()); }));
@@ -230,13 +262,18 @@ public sealed class App : Application
             if (_s.NotificationHistoryEnabled) _history.Add(n.Title, n.Message, n.Source);
             UI(() =>
             {
-                _mgr.Submit(new IslandRequest(IslandKind.Notification, 2, $"n:{n.Source}|{n.Title}|{n.Message}", n.Seconds, n.Title, n.Message));
+                var type = NoticeTypes.Classify(n.Source, n.Title, n.Message);
+                var (glyph, argb, motion) = NoticeTypes.Look(type);
+                bool own = n.Source is "reminder-set" or "focus";
+                _mgr.Submit(new IslandRequest(IslandKind.Notification, 2, $"n:{n.Source}|{n.Title}|{n.Message}", n.Seconds, n.Title, n.Message,
+                    Glyph: own ? "" : glyph, Tint: own ? null : Color.FromRgb((byte)(argb >> 16), (byte)(argb >> 8), (byte)argb), Motion: own ? "" : motion));
+                if (_s.AppointmentSuggest && !own && n.Source is not ("reminder" or "timer")) SuggestAppointment(n);
                 if (_island.IsShowingWidget(IslandKind.History)) _island.RefreshWidget(HistoryCard());
             });
         });
         _bus.Subscribe<SystemStatsChanged>(s => UI(() => _island.RefreshWidget(WidgetCards.SystemStats(s))));
         _bus.Subscribe<GpuStatsChanged>(g => UI(() => _island.RefreshWidget(WidgetCards.Gpu(g))));
-        _bus.Subscribe<BrightnessChanged>(b => UI(() => { if (_island.IsShowingWidget(IslandKind.Brightness)) _island.RefreshWidget(BrightnessCard()); }));
+        _bus.Subscribe<BrightnessChanged>(b => UI(() => { _brightPercent = b.Percent; AdaptScreen(); if (_island.IsShowingWidget(IslandKind.Brightness)) _island.RefreshWidget(BrightnessCard()); }));
         _bus.Subscribe<UpdateStatusChanged>(u => UI(() =>
         {
             _updateStatus = u;
@@ -261,6 +298,8 @@ public sealed class App : Application
         _bus.Subscribe<BatteryChanged>(b => UI(() =>
         {
             _lastBattery = b.Snapshot;
+            if (b.Reason != "update" && b.Snapshot.PluggedIn && b.Snapshot.Charging) _island.Glow(Color.FromRgb(0x30, 0xD1, 0x58), GlowKind.Breathe);
+            AdaptScreen();
             UpdateCompactChips();
             UpdateAutoProfile();
             UpdateTray();
@@ -666,6 +705,73 @@ public sealed class App : Application
         catch (Exception ex) { Logger.Error("Opening notes failed", ex); }
     }
 
+    // ------------------------------------------------------------------ Island IQ, Smart Awareness, appointments
+    private static IslandIQ LoadIq()
+    {
+        try { return IslandIQ.FromJson(System.IO.File.Exists(IqPath) ? System.IO.File.ReadAllText(IqPath) : null); }
+        catch { return new IslandIQ(); }
+    }
+
+    private void SaveIq()
+    {
+        try { System.IO.File.WriteAllText(IqPath, _iq.ToJson()); } catch (Exception ex) { Logger.Error("Saving Island IQ failed", ex); }
+    }
+
+    /// <summary>What you're doing now (game, film, deep work, call): changes what pops up and the pill's style. Leaving a game you played
+    /// for a while shows what was held back.</summary>
+    private void UpdateActivity()
+    {
+        var m = _s.SmartAwareness ? Awareness.Classify(_fgProcess, _onCall, NativeMethods.IdleSeconds()) : ActivityMode.Normal;
+        if (m == _activity) return;
+        var was = _activity; var since = _activitySince;
+        _activity = m; _activitySince = DateTime.UtcNow;
+        _island.SetActivityMode(m);
+        if (SmartGlow.ActivityArgb(m) is var ga and not 0) _island.Glow(Color.FromRgb((byte)(ga >> 16), (byte)(ga >> 8), (byte)ga), GlowKind.Tint);
+        else _island.ClearTint();
+        Logger.Info($"Activity: {m}");
+        if (m == ActivityMode.Gaming) _playDigest.Clear();
+        if (was == ActivityMode.Gaming && _playDigest.Any)
+        {
+            var played = DateTime.UtcNow - since;
+            var lines = _playDigest.Lines();
+            _mgr.Submit(WelcomeBackCard(_playDigest.Headline(), lines, "") with
+            {
+                Key = "played:" + DateTime.Now.Ticks,
+                Title = "While you were playing" + (played.TotalMinutes >= 1 ? " · " + Formatters.Duration(played) : ""),
+                Glyph = "\uE7FC",
+            });
+            _playDigest.Clear();
+        }
+    }
+
+    /// <summary>A message with a time in it ("tomorrow at 8", "الخميس الساعة 9 بالليل") offers to add it to your calendar or remind you.</summary>
+    private void SuggestAppointment(NotificationPosted n)
+    {
+        var a = AppointmentParser.Find(n.Title + " " + n.Message, DateTime.Now);
+        if (a == null || !_apptSeen.Add(n.Source + "|" + a.Start.ToString("O"))) return;
+        string when = a.Start.Date == DateTime.Today ? "Today" : a.Start.Date == DateTime.Today.AddDays(1) ? "Tomorrow" : a.Start.ToString("ddd d MMM", System.Globalization.CultureInfo.InvariantCulture);
+        string title = $"{n.Source}: {n.Title}";
+        _mgr.Submit(new IslandRequest(IslandKind.Summary, 2, "appt:" + a.Start.Ticks, 12, "Add to calendar?",
+            $"{when} {a.Start:HH:mm} \u00B7 from {n.Title}", Glyph: "\uE787", Body: n.Message.Length > 0 ? n.Message : n.Title,
+            Action1: "Add", OnAction1: () => AddToCalendar(a, title, n.Message),
+            Action2: "Remind me", OnAction2: () => _reminders.AddItem(new ReminderItem(a.Start.AddMinutes(-15), $"{n.Title} at {a.Start:HH:mm}")),
+            Motion: "swing"));
+    }
+
+    /// <summary>Opens the event in your calendar app (an .ics file): you save it there yourself.</summary>
+    private void AddToCalendar(Appointment a, string title, string note)
+    {
+        try
+        {
+            string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "PCDynamicIsland");
+            System.IO.Directory.CreateDirectory(dir);
+            string file = System.IO.Path.Combine(dir, $"event-{a.Start:yyyyMMdd-HHmm}.ics");
+            System.IO.File.WriteAllText(file, AppointmentParser.Ics(a, title, note, DateTime.UtcNow));
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file) { UseShellExecute = true });
+        }
+        catch (Exception ex) { Logger.Error("Add to calendar failed", ex); }
+    }
+
     /// <summary>One gentle nudge when a chat / social / game app comes to the front during a focus session.</summary>
     private void GuardFocus(AppThemeChanged a)
     {
@@ -700,10 +806,11 @@ public sealed class App : Application
         string name = System.IO.Path.GetFileName(d.Path);
         if (_s.ShelfEnabled) _shelf.Add(new[] { d.Path });          // ready to drag straight out of the island
         Play(Cue.Pop);
+        _island.Glow(Color.FromRgb(0x0A, 0x84, 0xFF), GlowKind.Sweep);
         _mgr.Submit(new IslandRequest(IslandKind.Shelf, 2, "dl:" + d.Path, 9, Formatters.Truncate(name, 38),
             $"{Downloads.Kind(d.Path)} · {Formatters.Size(d.Size)} · downloaded" + (_s.ShelfEnabled ? " · drag it from the icon" : ""), Glyph: "",
             Action1: "Open", OnAction1: () => Launch(d.Path, null),
-            Action2: "Show", OnAction2: () => Launch("explorer.exe", $"/select,\"{d.Path}\"")));
+            Action2: "Show", OnAction2: () => Launch("explorer.exe", $"/select,\"{d.Path}\""), Progress: 1, Tint: Color.FromRgb(0x0A, 0x84, 0xFF)));
     }
 
     private static void Launch(string file, string? args)
@@ -756,6 +863,7 @@ public sealed class App : Application
     private void OnCallChanged(bool on, string app)
     {
         _onCall = on;
+        UpdateActivity();
         if (on) { _callStart = DateTime.UtcNow; _missed.Clear(); _callTick.Start(); }
         else
         {
@@ -996,9 +1104,9 @@ public sealed class App : Application
         } };
         var rows = new List<FootballMatch>
         {
-            pl, ft with { Id = "d2", Home = "Arsenal", HomeTag = "ARS", HomeArgb = 0xFFEF0107, Away = "Chelsea", AwayTag = "CHE", AwayArgb = 0xFF034694, HomeScore = 1, AwayScore = 1 },
-            pre with { Id = "d3", Home = "Man City", HomeTag = "MCI", HomeArgb = 0xFF6CABDD, Away = "Tottenham", AwayTag = "TOT", AwayArgb = 0xFFF5F5F5 },
-            pre with { Id = "d4", Home = "Newcastle", HomeTag = "NEW", HomeArgb = 0xFFBBBBBB, Away = "Aston Villa", AwayTag = "AVL", AwayArgb = 0xFF95BFE5 },
+            pl, ft with { Id = "d2", Home = "Arsenal", HomeTag = "ARS", HomeArgb = 0xFFEF0107, Away = "Chelsea", AwayTag = "CHE", AwayArgb = 0xFF034694, HomeScore = 1, AwayScore = 1, HomeId = "359", AwayId = "363" },
+            pre with { Id = "d3", Home = "Man City", HomeTag = "MCI", HomeArgb = 0xFF6CABDD, Away = "Tottenham", AwayTag = "TOT", AwayArgb = 0xFFF5F5F5, HomeId = "382", AwayId = "367" },
+            pre with { Id = "d4", Home = "Newcastle", HomeTag = "NEW", HomeArgb = 0xFFBBBBBB, Away = "Aston Villa", AwayTag = "AVL", AwayArgb = 0xFF95BFE5, HomeId = "361", AwayId = "362", StartUtc = DateTime.UtcNow.AddHours(3) },
         };
         var cards = new List<(IslandRequest Card, double Secs)>
         {
@@ -1028,6 +1136,13 @@ public sealed class App : Application
             (HabitCard(new HabitSuggestion("Gaming night?", new[] { ("Spotify", ""), ("Discord", ""), ("VALORANT", "") })), 4),
             (new IslandRequest(IslandKind.Summary, 3, "demo:missed", 4, "While you were on the call", "⚽ LIV 2-1 EVE · Mohamed Salah 67'  ·  call 42m",
                 Glyph: "\uE81C", Body: "🔔 Omar: are you coming tonight?"), 4.5),
+            (new IslandRequest(IslandKind.Volume, 3, "demo:vol", 3, "Speakers", "", 0.64), 2.2),
+            (new IslandRequest(IslandKind.Notification, 2, "n:Outlook|Sara|Report", 4, "Sara Ahmed", "The Q4 report is attached", Glyph: "\uE715", Tint: Color.FromRgb(0x0A, 0x84, 0xFF), Motion: "slide"), 3),
+            (new IslandRequest(IslandKind.Notification, 2, "n:reminder|Reminder|Stand-up", 4, "Reminder", "Stand-up in 5 minutes", Glyph: "\uEA8F", Tint: Color.FromRgb(0xFF, 0x9F, 0x0A), Motion: "swing"), 3),
+            (new IslandRequest(IslandKind.Notification, 2, "n:Windows Security|Threat", 4, "Threat blocked", "A file was blocked and removed", Glyph: "\uE7BA", Tint: Color.FromRgb(0xFF, 0x45, 0x3A), Motion: "shake"), 3),
+            (new IslandRequest(IslandKind.Notification, 2, "n:Telegram|Mido", 3, "Mido", "sent a sticker", Glyph: "\uE8BD", Tint: Color.FromRgb(0x30, 0xD1, 0x58), Shape: IslandShape.Mini), 3),
+            (new IslandRequest(IslandKind.Summary, 2, "appt:demo", 6, "Add to calendar?", "Tomorrow 20:00 \u00B7 from Omar", Glyph: "\uE787",
+                Body: "نتقابل بكرة الساعة 8 بالليل عند الكافيه", Action1: "Add", Action2: "Remind me", Motion: "swing"), 4),
             (DeviceCards.Connected("Headphones (WH-1000XM5 Stereo)", null, null), 1.8),
             (DeviceCards.Connected("Headphones (WH-1000XM5 Stereo)", 82, false), 3.2),
             (new IslandRequest(IslandKind.Notification, 2, "n:WhatsApp|Omar|are you coming tonight?", 4, "Omar", "are you coming tonight?", Glyph: "\uE8BD"), 3.5),
@@ -1060,6 +1175,7 @@ public sealed class App : Application
                 else _mgr.Show(c with { Seconds = secs }, false);
             }
             if (c.Kind == IslandKind.HeadsetBattery && c.Progress < 0) Play(Cue.Connect);
+            if (c.Key == "demo:vol") DemoVolume();
             if (c.Kind == IslandKind.Discord) DemoSpeaking();
             if (c.Match?.Kind == MatchViewKind.Goal && i == cards.FindIndex(x => x.Card.Match?.Kind == MatchViewKind.Goal) + 1) Play(Cue.Goal);   // hear it once
             if (c.Key.StartsWith("away:", StringComparison.Ordinal)) Play(Cue.Welcome);
@@ -1089,6 +1205,15 @@ public sealed class App : Application
         t.Start();
     }
 
+    /// <summary>Demo: the volume circle's ring and number follow the level.</summary>
+    private void DemoVolume()
+    {
+        int n = 0;
+        var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(160) };
+        t.Tick += (_, _) => { if (++n > 8) { t.Stop(); return; } _island.Present(new IslandRequest(IslandKind.Volume, 3, "demo:vol" + n, 3, "Speakers", "", 0.64 + n * 0.03)); };
+        t.Start();
+    }
+
     /// <summary>Demo: the resting island with a Live Activity bubble and the mic / camera dots, then back to normal.</summary>
     private void DemoCompact()
     {
@@ -1106,6 +1231,20 @@ public sealed class App : Application
             if (n == 3) SetBubble(bubble with { Text = "LIV 3-1 EVE" });
             if (n < 9) return;
             t.Stop(); _island.SetPrivacy(_privMic && _s.PrivacyIndicator, _privCam && _s.PrivacyIndicator, "", ""); UpdateBadge();
+            // the secret moves, once each
+            var sec = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.6) }; int k = 0;
+            sec.Tick += (_, _) =>
+            {
+                switch (k++)
+                {
+                    case 0: _island.PlayJelly(); break;
+                    case 1: _island.PlayRainbow(); break;
+                    case 2: _island.PlaySparkle(); break;
+                    case 3: _island.ShowEyes(true); break;
+                    default: _island.ShowEyes(false); sec.Stop(); break;
+                }
+            };
+            sec.Start();
         };
         t.Start();
     }
@@ -1257,6 +1396,19 @@ public sealed class App : Application
 
     private void UpdateAdaptive() => _adaptive.Reevaluate();
 
+    /// <summary>Screen adaptation: frame rate from the monitor's refresh rate (60 on battery / reduced effects), glow strength from the
+    /// screen's brightness and the night.</summary>
+    private void AdaptScreen()
+    {
+        bool saving = _island.EffectsReduced || (_lastBattery is { HasBattery: true, PluggedIn: false });
+        string? dev = null;
+        try { var all = System.Windows.Forms.Screen.AllScreens; if (_s.MonitorIndex >= 0 && _s.MonitorIndex < all.Length) dev = all[_s.MonitorIndex].DeviceName; } catch { }
+        FrameGate.Configure(NativeMethods.RefreshRate(dev), _s.MatchRefreshRate, saving);
+        bool night = SoundCues.IsQuietHour(DateTime.Now.Hour, _s.QuietHoursStart, _s.QuietHoursEnd);
+        _island.SetGlowStrength(ScreenAdapt.GlowStrength(_brightPercent, night), night);
+    }
+    private int? _brightPercent;
+
     private void ApplySettings()
     {
         UI(() =>
@@ -1265,6 +1417,7 @@ public sealed class App : Application
             _tray.Sync(_s);
             _island.ApplySettings();
             UpdateAdaptive();
+            AdaptScreen();
             UpdateCompactChips();
             UpdateAutoProfile();
             UpdateVisibility();

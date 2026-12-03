@@ -44,6 +44,16 @@ public sealed class AppSettings
     public int LookIndex { get; set; }                    // the look used in Fixed mode (index into Looks.All)
     public int CompactStyleMode { get; set; } = -1;       // resting pill style: -1 = rotate every 20 min, else a CompactStyle index
     public bool AppAwareLook { get; set; } = true;
+    public bool SmartGlowEnabled { get; set; } = true;    // light per activity, notification flash, charging breath, download sweep
+    public bool DepthEffects { get; set; } = true;        // soft shadow, glass sheen, edge light, parallax under the cursor
+    public bool MatchRefreshRate { get; set; } = true;    // up to 120 fps on fast screens while plugged in (60 on battery)
+    public bool MakeWay { get; set; } = true;             // dragging / selecting across the island, or Ctrl over it, fades it and lets clicks through
+    public bool IslandIQ { get; set; } = true;            // learns what you open / ignore and decides what shows, when and for how long (kept on this PC)
+    public bool SmartAwareness { get; set; } = true;      // gaming / watching / deep work / call change what pops up and the pill's style
+    public bool AppointmentSuggest { get; set; } = true;  // a message with a time ("tomorrow at 8") offers to add it to the calendar
+    public bool MorphingUI { get; set; } = true;          // volume becomes a circle with a ring, short glances a small card
+    public bool NoticeMotions { get; set; } = true;       // each kind of notification has its own entrance
+    public bool SecretAnimations { get; set; } = true;    // hidden moves (triple click, wheel flick, resting cursor, midnight)
     public bool SpectrumVisualizer { get; set; } = true;  // bars follow the real bass / mids / treble of the song (analysed in memory, never recorded)
     public bool BeatGlow { get; set; } = true;            // album-coloured glow in the resting pill that breathes with the bass
     public bool DropIn { get; set; } = true;              // a notification's icon drops into the island before it opens

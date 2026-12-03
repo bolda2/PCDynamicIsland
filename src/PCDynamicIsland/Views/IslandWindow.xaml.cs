@@ -14,7 +14,7 @@ using PCDynamicIsland.Modules;
 
 namespace PCDynamicIsland.Views;
 
-public enum IslandMode { Compact, Media, Volume, Notice, Widget }
+public enum IslandMode { Compact, Media, Volume, Notice, Widget, Glance }
 
 public partial class IslandWindow : Window, IIslandPresenter
 {
@@ -121,7 +121,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         _panels = new()
         {
             [IslandMode.Compact] = CompactPanel, [IslandMode.Media] = MediaPanel,
-            [IslandMode.Volume] = VolumePanel, [IslandMode.Notice] = NoticePanel, [IslandMode.Widget] = WidgetPanel
+            [IslandMode.Volume] = VolumePanel, [IslandMode.Notice] = NoticePanel, [IslandMode.Widget] = WidgetPanel, [IslandMode.Glance] = GlancePanel
         };
 
         Pill.BorderBrush = _border;
@@ -135,18 +135,32 @@ public partial class IslandWindow : Window, IIslandPresenter
         _progressTimer.Tick += (_, _) => UpdateProgress();
         _vizTimer.Tick += VizTick;
 
-        Pill.MouseEnter += (_, _) => { _hovering = true; UpdateIdleVisibility(); Manager?.HoverEnter(); };
-        Pill.MouseLeave += (_, _) => { _hovering = false; UpdateIdleVisibility(); Manager?.HoverLeave(); };
-        Pill.MouseLeftButtonDown += (_, e) => { _downPoint = e.GetPosition(this); _dragged = false; Press(true); };
+        Pill.MouseEnter += (_, _) => { _hovering = true; UpdateIdleVisibility(); Manager?.HoverEnter(); _eyesTimer.Stop(); _eyesTimer.Start(); };
+        Pill.MouseLeave += (_, _) => { _hovering = false; UpdateIdleVisibility(); Manager?.HoverLeave(); _eyesTimer.Stop(); ShowEyes(false); ParallaxReset(); };
+        Pill.MouseLeftButtonDown += (_, e) =>
+        {
+            _downPoint = e.GetPosition(this); _dragged = false; Press(true);
+            if (_s.SecretAnimations && _secrets.Click(DateTime.UtcNow) == SecretMove.Jelly) PlayJelly();
+        };
         Pill.MouseLeave += (_, _) => Press(false);
         Pill.MouseMove += Pill_MouseMove;
-        Pill.MouseWheel += (_, e) => { PageScroll?.Invoke(e.Delta > 0 ? -1 : 1); e.Handled = true; };
+        Pill.MouseWheel += (_, e) =>
+        {
+            e.Handled = true;
+            if (_s.SecretAnimations && _secrets.Wheel(DateTime.UtcNow) == SecretMove.Rainbow) { PlayRainbow(); return; }
+            PageScroll?.Invoke(e.Delta > 0 ? -1 : 1);
+        };
+        Pill.MouseMove += (_, e) => { if (Eyes.Visibility == Visibility.Visible) LookAt(e.GetPosition(Eyes)); Parallax(e.GetPosition(Pill)); };
+        _eyesTimer.Tick += (_, _) => { _eyesTimer.Stop(); if (_hovering && _mode == IslandMode.Compact && !_info.HasSession && _s.SecretAnimations) ShowEyes(true); };
+        _blinkTimer.Tick += (_, _) => Blink();
         WidgetBtn1.Click += (_, _) => Action1Click();
         WidgetBtn2.Click += (_, _) => Action2Click();
         MatchBtn1.Click += (_, _) => Action1Click();
         MatchBtn2.Click += (_, _) => Action2Click();
-        _styleTimer.Tick += (_, _) => { ApplyCompactStyle(); ApplyAmbience(); };
-        Pill.SizeChanged += (_, _) => PlaceBubble();
+        _styleTimer.Tick += (_, _) => { ApplyCompactStyle(); ApplyAmbience(); CheckMidnight(); };
+        Pill.SizeChanged += (_, _) => { PlaceBubble(); SyncDepth(); };
+        _wayTimer.Tick += (_, _) => CheckMakeWay();
+        _wayTimer.Start();
         Bubble.SizeChanged += (_, _) => PlaceBubble();
         Bubble.MouseLeftButtonUp += (_, e) => { e.Handled = true; try { _bubbleClick?.Invoke(); } catch (Exception ex) { Logger.Error("Bubble action failed", ex); } };
         WidgetBarFill.Background = _barBrush;
@@ -197,11 +211,12 @@ public partial class IslandWindow : Window, IIslandPresenter
         _styleTimer.Start();
     }
 
-    private void Action1Click() { try { _widgetReq?.OnAction1?.Invoke(); } catch (Exception ex) { Logger.Error("Widget action failed", ex); } }
+    private void Action1Click() { Manager?.NoteAction(1); try { _widgetReq?.OnAction1?.Invoke(); } catch (Exception ex) { Logger.Error("Widget action failed", ex); } }
 
     private void Action2Click()
     {
         if (_widgetReq == null) return;
+        Manager?.NoteAction(2);
         if (_widgetReq.Expandable) { _widgetExpanded = !_widgetExpanded; UpdateWidget(_widgetReq); Transition(IslandMode.Widget); }
         else try { _widgetReq.OnAction2?.Invoke(); } catch (Exception ex) { Logger.Error("Widget action failed", ex); }
     }
@@ -212,7 +227,9 @@ public partial class IslandWindow : Window, IIslandPresenter
     public void ApplyCompactStyle()
     {
         bool app = _s.AppAwareLook && _s.CompactStyleMode < 0 && _appTheme != null;
-        var st = app ? _appTheme!.Style : CompactStyles.Current(_s.CompactStyleMode, DateTime.Now);
+        var st = app ? _appTheme!.Style
+            : _s.SmartAwareness && _s.CompactStyleMode < 0 && _modeStyle is { } ms ? ms
+            : CompactStyles.Current(_s.CompactStyleMode, DateTime.Now);
         Color? col = _s.AppAwareLook ? _appColor : null;
         if (st == _cstyle && col == _chromeColor) return;
         bool first = (int)_cstyle < 0, styleChanged = st != _cstyle;
@@ -487,7 +504,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         if (_hwnd != IntPtr.Zero) for (int i = 1; i <= 5; i++) NativeMethods.UnregisterHotKey(_hwnd, i);
         _progressTimer.Stop(); _vizTimer.Stop(); _styleTimer.Stop();
         if (_vizOnFrame) { _vizOnFrame = false; CompositionTarget.Rendering -= VizFrame; }
-        StopSpring();
+        StopSpring(); _wayTimer.Stop();
         StopChromeMotion();
         base.OnClosed(e);
     }
@@ -577,6 +594,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         ApplyPillChrome(_mode == IslandMode.Compact);
         ApplyCorners();
         CompactViz.Calm = _s.CalmLook;
+        ApplyDepthSettings();
         _idleOpacityKey = double.NaN;
         NativeMethods.SetClickThrough(_hwnd, _s.ClickThrough);
         RegisterHotkeys();
@@ -590,7 +608,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     {
         int token = ++_dropToken;
         // a notification while resting: its icon drops into the island first, the island catches it, then opens
-        if (r.Kind == IslandKind.Notification && _mode == IslandMode.Compact && !_effectsReduced && IsVisible && _s.DropIn)
+        if (r.Kind == IslandKind.Notification && r.Shape == IslandShape.Auto && r.Motion is "" or "drop" or "fade" && _mode == IslandMode.Compact && !_effectsReduced && IsVisible && _s.DropIn)
         {
             DropInto(string.IsNullOrEmpty(r.Glyph) ? "\uE8BD" : r.Glyph);
             var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(430 / Speed) };
@@ -605,6 +623,14 @@ public partial class IslandWindow : Window, IIslandPresenter
 
     private void PresentNow(IslandRequest r)
     {
+        // morphing UI: a level becomes a circle with a ring, a short glance becomes a small card
+        if (_s.MorphingUI && (r.Shape != IslandShape.Auto || r.Kind is IslandKind.Volume or IslandKind.Device))
+        {
+            UpdateGlance(r);
+            Transition(IslandMode.Glance);
+            PlayGlanceEntrance(r);
+            return;
+        }
         switch (r.Kind)
         {
             case IslandKind.Volume: UpdateVolume(r); Transition(IslandMode.Volume); break;
@@ -637,6 +663,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         }
         PlayOpenEffect(r);
         PlayContentEntrance();
+        if (r.Kind == IslandKind.Notification) Glow(r.Tint ?? _accent.Color, GlowKind.Flash);
     }
 
     /// <summary>Card content arrives in a little sequence: the icon pops, then title, subtitle, details and buttons slide in one
@@ -655,7 +682,7 @@ public partial class IslandWindow : Window, IIslandPresenter
             Enter(WidgetBtn1, 10, 0, i++); Enter(WidgetBtn2, 10, 0, i++);
         }
         else if (_mode == IslandMode.Widget) { Enter(MatchBtns, 10, 0, 6); }
-        else if (_mode == IslandMode.Notice) { int i = 0; Enter(NoticeGlyph, 0, 0, i++, pop: true); Enter(NoticeTitle, 14, 0, i++); Enter(NoticeMsg, 14, 0, i++); }
+        else if (_mode == IslandMode.Notice) NoticeEntrance();
     }
 
     private void Enter(UIElement e, double dx, double dy, int order, bool pop = false)
@@ -677,6 +704,405 @@ public partial class IslandWindow : Window, IIslandPresenter
             sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.55, 1, d) { BeginTime = begin, EasingFunction = back });
             sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.55, 1, d) { BeginTime = begin, EasingFunction = back });
         }
+    }
+
+    // ------------------------------------------------------------------ morphing UI
+    private Size _glanceSize = new(46, 46);
+    private string _noticeMotion = "";
+    private Color? _noticeTint;
+    private ActivityMode _activity;
+    private CompactStyle? _modeStyle;
+
+    /// <summary>Smart Awareness: what you're doing changes the resting pill's style (neon for games, glass for films, minimal at work).</summary>
+    public void SetActivityMode(ActivityMode m)
+    {
+        if (m == _activity) return;
+        _activity = m;
+        _modeStyle = Awareness.StyleFor(m);
+        ApplyCompactStyle();
+    }
+
+    private void UpdateGlance(IslandRequest r)
+    {
+        bool circle = r.Kind == IslandKind.Volume || r.Shape == IslandShape.Circle;
+        Color c = r.Tint ?? _accent.Color;
+        double level = r.Kind == IslandKind.Volume ? (r.Muted ? 0 : Math.Clamp(r.Level, 0, 1)) : r.Progress;
+        GlanceRing.Stroke = new SolidColorBrush(c);
+        GlanceRing.Data = level >= 0 ? RingArc(new Point(17, 17), 15.5, level) : null;
+        GlanceTrack.Visibility = level >= 0 ? Visibility.Visible : Visibility.Collapsed;
+        bool num = r.Kind == IslandKind.Volume && !r.Muted;
+        GlanceNum.Visibility = num ? Visibility.Visible : Visibility.Collapsed;
+        GlanceNum.Text = num ? Math.Round(level * 100).ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
+        GlanceGlyph.Visibility = num ? Visibility.Collapsed : Visibility.Visible;
+        MorphGlyph(GlanceGlyph, r.Kind == IslandKind.Volume ? "" : string.IsNullOrEmpty(r.Glyph) ? "" : r.Glyph);
+        GlanceGlyph.Foreground = level < 0 && r.Tint is { } t ? new SolidColorBrush(t) : Brushes.White;
+        GlanceDot.Background = level < 0 ? new SolidColorBrush(Color.FromArgb(0x30, c.R, c.G, c.B)) : null;
+        GlanceText.Visibility = circle ? Visibility.Collapsed : Visibility.Visible;
+        if (circle) { _glanceSize = new Size(46, 46); return; }
+        string title = r.Kind == IslandKind.Device ? $"{r.Subtitle} · {r.Title}" : r.Title;
+        string sub = r.Kind == IslandKind.Device ? "" : r.Subtitle;
+        GlanceTitle.Text = title; GlanceSub.Text = sub;
+        GlanceSub.Visibility = sub.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        GlanceText.Width = double.NaN;
+        GlanceTitle.Measure(new Size(double.PositiveInfinity, 46)); GlanceSub.Measure(new Size(double.PositiveInfinity, 46));
+        double tw = Math.Min(240, Math.Max(GlanceTitle.DesiredSize.Width, sub.Length > 0 ? GlanceSub.DesiredSize.Width : 0));
+        GlanceText.Width = tw;
+        _glanceSize = new Size(Math.Ceiling(48 + tw + 18), 46);
+    }
+
+    private static System.Windows.Media.Geometry RingArc(Point c, double r, double frac)
+    {
+        frac = Math.Clamp(frac, 0, 1);
+        if (frac <= 0.001) return System.Windows.Media.Geometry.Empty;
+        if (frac >= 0.999) return new EllipseGeometry(c, r, r);
+        double a0 = -Math.PI / 2, a1 = a0 + Math.PI * 2 * frac;
+        var g = new StreamGeometry();
+        using (var ctx = g.Open())
+        {
+            ctx.BeginFigure(new Point(c.X + r * Math.Cos(a0), c.Y + r * Math.Sin(a0)), false, false);
+            ctx.ArcTo(new Point(c.X + r * Math.Cos(a1), c.Y + r * Math.Sin(a1)), new Size(r, r), 0, frac > 0.5, SweepDirection.Clockwise, true, true);
+        }
+        g.Freeze();
+        return g;
+    }
+
+    private IslandKind _lastGlanceKind; private DateTime _lastGlanceAt;
+
+    private void PlayGlanceEntrance(IslandRequest r)
+    {
+        bool fresh = !(_lastGlanceKind == r.Kind && (DateTime.UtcNow - _lastGlanceAt).TotalSeconds < 2.5);
+        _lastGlanceKind = r.Kind; _lastGlanceAt = DateTime.UtcNow;
+        if (_effectsReduced || !fresh) return;     // dragging the volume: the ring and number move, no replay
+        Enter(GlanceDot, 0, 0, 0, pop: true);
+        if (GlanceText.Visibility == Visibility.Visible) Enter(GlanceText, 10, 0, 1);
+    }
+
+    /// <summary>Each kind of notification arrives its own way: mail slides in like a letter, a reminder rings like a bell, a warning shakes
+    /// with a red edge, a success pops with a ring, a call rings, social pops.</summary>
+    private void NoticeEntrance()
+    {
+        int i = 0;
+        var c = _noticeTint ?? _accent.Color;
+        NoticeGlyph.RenderTransform = null;
+        switch (_noticeMotion)
+        {
+            case "slide":
+                Enter(NoticeTile, -34, 0, i++); Enter(NoticeTitle, 24, 0, i++); Enter(NoticeMsg, 24, 0, i++); return;
+            case "swing":
+            case "ring":
+            {
+                Enter(NoticeTile, 0, 0, i++, pop: true); Enter(NoticeTitle, 14, 0, i++); Enter(NoticeMsg, 14, 0, i++);
+                var rot = new RotateTransform(0); NoticeGlyph.RenderTransformOrigin = new Point(0.5, _noticeMotion == "swing" ? 0.1 : 0.5); NoticeGlyph.RenderTransform = rot;
+                var a = new DoubleAnimationUsingKeyFrames { BeginTime = TimeSpan.FromMilliseconds(380 / Speed) };
+                double[] angles = _noticeMotion == "swing" ? new double[] { 0, -22, 18, -12, 8, -4, 0 } : new double[] { 0, -14, 14, -14, 14, -14, 14, 0 };
+                double step = _noticeMotion == "swing" ? 110 : 60;
+                for (int k = 0; k < angles.Length; k++) a.KeyFrames.Add(new EasingDoubleKeyFrame(angles[k], KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(k * step)), new SineEase()));
+                if (_noticeMotion == "ring") a.RepeatBehavior = new RepeatBehavior(2);
+                rot.BeginAnimation(RotateTransform.AngleProperty, a);
+                return;
+            }
+            case "shake":
+            {
+                Enter(NoticeTile, 0, 0, i++, pop: true); Enter(NoticeTitle, 14, 0, i++); Enter(NoticeMsg, 14, 0, i++);
+                var shake = new DoubleAnimationUsingKeyFrames { BeginTime = TimeSpan.FromMilliseconds(320 / Speed) };
+                double[] xs = { 0, -6, 6, -5, 5, -3, 3, 0 };
+                for (int k = 0; k < xs.Length; k++) shake.KeyFrames.Add(new LinearDoubleKeyFrame(xs[k], KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(k * 45))));
+                _pillShift.BeginAnimation(TranslateTransform.XProperty, shake);
+                Ring(c, 0.05); Ring(c, 0.35);
+                return;
+            }
+            case "check":
+            case "pop":
+            {
+                var sc = new ScaleTransform(0.2, 0.2); NoticeGlyph.RenderTransformOrigin = new Point(0.5, 0.5); NoticeGlyph.RenderTransform = sc;
+                var a = new DoubleAnimation(0.2, 1, TimeSpan.FromMilliseconds(560 / Speed)) { BeginTime = TimeSpan.FromMilliseconds(260 / Speed), EasingFunction = new ElasticEase { Oscillations = 2, Springiness = 4 } };
+                sc.BeginAnimation(ScaleTransform.ScaleXProperty, a); sc.BeginAnimation(ScaleTransform.ScaleYProperty, a);
+                Enter(NoticeTitle, 14, 0, 1); Enter(NoticeMsg, 14, 0, 2);
+                if (_noticeMotion == "check") Ring(c, 0.1);
+                return;
+            }
+            default:
+                Enter(NoticeGlyph, 0, 0, i++, pop: true); Enter(NoticeTitle, 14, 0, i++); Enter(NoticeMsg, 14, 0, i++); return;
+        }
+    }
+
+    // ------------------------------------------------------------------ secret animations
+    private readonly SecretMoves _secrets = new();
+    private readonly DispatcherTimer _eyesTimer = new() { Interval = SecretMoves.EyesAfter };
+    private readonly DispatcherTimer _blinkTimer = new() { Interval = TimeSpan.FromSeconds(3.2) };
+    private DateTime? _midnightShown;
+
+    /// <summary>Three quick clicks: the island wobbles like jelly and a light runs around it.</summary>
+    public void PlayJelly()
+    {
+        if (_effectsReduced) return;
+        var x = new DoubleAnimationUsingKeyFrames(); var y = new DoubleAnimationUsingKeyFrames();
+        double[] xs = { 1, 1.16, 0.88, 1.08, 0.95, 1.02, 1 }, ys = { 1, 0.82, 1.14, 0.92, 1.05, 0.98, 1 };
+        for (int k = 0; k < xs.Length; k++)
+        {
+            var t = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(k * 95));
+            x.KeyFrames.Add(new EasingDoubleKeyFrame(xs[k], t, new SineEase())); y.KeyFrames.Add(new EasingDoubleKeyFrame(ys[k], t, new SineEase()));
+        }
+        _pillScale.BeginAnimation(ScaleTransform.ScaleXProperty, x); _pillScale.BeginAnimation(ScaleTransform.ScaleYProperty, y);
+        PlayShimmer(Hue(_accent.Color, 140, 0xFF));
+    }
+
+    /// <summary>A flick of the mouse wheel: a rainbow chases around the edge twice.</summary>
+    public void PlayRainbow()
+    {
+        if (_effectsReduced) return;
+        var g = new LinearGradientBrush(new GradientStopCollection
+        {
+            new(Color.FromRgb(0xFF, 0x37, 0x5F), 0), new(Color.FromRgb(0xFF, 0x9F, 0x0A), 0.17), new(Color.FromRgb(0xFF, 0xD6, 0x0A), 0.33),
+            new(Color.FromRgb(0x30, 0xD1, 0x58), 0.5), new(Color.FromRgb(0x0A, 0x84, 0xFF), 0.67), new(Color.FromRgb(0xBF, 0x5A, 0xF2), 0.83), new(Color.FromRgb(0xFF, 0x37, 0x5F), 1)
+        }, new Point(0, 0), new Point(1, 1));
+        var rot = new RotateTransform(0, 0.5, 0.5); g.RelativeTransform = rot;
+        StopChromeMotion();
+        Pill.BorderBrush = g; Pill.BorderThickness = new Thickness(2);
+        var a = new DoubleAnimation(0, 720, TimeSpan.FromMilliseconds(1700)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut } };
+        a.Completed += (_, _) => ApplyPillChrome(_mode == IslandMode.Compact);
+        rot.BeginAnimation(RotateTransform.AngleProperty, a);
+    }
+
+    /// <summary>Rest the cursor on the idle island: it opens its eyes, follows the cursor and blinks.</summary>
+    public void ShowEyes(bool on)
+    {
+        if (on == (Eyes.Visibility == Visibility.Visible)) return;
+        Eyes.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        IdleDot.Opacity = on ? 0 : 1;
+        if (on)
+        {
+            var pop = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260)) { EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.6 } };
+            EyesBlink.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
+            _blinkTimer.Start();
+        }
+        else _blinkTimer.Stop();
+    }
+
+    private void Blink()
+    {
+        var b = new DoubleAnimationUsingKeyFrames();
+        b.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        b.KeyFrames.Add(new LinearDoubleKeyFrame(0.08, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(70))));
+        b.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(150))));
+        EyesBlink.BeginAnimation(ScaleTransform.ScaleYProperty, b);
+    }
+
+    private void LookAt(Point p)
+    {
+        var (lx, ly) = SecretMoves.Look(p.X - 7.5, p.Y - 7, 2.6);
+        var (rx, ry) = SecretMoves.Look(p.X - 22.5, p.Y - 7, 2.6);
+        Canvas.SetLeft(PupilL, 5 + lx); Canvas.SetTop(PupilL, 4 + ly);
+        Canvas.SetLeft(PupilR, 20 + rx); Canvas.SetTop(PupilR, 4 + ry);
+    }
+
+    /// <summary>At midnight the island sparkles once: a new day.</summary>
+    private void CheckMidnight()
+    {
+        var now = DateTime.Now;
+        if (!_s.SecretAnimations || _effectsReduced || !IsVisible || !SecretMoves.IsMidnight(now, _midnightShown)) return;
+        _midnightShown = now.Date;
+        PlaySparkle();
+    }
+
+    public void PlaySparkle()
+    {
+        Ring(Color.FromRgb(0xFF, 0xD6, 0x0A), 0); Ring(Color.FromRgb(0xBF, 0x5A, 0xF2), 0.25);
+        PlayShimmer(Color.FromRgb(0xFF, 0xD6, 0x0A));
+    }
+
+    // ------------------------------------------------------------------ Smart Glow + depth
+    private double _glowStrength = 1;
+    private bool _night;
+    private Color? _tintColor;
+    private bool _glowBusy;
+
+    /// <summary>Screen adaptation: glow strength (dim screen / night) and warmer light at night.</summary>
+    public void SetGlowStrength(double strength, bool night)
+    {
+        _glowStrength = Math.Clamp(strength, 0.2, 1); _night = night;
+        RefreshTint();
+    }
+
+    private Color Warm(Color c)
+    {
+        var (r, g, b) = ScreenAdapt.Warm(c.R, c.G, c.B, _night);
+        return Color.FromRgb(r, g, b);
+    }
+
+    /// <summary>Smart Glow: a flash for a notification, a calm breath for charging, a sweep when a download is done, a steady tint per activity.</summary>
+    public void Glow(Color c, GlowKind kind)
+    {
+        if (!_s.SmartGlowEnabled || _effectsReduced || !IsVisible) return;
+        c = Warm(c);
+        byte a = (byte)(0xA8 * _glowStrength);
+        if (kind == GlowKind.Tint) { _tintColor = c; RefreshTint(); return; }
+        _glowBusy = true;
+        GlowA.BeginAnimation(GradientStop.ColorProperty, null);
+        GlowA.Color = Color.FromArgb(a, c.R, c.G, c.B);
+        GlowB.Color = Color.FromArgb(0, c.R, c.G, c.B);
+        HaloA.Color = Color.FromArgb((byte)(0x8C * _glowStrength), c.R, c.G, c.B);
+        HaloB.Color = Color.FromArgb(0, c.R, c.G, c.B);
+        var inner = new DoubleAnimationUsingKeyFrames(); var halo = new DoubleAnimationUsingKeyFrames();
+        void K(DoubleAnimationUsingKeyFrames x, double v, double ms) => x.KeyFrames.Add(new EasingDoubleKeyFrame(v, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms)), new SineEase { EasingMode = EasingMode.EaseInOut }));
+        switch (kind)
+        {
+            case GlowKind.Flash:
+                K(inner, 0, 0); K(inner, 1, 140); K(inner, 0, 1000);
+                K(halo, 0, 0); K(halo, 0.9, 160); K(halo, 0, 1100);
+                break;
+            case GlowKind.Breathe:
+                for (int i = 0; i < 3; i++) { K(inner, 0.15, i * 1700); K(inner, 0.95, i * 1700 + 850); K(halo, 0, i * 1700); K(halo, 0.55, i * 1700 + 850); }
+                K(inner, 0, 3 * 1700); K(halo, 0, 3 * 1700);
+                break;
+            case GlowKind.Sweep:
+                K(inner, 0, 0); K(inner, 0.85, 200); K(inner, 0, 1300);
+                K(halo, 0, 0); K(halo, 0.7, 250); K(halo, 0, 1300);
+                PlayShimmer(c);
+                break;
+        }
+        inner.Completed += (_, _) => { _glowBusy = false; RefreshTint(); };
+        SmartGlowRect.BeginAnimation(OpacityProperty, inner);
+        if (_s.DepthEffects) Halo.BeginAnimation(OpacityProperty, halo);
+    }
+
+    /// <summary>The steady activity light, only in the resting pill and only when nothing else is glowing.</summary>
+    private void RefreshTint()
+    {
+        if (_glowBusy) return;
+        bool on = _tintColor is { } && _mode == IslandMode.Compact && _s.SmartGlowEnabled && !_effectsReduced;
+        if (on)
+        {
+            var c = _tintColor!.Value;
+            GlowA.BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(Color.FromArgb((byte)(0x55 * _glowStrength), c.R, c.G, c.B), TimeSpan.FromMilliseconds(600)));
+            GlowB.Color = Color.FromArgb(0, c.R, c.G, c.B);
+        }
+        SmartGlowRect.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 0.7 : 0, TimeSpan.FromMilliseconds(700)));
+    }
+
+    /// <summary>Clears the activity light (normal mode).</summary>
+    public void ClearTint() { _tintColor = null; RefreshTint(); }
+
+    /// <summary>Shadow and halo follow the pill's size and corner (called whenever the pill's size changes).</summary>
+    private void SyncDepth()
+    {
+        double pw = Pill.ActualWidth, ph = Pill.ActualHeight;
+        if (pw <= 0 || ph <= 0) return;
+        Place(Shadow, ShadowMove, 7, 3);
+        Place(Halo, HaloMove, 18, 0);
+        Sheen.Height = Math.Max(8, ph * 0.55);
+        void Place(Border e, TranslateTransform t, double pad, double down)
+        {
+            double w = pw + pad * 2, h = ph + pad * 2;
+            e.Width = w; e.Height = h;
+            e.HorizontalAlignment = Pill.HorizontalAlignment; e.VerticalAlignment = Pill.VerticalAlignment;
+            e.CornerRadius = new CornerRadius(Math.Min(h / 2, Pill.CornerRadius.BottomLeft + pad));
+            int hz = IslandPlacement.Horizontal(_s.Position); bool bottom = IslandPlacement.IsBottom(_s.Position);
+            double mTop = Docked ? 0 : 4;
+            t.X = hz < 0 ? 4 + pw / 2 - w / 2 : hz > 0 ? w / 2 - pw / 2 - 4 : 0;
+            t.Y = (bottom ? h / 2 - ph / 2 - 4 : mTop + ph / 2 - h / 2) + down;
+        }
+    }
+
+    /// <summary>Parallax: the glass sheen and the edge light drift against the cursor, the content follows it a hair: a sense of layers.</summary>
+    private void Parallax(Point p)
+    {
+        if (!_s.DepthEffects || _effectsReduced) return;
+        double w = Math.Max(1, Pill.ActualWidth), h = Math.Max(1, Pill.ActualHeight);
+        double nx = Math.Clamp(p.X / w * 2 - 1, -1, 1), ny = Math.Clamp(p.Y / h * 2 - 1, -1, 1);
+        SheenMove.BeginAnimation(TranslateTransform.XProperty, null); SheenMove.X = -nx * 10;
+        EdgeMove.BeginAnimation(TranslateTransform.XProperty, null); EdgeMove.X = -nx * 8;
+        LayersMove.BeginAnimation(TranslateTransform.XProperty, null); LayersMove.BeginAnimation(TranslateTransform.YProperty, null);
+        LayersMove.X = nx * 1.2; LayersMove.Y = ny * 0.8;
+        ShadowMove.BeginAnimation(TranslateTransform.XProperty, null);
+        EdgeMid.Color = Color.FromArgb((byte)(0x30 + 0x30 * (1 - Math.Abs(nx))), 0xFF, 0xFF, 0xFF);
+    }
+
+    private void ParallaxReset()
+    {
+        var d = TimeSpan.FromMilliseconds(450); var ease = new ElasticEase { Oscillations = 1, Springiness = 5 };
+        SheenMove.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, d) { EasingFunction = ease });
+        EdgeMove.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, d) { EasingFunction = ease });
+        LayersMove.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, d) { EasingFunction = ease });
+        LayersMove.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, d) { EasingFunction = ease });
+    }
+
+    private void ApplyDepthSettings()
+    {
+        var v = _s.DepthEffects ? Visibility.Visible : Visibility.Collapsed;
+        Shadow.Visibility = Sheen.Visibility = EdgeLight.Visibility = Halo.Visibility = v;
+        SyncDepth();
+    }
+
+    // ------------------------------------------------------------------ fluid morphing: things move to their place
+    /// <summary>Opening the player: the little artwork in the pill flies and grows into the big artwork's place instead of a cross-fade.</summary>
+    private void MorphArtIn()
+    {
+        if (_effectsReduced || CompactArt.Visibility != Visibility.Visible || !_s.MorphingUI) return;
+        double pw = Pill.ActualWidth > 0 ? Pill.ActualWidth : 120, ph = Pill.ActualHeight > 0 ? Pill.ActualHeight : 26;
+        // the big art sits at (18,14) of the 420-wide player, which is centred in the growing pill
+        double startX = 8 - ((pw - 420) / 2 + 18), startY = (ph - 18) / 2 - 14;
+        var tr = new TranslateTransform(startX, startY); var sc = new ScaleTransform(18.0 / 72, 18.0 / 72);
+        ArtBorder.RenderTransformOrigin = new Point(0, 0);
+        ArtBorder.RenderTransform = new TransformGroup { Children = { sc, tr } };
+        var d = TimeSpan.FromMilliseconds(520 / Speed);
+        var ease = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.35 };
+        tr.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(startX, 0, d) { EasingFunction = ease });
+        tr.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(startY, 0, d) { EasingFunction = ease });
+        sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(18.0 / 72, 1, d) { EasingFunction = ease });
+        sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(18.0 / 72, 1, d) { EasingFunction = ease });
+    }
+
+    /// <summary>Closing the player: the small artwork in the pill lands from big to small.</summary>
+    private void MorphArtOut()
+    {
+        if (_effectsReduced || CompactArt.Visibility != Visibility.Visible || !_s.MorphingUI) return;
+        var sc = new ScaleTransform(2.6, 2.6); CompactArt.RenderTransformOrigin = new Point(0, 0.5); CompactArt.RenderTransform = sc;
+        var a = new DoubleAnimation(2.6, 1, TimeSpan.FromMilliseconds(420 / Speed)) { EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.3 } };
+        sc.BeginAnimation(ScaleTransform.ScaleXProperty, a); sc.BeginAnimation(ScaleTransform.ScaleYProperty, a);
+    }
+
+    /// <summary>A glyph changing inside the same spot cross-fades instead of jumping.</summary>
+    private void MorphGlyph(System.Windows.Controls.TextBlock tb, string glyph)
+    {
+        if (tb.Text == glyph) return;
+        tb.Text = glyph;
+        if (_effectsReduced) return;
+        var sc = new ScaleTransform(0.6, 0.6); tb.RenderTransformOrigin = new Point(0.5, 0.5); tb.RenderTransform = sc;
+        var a = new DoubleAnimation(0.6, 1, TimeSpan.FromMilliseconds(260)) { EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.5 } };
+        sc.BeginAnimation(ScaleTransform.ScaleXProperty, a); sc.BeginAnimation(ScaleTransform.ScaleYProperty, a);
+        tb.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)));
+    }
+
+    // ------------------------------------------------------------------ screen adaptation: make way
+    private readonly DispatcherTimer _wayTimer = new() { Interval = TimeSpan.FromMilliseconds(110) };
+    private bool _lbPrev, _pressedOutside, _makingWay;
+
+    /// <summary>Dragging or selecting across the resting island (or holding Ctrl over it) fades it away and lets clicks through to the app
+    /// underneath; it comes back when the cursor leaves.</summary>
+    private void CheckMakeWay()
+    {
+        if (!_s.MakeWay || !IsVisible || _hwnd == IntPtr.Zero || _dragging || _mode is not (IslandMode.Compact or IslandMode.Glance)) { if (_makingWay) SetMakeWay(false); return; }
+        var (cx, cy) = NativeMethods.CursorPos();
+        Point a, b;
+        try { a = Pill.PointToScreen(new Point(-6, -6)); b = Pill.PointToScreen(new Point(Pill.ActualWidth + 6, Pill.ActualHeight + 6)); }
+        catch { return; }
+        bool over = cx >= Math.Min(a.X, b.X) && cx <= Math.Max(a.X, b.X) && cy >= Math.Min(a.Y, b.Y) && cy <= Math.Max(a.Y, b.Y);
+        bool lb = NativeMethods.KeyDown(0x01), ctrl = NativeMethods.KeyDown(0x11);
+        if (lb && !_lbPrev) _pressedOutside = !over;
+        if (!lb) _pressedOutside = false;
+        _lbPrev = lb;
+        bool want = ScreenAdapt.MakeWay(over, lb, _pressedOutside, ctrl);
+        if (want != _makingWay) SetMakeWay(want);
+    }
+
+    private void SetMakeWay(bool on)
+    {
+        _makingWay = on;
+        NativeMethods.SetClickThrough(_hwnd, on || _s.ClickThrough);
+        if (on) Pill.BeginAnimation(OpacityProperty, new DoubleAnimation(0.12, TimeSpan.FromMilliseconds(160)));
+        else { _idleOpacityKey = double.NaN; UpdateIdleVisibility(); }
+        Shadow.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 0 : 0.85, TimeSpan.FromMilliseconds(160)));
     }
 
     // ------------------------------------------------------------------ touch feel: press, drop-in
@@ -918,6 +1344,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         IslandMode.Volume => new Size(300, 76),
         IslandMode.Notice => new Size(360, 76),
         IslandMode.Widget => new Size(_widgetW, _widgetH),
+        IslandMode.Glance => _glanceSize,
         _ => CompactSize()
     };
 
@@ -928,10 +1355,14 @@ public partial class IslandWindow : Window, IIslandPresenter
         var target = PillSize(m);
         if (m == _mode && target == _lastTarget) { ReportWidget(); return; }
         bool modeChanged = m != _mode;
+        var before = _mode;
         _mode = m; _lastTarget = target;
+        if (modeChanged && m == IslandMode.Media && before == IslandMode.Compact) MorphArtIn();
+        if (modeChanged && m == IslandMode.Compact && before == IslandMode.Media) MorphArtOut();
+        if (modeChanged) RefreshTint();
         if (modeChanged) ShowPanel(m);
 
-        if (modeChanged) { _swapToken++; ApplyPillChrome(m == IslandMode.Compact); }
+        if (modeChanged) { _swapToken++; ApplyPillChrome(m == IslandMode.Compact); if (m != IslandMode.Compact) ShowEyes(false); }
         if (modeChanged && m != IslandMode.Compact && target.Width * target.Height > Pill.ActualWidth * Pill.ActualHeight + 1) PlayShimmer();
         AnimatePill(target, () => { });
         UpdateIdleVisibility();
@@ -1201,7 +1632,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void ApplyCorners()
     {
         double h = Pill.ActualHeight > 0 ? Pill.ActualHeight : 32;
-        double r = Math.Min(h / 2, _mode == IslandMode.Compact ? 30 : Math.Max(14, _look.ExpandedCorner));
+        double r = Math.Min(h / 2, _mode is IslandMode.Compact or IslandMode.Glance ? 30 : Math.Max(14, _look.ExpandedCorner));
         Pill.CornerRadius = Docked ? new CornerRadius(0, 0, r, r) : new CornerRadius(r);
         double ir = Math.Max(0, r - 1);
         ShimmerBorder.CornerRadius = Docked ? new CornerRadius(0, 0, ir, ir) : new CornerRadius(ir);
@@ -1253,7 +1684,8 @@ public partial class IslandWindow : Window, IIslandPresenter
     {
         if (double.IsNaN(_sw) || !_springOn) { _sw = double.IsNaN(Pill.Width) ? to.Width : Pill.Width; _sh = double.IsNaN(Pill.Height) ? to.Height : Pill.Height; if (!_springOn) { _vw = _vh = 0; } }
         bool grow = to.Width * to.Height >= _sw * _sh;
-        var p = SpringMotion.For(_look.Entrance, grow, _effectsReduced);
+        var pers = Personality.For(_mode == IslandMode.Widget ? _widgetKind : null, _mode == IslandMode.Media, _mode is IslandMode.Notice or IslandMode.Glance);
+        var p = !_effectsReduced && Personality.Spring(pers, grow) is { } ps ? ps : SpringMotion.For(_look.Entrance, grow, _effectsReduced);
         _springP = (p.Response / Speed, p.Damping);
         _springTo = to;
         Pill.BeginAnimation(WidthProperty, null); Pill.BeginAnimation(HeightProperty, null);
@@ -1316,7 +1748,14 @@ public partial class IslandWindow : Window, IIslandPresenter
             {
                 // cross-fade: the old content fades out while the island morphs, then collapses (unless it became current again)
                 var p = panel; var me = mode;
-                var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(120 / Speed)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } };
+                var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(140 / Speed)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } };
+                if (!_effectsReduced)
+                {
+                    // the old content sinks back softly instead of just vanishing
+                    var sink = new ScaleTransform(1, 1); p.RenderTransformOrigin = new Point(0.5, 0.5); p.RenderTransform = sink;
+                    var sa = new DoubleAnimation(0.94, TimeSpan.FromMilliseconds(160 / Speed)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } };
+                    sink.BeginAnimation(ScaleTransform.ScaleXProperty, sa); sink.BeginAnimation(ScaleTransform.ScaleYProperty, sa);
+                }
                 fade.Completed += (_, _) => { if (_mode != me) { p.BeginAnimation(OpacityProperty, null); p.Opacity = 0; p.Visibility = Visibility.Collapsed; } };
                 p.BeginAnimation(OpacityProperty, fade);
             }
@@ -1398,7 +1837,9 @@ public partial class IslandWindow : Window, IIslandPresenter
         Pill.IsHitTestVisible = !hide;
         double from = Pill.Opacity;
         var dur = TimeSpan.FromMilliseconds((target > from ? 180 : 450) / Speed);
+        if (_makingWay) return;
         Pill.BeginAnimation(OpacityProperty, new DoubleAnimation(target, dur) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
+        Shadow.BeginAnimation(OpacityProperty, new DoubleAnimation(target * 0.85, dur));
     }
     private double _idleOpacityKey = 1;
 
@@ -1424,6 +1865,10 @@ public partial class IslandWindow : Window, IIslandPresenter
 
     private void UpdateNotice(IslandRequest r)
     {
+        _noticeMotion = _s.NoticeMotions ? r.Motion : "";
+        _noticeTint = r.Tint;
+        NoticeGlyph.Foreground = r.Tint is { } t ? new SolidColorBrush(t) : Brushes.White;
+        NoticeTile.Background = new SolidColorBrush(r.Tint is { } t2 ? Color.FromArgb(0x30, t2.R, t2.G, t2.B) : Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
         NoticeTitle.Text = r.Title;
         NoticeMsg.Text = r.Subtitle;
         NoticeMsg.Visibility = string.IsNullOrEmpty(r.Subtitle) ? Visibility.Collapsed : Visibility.Visible;

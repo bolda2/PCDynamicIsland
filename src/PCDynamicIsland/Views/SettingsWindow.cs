@@ -390,6 +390,13 @@ public sealed class SettingsWindow : Window
         Toggle("Real music bars (the bars follow the song's bass, mids and treble; the sound is analysed in memory, never recorded or sent)", () => _s.SpectrumVisualizer, v => _s.SpectrumVisualizer = v);
         Toggle("Beat glow (a light in the album's colour breathes with the bass while music plays)", () => _s.BeatGlow, v => _s.BeatGlow = v);
         Toggle("Drop-in notifications (the app's icon drops into the island before it opens)", () => _s.DropIn, v => _s.DropIn = v);
+        Toggle("Morphing island (volume becomes a circle with a ring, short glances a small card)", () => _s.MorphingUI, v => _s.MorphingUI = v);
+        Toggle("A different entrance per notification (mail slides in, reminders ring, warnings shake, done pops)", () => _s.NoticeMotions, v => _s.NoticeMotions = v);
+        Toggle("Secret animations (try clicking the island three times...)", () => _s.SecretAnimations, v => _s.SecretAnimations = v);
+        Toggle("Smart Glow (a soft light per activity, a flash for notifications, a calm breath while charging, a sweep when a download is done)", () => _s.SmartGlowEnabled, v => _s.SmartGlowEnabled = v);
+        Toggle("Depth (soft shadow, glass sheen and a light edge that drift with the cursor)", () => _s.DepthEffects, v => _s.DepthEffects = v);
+        Toggle("Match the screen's refresh rate (up to 120 fps while plugged in; 60 on battery)", () => _s.MatchRefreshRate, v => _s.MatchRefreshRate = v);
+        Toggle("Make way (dragging or selecting across the island, or holding Ctrl over it, fades it and lets clicks through)", () => _s.MakeWay, v => _s.MakeWay = v);
         Toggle("Calm look (soft border, dimmed island while idle or paused, smoother visualizer)", () => _s.CalmLook, v => _s.CalmLook = v);
         Slider("Animation speed", 0.5, 2.0, 0.1, () => _s.AnimationSpeed, v => _s.AnimationSpeed = v, "{0:0.0}×");
         Group("Colour");
@@ -575,6 +582,12 @@ public sealed class SettingsWindow : Window
 
         // ---------------- Smart features
         Section("Smart features", "", "When the island opens by itself, notifications and battery-friendly behaviour.");
+        Toggle("Island IQ (learns which cards you open and which you ignore: what opens, what only glances, what just drops in, how long it stays, which button comes first; kept on this PC)", () => _s.IslandIQ, v => _s.IslandIQ = v);
+        var learned = IslandIQ.Current?.Explain() ?? new List<string>();
+        Note(learned.Count > 0 ? "Island IQ has learned:\n" + string.Join("\n", learned) : "Island IQ is still learning - it needs a few cards from each app first.");
+        Button("Forget what Island IQ learned", () => _bus.Publish(new IQResetRequested()), false);
+        Toggle("Smart Awareness (games: only what matters, the rest waits for after the game; films: small glances; deep work: waits for a pause in your typing)", () => _s.SmartAwareness, v => _s.SmartAwareness = v);
+        Toggle("Appointments in messages (\"tomorrow at 8\", \"الخميس الساعة 9\") offer Add to calendar / Remind me", () => _s.AppointmentSuggest, v => _s.AppointmentSuggest = v);
         Toggle("Island sounds (goal, reminder, timer, download, welcome back; quiet during calls, focus and at night)", () => _s.SoundCues, v => _s.SoundCues = v);
         Slider("Sound volume", 0, 100, 5, () => _s.SoundVolume, v => _s.SoundVolume = (int)Math.Round(v), "{0:0}%");
         Slider("Night starts (only timers / reminders sound)", 18, 24, 1, () => _s.QuietHoursStart, v => _s.QuietHoursStart = (int)Math.Round(v) % 24, "{0:00}:00");

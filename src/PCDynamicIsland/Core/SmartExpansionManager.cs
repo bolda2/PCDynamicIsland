@@ -25,6 +25,22 @@ public sealed class SmartExpansionManager
     private IslandRequest? _active;
     private DateTime _activeSince;
     private bool _pinned, _hover;
+    // Island IQ feedback about the card on screen
+    private IslandRequest? _learnR;
+    private DateTime _learnAt;
+    private bool _learnEngaged;
+    private int _learnAction;
+    private readonly List<(IslandRequest R, DateTime At)> _deferred = new();
+    private readonly DispatcherTimer _deferTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+
+    /// <summary>Island IQ: decides how a request is shown (null = show as asked).</summary>
+    public Func<IslandRequest, IQDecision?>? Brain { get; set; }
+    /// <summary>A request Island IQ turned into a silent drop-in (icon only).</summary>
+    public Action<IslandRequest>? Dropped { get; set; }
+    /// <summary>True while deferred requests should keep waiting (you're still typing).</summary>
+    public Func<bool>? StillBusy { get; set; }
+    /// <summary>What happened to a shown card: (request, engaged, seconds you kept it, button used 0/1/2).</summary>
+    public Action<IslandRequest, bool, double, int>? Learned { get; set; }
 
     public SmartExpansionManager(AppSettings s, IIslandPresenter w)
     {
@@ -36,6 +52,7 @@ public sealed class SmartExpansionManager
             if (_hover) return;
             _pinned = false; _active = null; _w.Collapse();
         };
+        _deferTimer.Tick += (_, _) => ReleaseDeferred(false);
         _hoverDelayTimer.Tick += (_, _) =>
         {
             _hoverDelayTimer.Stop();
@@ -53,6 +70,7 @@ public sealed class SmartExpansionManager
     {
         _autoTimer.Stop();
         if (_hover) { Arm(1.5); return; }          // never collapse under the cursor
+        EndLearn();
         _active = null;
         if (!ShowNextQueued()) _w.Collapse();
     }
@@ -66,6 +84,7 @@ public sealed class SmartExpansionManager
         _queue.Remove(best);
         _active = best.R; _activeSince = now;
         _w.Present(best.R);
+        BeginLearn(best.R);
         Arm(best.R.Seconds);
         return true;
     }
@@ -89,28 +108,81 @@ public sealed class SmartExpansionManager
         if (r.Kind == IslandKind.Device && !_s.DeviceNotifications) return;
 
         var now = DateTime.UtcNow;
-        if (_recent.TryGetValue(r.Key, out var last) && (now - last).TotalSeconds < 1.5) return;   // duplicate
+        if (!_releasing && _recent.TryGetValue(r.Key, out var last) && (now - last).TotalSeconds < 1.5) return;   // duplicate (a released deferred card isn't one)
         _recent[r.Key] = now;
         if (_recent.Count > 64)
             foreach (var k in _recent.Where(p => (now - p.Value).TotalSeconds > 30).Select(p => p.Key).ToList()) _recent.Remove(k);
 
         if (_pinned) return;
+
+        // Island IQ: open, glance, drop in silently, or wait for a pause in your typing
+        if (!_releasing && Brain?.Invoke(r) is { } d)
+        {
+            switch (d.Action)
+            {
+                case IQAction.Drop: Dropped?.Invoke(r); return;
+                case IQAction.Defer:
+                    _deferred.RemoveAll(q => q.R.Key == r.Key);
+                    _deferred.Add((r, now));
+                    while (_deferred.Count > 6) _deferred.RemoveAt(0);
+                    _deferTimer.Start();
+                    return;
+                case IQAction.Glance: r = r with { Shape = IslandShape.Mini, Seconds = d.Seconds }; break;
+                default:
+                    r = r with { Seconds = d.Seconds };
+                    if (d.SwapActions) r = r with { Action1 = r.Action2, Action2 = r.Action1, OnAction1 = r.OnAction2, OnAction2 = r.OnAction1 };
+                    break;
+            }
+        }
+
         if (_active != null && (now - _activeSince).TotalSeconds < _active.Seconds)
         {
             if (_active.Priority > r.Priority) { Enqueue(r); return; }
             if (_active.Priority == r.Priority && Queueable(r) && Queueable(_active)) { Enqueue(r); return; }
         }
 
+        EndLearn();
         _active = r; _activeSince = now;
         _hoverTimer.Stop();
         _w.Present(r);
+        BeginLearn(r);
         Arm(r.Seconds);
     }
+
+    private bool _releasing;
+
+    /// <summary>Deferred cards come out as soon as you pause typing (or after 25 s at most), the newest first.</summary>
+    internal void ReleaseDeferred(bool force)
+    {
+        if (_deferred.Count == 0) { _deferTimer.Stop(); return; }
+        var now = DateTime.UtcNow;
+        bool overdue = _deferred.Any(q => (now - q.At).TotalSeconds > 25);
+        if (!force && !overdue && StillBusy?.Invoke() == true) return;
+        var list = _deferred.ToList(); _deferred.Clear(); _deferTimer.Stop();
+        _releasing = true;
+        try { foreach (var q in list.OrderBy(q => q.R.Priority)) Submit(q.R); }
+        finally { _releasing = false; }
+    }
+
+    public int DeferredCount => _deferred.Count;
+
+    private void BeginLearn(IslandRequest r) { _learnR = r; _learnAt = DateTime.UtcNow; _learnEngaged = false; _learnAction = 0; }
+
+    private void EndLearn()
+    {
+        var r = _learnR; if (r == null) return;
+        _learnR = null;
+        Learned?.Invoke(r, _learnEngaged, (DateTime.UtcNow - _learnAt).TotalSeconds, _learnAction);
+    }
+
+    /// <summary>A button of the card on screen was used (1 or 2).</summary>
+    public void NoteAction(int which) { if (_learnR != null) { _learnEngaged = true; _learnAction = which; } }
 
     /// <summary>User-initiated display (tray menu, mouse wheel paging). Bypasses smart-expansion settings, dedupe and queueing.
     /// null request = media panel. pin = stay until the user clicks away / inactivity.</summary>
     public void Show(IslandRequest? r, bool pin)
     {
+        EndLearn();
         _autoTimer.Stop(); _hoverTimer.Stop(); _hoverDelayTimer.Stop();
         _queue.Clear();
         _pinned = pin;
@@ -123,6 +195,7 @@ public sealed class SmartExpansionManager
 
     public void ClickToggle()
     {
+        if (_learnR != null) { _learnEngaged = true; EndLearn(); }
         if (_pinned) { _pinned = false; _active = null; _autoTimer.Stop(); _w.Collapse(); return; }
         _pinned = true; _active = null; _autoTimer.Stop();
         if (_w.Mode != IslandMode.Widget) _w.PresentMedia();   // a widget card the user clicked stays as it is, but pinned
@@ -132,6 +205,7 @@ public sealed class SmartExpansionManager
     public void HoverEnter()
     {
         _hover = true; _hoverTimer.Stop();
+        if (_learnR != null) _learnEngaged = true;
         if (!_s.HoverExpand || _pinned || _active != null) return;
         int delay = Math.Clamp(_s.HoverDelayMs, 0, 2000);
         if (delay == 0) { _w.PresentMedia(); return; }

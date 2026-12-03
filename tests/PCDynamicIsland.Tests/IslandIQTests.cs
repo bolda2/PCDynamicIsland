@@ -1,0 +1,287 @@
+using System;
+using System.Linq;
+using PCDynamicIsland.Core;
+using Xunit;
+
+namespace PCDynamicIsland.Tests;
+
+// Island IQ, Smart Awareness, notification types, appointments in messages, secret moves, screen adaptation and motion personality.
+public class IslandIQTests
+{
+    private static IslandRequest Msg(string app, string text = "hi", int pri = 2) =>
+        new(IslandKind.Notification, pri, $"n:{app}|{text}|", 6, app, text);
+
+    private static void Teach(IslandIQ iq, IslandRequest r, bool engaged, int times, double dwell = 4, int action = 0)
+    {
+        for (int i = 0; i < times; i++) iq.Learn(r, engaged, dwell, action, DateTime.UtcNow);
+    }
+
+    [Fact]
+    public void New_sources_show_normally_while_it_learns()
+    {
+        var d = new IslandIQ().Decide(Msg("WhatsApp"), ActivityMode.Normal, false, false);
+        Assert.Equal(IQAction.Show, d.Action);
+        Assert.Equal("learning", d.Reason);
+    }
+
+    [Fact]
+    public void Apps_you_ignore_shrink_to_a_glance_then_to_a_silent_drop()
+    {
+        var iq = new IslandIQ(); var r = Msg("Telegram");
+        Teach(iq, r, false, 6);
+        Assert.Equal(IQAction.Glance, iq.Decide(r, ActivityMode.Normal, false, false).Action);
+        Teach(iq, r, false, 6);
+        Assert.Equal(IQAction.Drop, iq.Decide(r, ActivityMode.Normal, false, false).Action);
+        // another app is untouched
+        Assert.Equal(IQAction.Show, iq.Decide(Msg("WhatsApp"), ActivityMode.Normal, false, false).Action);
+    }
+
+    [Fact]
+    public void Apps_you_open_stay_and_their_time_follows_how_long_you_look()
+    {
+        var iq = new IslandIQ(); var r = Msg("WhatsApp");
+        Teach(iq, r, true, 8, dwell: 10);
+        var d = iq.Decide(r, ActivityMode.Normal, false, false);
+        Assert.Equal(IQAction.Show, d.Action);
+        Assert.True(d.Seconds > r.Seconds, $"stays longer: {d.Seconds}");
+        Assert.True(d.Seconds <= r.Seconds * 1.6);
+    }
+
+    [Fact]
+    public void Urgent_things_are_never_learned_away()
+    {
+        var iq = new IslandIQ();
+        var rem = Msg("reminder", "Stand-up");
+        Teach(iq, rem, false, 20);
+        Assert.Empty(iq.Stats);
+        Assert.Equal(IQAction.Show, iq.Decide(rem, ActivityMode.Gaming, false, true).Action);
+        Assert.Equal(IQAction.Show, iq.Decide(Msg("Anything", pri: 3), ActivityMode.Gaming, false, false).Action);
+    }
+
+    [Fact]
+    public void The_situation_decides_first()
+    {
+        var iq = new IslandIQ(); var r = Msg("Discord");
+        Assert.Equal(IQAction.Drop, iq.Decide(r, ActivityMode.Gaming, false, false).Action);
+        Assert.Equal(IQAction.Glance, iq.Decide(r, ActivityMode.Watching, false, false).Action);
+        Assert.Equal(IQAction.Defer, iq.Decide(r, ActivityMode.Work, typingNow: true, false).Action);
+        Assert.Equal(IQAction.Show, iq.Decide(r, ActivityMode.Work, typingNow: false, false).Action);
+        Assert.Equal(IQAction.Glance, iq.Decide(r, ActivityMode.Normal, false, quietHour: true).Action);
+    }
+
+    [Fact]
+    public void The_button_you_always_use_comes_first()
+    {
+        var iq = new IslandIQ();
+        var r = new IslandRequest(IslandKind.Shelf, 2, "dl:x.zip", 9, "x.zip", Action1: "Open", Action2: "Show");
+        Assert.False(iq.Decide(r, ActivityMode.Normal, false, false).SwapActions);
+        Teach(iq, r, true, 5, action: 2);
+        Assert.True(iq.Decide(r, ActivityMode.Normal, false, false).SwapActions);
+    }
+
+    [Fact]
+    public void What_it_learned_survives_a_restart_and_can_be_explained_and_reset()
+    {
+        var iq = new IslandIQ();
+        Teach(iq, Msg("Telegram"), false, 10);
+        Teach(iq, Msg("WhatsApp"), true, 6);
+        var back = IslandIQ.FromJson(iq.ToJson());
+        Assert.Equal(IQAction.Drop, back.Decide(Msg("Telegram"), ActivityMode.Normal, false, false).Action);
+        var lines = back.Explain();
+        Assert.Contains(lines, l => l.StartsWith("Telegram · icon only"));
+        Assert.Contains(lines, l => l.StartsWith("WhatsApp · opens"));
+        back.Reset();
+        Assert.Empty(back.Stats);
+        Assert.Empty(IslandIQ.FromJson("not json").Stats);
+    }
+
+    [Fact]
+    public void Sources_group_by_app_and_card_type()
+    {
+        Assert.Equal("n:WhatsApp", IslandIQ.Source(Msg("WhatsApp", "a")));
+        Assert.Equal("n:WhatsApp", IslandIQ.Source(Msg("WhatsApp", "b")));
+        Assert.Equal("Shelf:dl", IslandIQ.Source(new IslandRequest(IslandKind.Shelf, 2, "dl:C:/x.zip", 9)));
+    }
+
+    [Fact]
+    public void Manager_follows_the_brain_and_reports_what_you_did()
+    {
+        Sta.Run(() =>
+        {
+            var p = new FakePresenter(); var m = new SmartExpansionManager(T.Settings(), p);
+            IQDecision? next = null;
+            m.Brain = _ => next;
+            IslandRequest? dropped = null; m.Dropped = r => dropped = r;
+            (IslandRequest R, bool Engaged, int Action)? learned = null;
+            m.Learned = (r, e, _, a) => learned = (r, e, a);
+
+            next = new IQDecision(IQAction.Drop, 0, false, "x");
+            m.Submit(T.Req(IslandKind.Notification, 2, "n:Telegram|a"));
+            Assert.NotNull(dropped); Assert.Empty(p.Presented);
+
+            next = new IQDecision(IQAction.Glance, 3, false, "x");
+            m.Submit(T.Req(IslandKind.Notification, 2, "n:Mido|b"));
+            Assert.Equal(IslandShape.Mini, p.Presented.Last().Shape);
+            Assert.Equal(3, p.Presented.Last().Seconds);
+            m.OnAutoTimerElapsed();
+            Assert.False(learned!.Value.Engaged);              // timed out untouched
+
+            next = new IQDecision(IQAction.Show, 8, false, "x");
+            m.Submit(T.Req(IslandKind.Notification, 2, "n:WhatsApp|c"));
+            m.NoteAction(1);
+            m.OnAutoTimerElapsed();
+            Assert.True(learned!.Value.Engaged);
+            Assert.Equal(1, learned.Value.Action);
+        });
+    }
+
+    [Fact]
+    public void Deferred_cards_come_out_when_you_pause_typing()
+    {
+        Sta.Run(() =>
+        {
+            var p = new FakePresenter(); var m = new SmartExpansionManager(T.Settings(), p);
+            bool typing = true;
+            m.Brain = _ => typing ? new IQDecision(IQAction.Defer, 5, false, "typing") : null;
+            m.StillBusy = () => typing;
+            m.Submit(T.Req(IslandKind.Notification, 2, "n:Slack|a"));
+            Assert.Empty(p.Presented);
+            Assert.Equal(1, m.DeferredCount);
+            m.ReleaseDeferred(false);
+            Assert.Empty(p.Presented);                          // still typing
+            typing = false;
+            m.ReleaseDeferred(false);
+            Assert.Single(p.Presented);
+            Assert.Equal(0, m.DeferredCount);
+        });
+    }
+
+    [Theory]
+    [InlineData("VALORANT-Win64-Shipping", false, 0, ActivityMode.Gaming)]
+    [InlineData("vlc", false, 0, ActivityMode.Watching)]
+    [InlineData("Code", false, 3, ActivityMode.Work)]
+    [InlineData("Code", false, 300, ActivityMode.Normal)]          // VS Code open but you're away from it
+    [InlineData("chrome", true, 0, ActivityMode.Meeting)]
+    [InlineData("explorer", false, 0, ActivityMode.Normal)]
+    public void Knows_what_you_are_doing(string process, bool onCall, double idle, ActivityMode expected) =>
+        Assert.Equal(expected, Awareness.Classify(process, onCall, idle));
+
+    [Fact]
+    public void Each_mode_has_its_own_pill_style_and_light()
+    {
+        Assert.Equal(CompactStyle.Neon, Awareness.StyleFor(ActivityMode.Gaming));
+        Assert.Null(Awareness.StyleFor(ActivityMode.Normal));
+        Assert.NotEqual(0u, SmartGlow.ActivityArgb(ActivityMode.Work));
+        Assert.Equal(0u, SmartGlow.ActivityArgb(ActivityMode.Normal));
+    }
+
+    [Theory]
+    [InlineData("WhatsApp", "Omar", "are you coming", NoticeType.Message, "drop")]
+    [InlineData("Outlook", "Sara", "Report attached", NoticeType.Mail, "slide")]
+    [InlineData("reminder", "Reminder", "Stand-up", NoticeType.Calendar, "swing")]
+    [InlineData("Windows Security", "Threat blocked", "A file was removed", NoticeType.Warning, "shake")]
+    [InlineData("Steam", "Download complete", "Elden Ring is ready", NoticeType.Success, "check")]
+    [InlineData("Instagram", "sara", "liked your photo", NoticeType.Social, "pop")]
+    public void Notifications_get_their_own_look_and_entrance(string app, string title, string msg, NoticeType type, string motion)
+    {
+        Assert.Equal(type, NoticeTypes.Classify(app, title, msg));
+        Assert.Equal(motion, NoticeTypes.Look(type).Motion);
+    }
+
+    // Wednesday 3 December 2026, 14:00
+    private static readonly DateTime Now = new(2026, 12, 2, 14, 0, 0);
+
+    [Theory]
+    [InlineData("see you tomorrow at 8pm", 2026, 12, 3, 20, 0)]
+    [InlineData("meeting tomorrow at 10am", 2026, 12, 3, 10, 0)]
+    [InlineData("Friday 18:30 at the club", 2026, 12, 4, 18, 30)]
+    [InlineData("نتقابل بكرة الساعة 8 بالليل", 2026, 12, 3, 20, 0)]
+    [InlineData("الخميس الساعة ٩ الصبح", 2026, 12, 3, 9, 0)]
+    [InlineData("call at 5", 2026, 12, 2, 17, 0)]
+    [InlineData("tonight at 9", 2026, 12, 2, 21, 0)]
+    public void Finds_appointments_in_messages(string text, int y, int mo, int d, int h, int mi)
+    {
+        var a = AppointmentParser.Find(text, Now);
+        Assert.NotNull(a);
+        Assert.Equal(new DateTime(y, mo, d, h, mi, 0), a!.Start);
+    }
+
+    [Theory]
+    [InlineData("see you tomorrow")]
+    [InlineData("it costs 25 pounds")]
+    [InlineData("I scored 3 goals")]
+    [InlineData("الكتاب ب 5 مرات")]
+    [InlineData("")]
+    public void Ignores_messages_without_a_real_time(string text) => Assert.Null(AppointmentParser.Find(text, Now));
+
+    [Fact]
+    public void Calendar_file_has_the_event_and_a_reminder()
+    {
+        var a = new Appointment(new DateTime(2026, 12, 3, 20, 0, 0, DateTimeKind.Local), "x", "tomorrow 8pm");
+        string ics = AppointmentParser.Ics(a, "Omar: dinner, 8pm", "line1\nline2", new DateTime(2026, 12, 2, 12, 0, 0, DateTimeKind.Utc));
+        Assert.Contains("BEGIN:VEVENT", ics);
+        Assert.Contains("SUMMARY:Omar: dinner\\, 8pm", ics);
+        Assert.Contains("DESCRIPTION:line1\\nline2", ics);
+        Assert.Contains("TRIGGER:-PT15M", ics);
+        Assert.Contains("DTSTART:" + a.Start.ToUniversalTime().ToString("yyyyMMdd'T'HHmmss'Z'"), ics);
+    }
+
+    [Fact]
+    public void Secret_moves()
+    {
+        var s = new SecretMoves(); var t = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        Assert.Equal(SecretMove.None, s.Click(t));
+        Assert.Equal(SecretMove.None, s.Click(t.AddMilliseconds(150)));
+        Assert.Equal(SecretMove.Jelly, s.Click(t.AddMilliseconds(300)));
+        Assert.Equal(SecretMove.None, s.Click(t.AddSeconds(5)));          // slow clicks don't count
+        var w = new SecretMoves();
+        for (int i = 0; i < 6; i++) Assert.Equal(SecretMove.None, w.Wheel(t.AddMilliseconds(i * 100)));
+        Assert.Equal(SecretMove.Rainbow, w.Wheel(t.AddMilliseconds(650)));
+        Assert.True(SecretMoves.IsMidnight(new DateTime(2026, 1, 2, 0, 0, 20), null));
+        Assert.False(SecretMoves.IsMidnight(new DateTime(2026, 1, 2, 0, 0, 20), new DateTime(2026, 1, 2)));
+        var (x, y) = SecretMoves.Look(100, 0, 2.6);
+        Assert.Equal(2.6, x, 3); Assert.Equal(0, y, 3);
+        Assert.Equal((0.0, 0.0), SecretMoves.Look(0, 0, 2.6));
+    }
+
+    [Theory]
+    [InlineData(60, true, false, 60)]
+    [InlineData(144, true, false, 120)]
+    [InlineData(165, true, true, 60)]       // on battery
+    [InlineData(144, false, false, 60)]
+    [InlineData(50, true, false, 50)]
+    [InlineData(0, true, false, 60)]
+    public void Frame_rate_follows_the_screen(int hz, bool match, bool saving, int fps) => Assert.Equal(fps, ScreenAdapt.TargetFps(hz, match, saving));
+
+    [Fact]
+    public void Glow_is_softer_on_a_dim_screen_and_at_night_and_warmer_at_night()
+    {
+        Assert.Equal(1, ScreenAdapt.GlowStrength(100, false));
+        Assert.True(ScreenAdapt.GlowStrength(10, false) < 0.6);
+        Assert.True(ScreenAdapt.GlowStrength(100, true) < 1);
+        Assert.True(ScreenAdapt.Warm(0x0A, 0x84, 0xFF, true).B < 0xFF);
+        Assert.Equal(((byte)1, (byte)2, (byte)3), ScreenAdapt.Warm(1, 2, 3, false));
+    }
+
+    [Fact]
+    public void Makes_way_only_when_dragging_across_or_holding_ctrl()
+    {
+        Assert.True(ScreenAdapt.MakeWay(true, true, pressedOutside: true, false));
+        Assert.False(ScreenAdapt.MakeWay(true, true, pressedOutside: false, false));    // pressing on the island itself = click / drag it
+        Assert.True(ScreenAdapt.MakeWay(true, false, false, ctrl: true));
+        Assert.False(ScreenAdapt.MakeWay(false, true, true, true));
+    }
+
+    [Fact]
+    public void Every_activity_moves_its_own_way()
+    {
+        Assert.Equal(MotionPersonality.Fluid, Personality.For(null, media: true, notice: false));
+        Assert.Equal(MotionPersonality.Pop, Personality.For(null, false, notice: true));
+        Assert.Equal(MotionPersonality.Calm, Personality.For(IslandKind.Battery, false, false));
+        Assert.Equal(MotionPersonality.Progress, Personality.For(IslandKind.Shelf, false, false));
+        var calm = Personality.Spring(MotionPersonality.Calm, true)!.Value; var pop = Personality.Spring(MotionPersonality.Pop, true)!.Value;
+        Assert.True(SpringMotion.Overshoot(calm.Damping) < 0.01, "charging barely bounces");
+        Assert.True(SpringMotion.Overshoot(pop.Damping) > 0.05, "notifications pop");
+        Assert.Null(Personality.Spring(MotionPersonality.Default, true));
+    }
+}

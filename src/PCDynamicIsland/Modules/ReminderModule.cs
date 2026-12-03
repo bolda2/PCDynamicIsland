@@ -42,6 +42,14 @@ public sealed class ReminderModule : IIslandModule
         return true;
     }
 
+    /// <summary>Schedules an already-known time (e.g. 15 minutes before an appointment found in a message).</summary>
+    public void AddItem(ReminderItem item)
+    {
+        if (item.Due <= DateTime.Now) return;
+        _store.Add(item);
+        _ctx.Bus.Publish(new NotificationPosted("Reminder set", $"{item.Text} \u00B7 {item.Due:ddd HH:mm}", "reminder-set", 3));
+    }
+
     private void Tick()
     {
         try

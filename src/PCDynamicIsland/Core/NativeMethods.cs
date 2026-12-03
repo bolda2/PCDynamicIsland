@@ -104,4 +104,39 @@ internal static class NativeMethods
         catch { }
         return 1.0;
     }
+
+    // ---- screen adaptation: refresh rate, cursor and buttons ("make way")
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct DEVMODE
+    {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+        public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+        public int dmFields, dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+        public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+        public short dmLogPixels;
+        public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
+        public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool EnumDisplaySettings(string? deviceName, int modeNum, ref DEVMODE devMode);
+
+    /// <summary>Refresh rate of a display in Hz (null device = primary); 60 when unknown.</summary>
+    public static int RefreshRate(string? device)
+    {
+        try
+        {
+            var dm = new DEVMODE { dmSize = (short)Marshal.SizeOf<DEVMODE>() };
+            if (EnumDisplaySettings(device, -1, ref dm) && dm.dmDisplayFrequency > 1) return dm.dmDisplayFrequency;
+        }
+        catch { }
+        return 60;
+    }
+
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT p);
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
+
+    public static (int X, int Y) CursorPos() => GetCursorPos(out var p) ? (p.X, p.Y) : (int.MinValue, int.MinValue);
+    public static bool KeyDown(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
 }

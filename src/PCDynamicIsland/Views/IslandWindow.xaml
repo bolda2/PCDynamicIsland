@@ -84,6 +84,25 @@
                 <v:RollingText x:Name="BubbleText" FontSize="11.5" RightAlign="False" Margin="6,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
         </Border>
+        <!-- depth: a soft shadow under the island, and a halo of light around it for moments (notification, charging, download) -->
+        <Border x:Name="Shadow" IsHitTestVisible="False" Opacity="0.85">
+            <Border.Background>
+                <RadialGradientBrush RadiusX="0.5" RadiusY="0.5">
+                    <GradientStop Color="#66000000" Offset="0.55"/>
+                    <GradientStop Color="#00000000" Offset="1"/>
+                </RadialGradientBrush>
+            </Border.Background>
+            <Border.RenderTransform><TranslateTransform x:Name="ShadowMove"/></Border.RenderTransform>
+        </Border>
+        <Border x:Name="Halo" IsHitTestVisible="False" Opacity="0">
+            <Border.Background>
+                <RadialGradientBrush RadiusX="0.5" RadiusY="0.5">
+                    <GradientStop x:Name="HaloA" Color="#00FFFFFF" Offset="0.5"/>
+                    <GradientStop x:Name="HaloB" Color="#00FFFFFF" Offset="1"/>
+                </RadialGradientBrush>
+            </Border.Background>
+            <Border.RenderTransform><TranslateTransform x:Name="HaloMove"/></Border.RenderTransform>
+        </Border>
         <!-- a notification's icon dropping into the resting island before it opens -->
         <Border x:Name="DropIcon" Width="22" Height="22" CornerRadius="11" Background="#FF1C1C1E" BorderThickness="1" BorderBrush="#40FFFFFF"
                 IsHitTestVisible="False" Visibility="Collapsed" RenderTransformOrigin="0.5,0.5">
@@ -96,7 +115,8 @@
         <Border x:Name="Pill" Background="#FF000000" BorderThickness="1" CornerRadius="17"
                 HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,4,0,0"
                 Width="84" Height="26" ClipToBounds="True" AllowDrop="True">
-            <Grid>
+            <Grid x:Name="Layers">
+                <Grid.RenderTransform><TranslateTransform x:Name="LayersMove"/></Grid.RenderTransform>
                 <!-- time-of-day light along the top edge (gold morning, warm afternoon, violet dusk, blue night) -->
                 <Rectangle x:Name="AmbienceGlow" IsHitTestVisible="False" Opacity="0">
                     <Rectangle.Fill>
@@ -112,6 +132,15 @@
                         <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
                             <GradientStop x:Name="BeatA" Color="#00FFFFFF" Offset="0"/>
                             <GradientStop x:Name="BeatB" Color="#00FFFFFF" Offset="0.7"/>
+                        </LinearGradientBrush>
+                    </Rectangle.Fill>
+                </Rectangle>
+                <!-- Smart Glow: activity tint, notification flash, charging breath, download sweep -->
+                <Rectangle x:Name="SmartGlowRect" IsHitTestVisible="False" Opacity="0">
+                    <Rectangle.Fill>
+                        <LinearGradientBrush x:Name="SmartGlowBrush" StartPoint="0,1" EndPoint="0,0">
+                            <GradientStop x:Name="GlowA" Color="#00FFFFFF" Offset="0"/>
+                            <GradientStop x:Name="GlowB" Color="#00FFFFFF" Offset="0.75"/>
                         </LinearGradientBrush>
                     </Rectangle.Fill>
                 </Rectangle>
@@ -153,6 +182,15 @@
                             </StackPanel>
                         </Border>
                     </StackPanel>
+                    <!-- secret: rest the cursor on the idle island and it looks at you -->
+                    <Canvas x:Name="Eyes" Width="30" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"
+                            IsHitTestVisible="False" RenderTransformOrigin="0.5,0.5">
+                        <Canvas.RenderTransform><ScaleTransform x:Name="EyesBlink"/></Canvas.RenderTransform>
+                        <Ellipse Width="11" Height="13" Fill="White" Canvas.Left="2" Canvas.Top="0.5"/>
+                        <Ellipse Width="11" Height="13" Fill="White" Canvas.Left="17" Canvas.Top="0.5"/>
+                        <Ellipse x:Name="PupilL" Width="5" Height="6" Fill="Black" Canvas.Left="5" Canvas.Top="4"/>
+                        <Ellipse x:Name="PupilR" Width="5" Height="6" Fill="Black" Canvas.Left="20" Canvas.Top="4"/>
+                    </Canvas>
                     <v:VisualizerBars x:Name="CompactViz" Width="16" Height="12" HorizontalAlignment="Right"
                                       Margin="0,0,10,0" Visibility="Collapsed"/>
                 </Grid>
@@ -305,6 +343,23 @@
                     </StackPanel>
                 </Grid>
 
+                <!-- MORPHING: a circle (level ring: volume) or a small card (a short glance) -->
+                <Grid x:Name="GlancePanel" Visibility="Collapsed">
+                    <Grid x:Name="GlanceDot" Width="34" Height="34" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="6,0,0,0">
+                        <Ellipse x:Name="GlanceTrack" Stroke="#33FFFFFF" StrokeThickness="3"/>
+                        <Path x:Name="GlanceRing" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                        <TextBlock x:Name="GlanceGlyph" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="White"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <v:RollingText x:Name="GlanceNum" FontSize="12.5" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+                    </Grid>
+                    <StackPanel x:Name="GlanceText" Margin="48,0,16,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="GlanceTitle" Foreground="White" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                   FontFamily="Segoe UI Variable Display, Segoe UI"/>
+                        <TextBlock x:Name="GlanceSub" Foreground="#A6FFFFFF" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"
+                                   FontFamily="Segoe UI Variable Text, Segoe UI"/>
+                    </StackPanel>
+                </Grid>
+
                 <!-- NOTIFICATION / DEVICE -->
                 <Grid x:Name="NoticePanel" Width="360" Height="76" HorizontalAlignment="Center" VerticalAlignment="Top"
                       Visibility="Collapsed">
@@ -313,8 +368,8 @@
                             <ColumnDefinition Width="48"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <Border Width="44" Height="44" CornerRadius="12" Background="#22FFFFFF" VerticalAlignment="Center">
-                            <TextBlock x:Name="NoticeGlyph" Text="&#xE8BD;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="White"
+                        <Border x:Name="NoticeTile" Width="44" Height="44" CornerRadius="12" Background="#22FFFFFF" VerticalAlignment="Center">
+                            <TextBlock x:Name="NoticeGlyph" Text="&#xE8BD;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="20" Foreground="White"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0">
@@ -324,6 +379,27 @@
                         </StackPanel>
                     </Grid>
                 </Grid>
+                <!-- depth: glass sheen and a thin light along the top edge; they drift a little with the cursor (parallax) -->
+                <Rectangle x:Name="Sheen" IsHitTestVisible="False" VerticalAlignment="Top" Margin="-12,0">
+                    <Rectangle.Fill>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0.25,1">
+                            <GradientStop Color="#16FFFFFF" Offset="0"/>
+                            <GradientStop Color="#05FFFFFF" Offset="0.45"/>
+                            <GradientStop Color="#00FFFFFF" Offset="0.7"/>
+                        </LinearGradientBrush>
+                    </Rectangle.Fill>
+                    <Rectangle.RenderTransform><TranslateTransform x:Name="SheenMove"/></Rectangle.RenderTransform>
+                </Rectangle>
+                <Rectangle x:Name="EdgeLight" Height="1" VerticalAlignment="Top" Margin="14,1,14,0" IsHitTestVisible="False">
+                    <Rectangle.Fill>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                            <GradientStop Color="#00FFFFFF" Offset="0"/>
+                            <GradientStop x:Name="EdgeMid" Color="#40FFFFFF" Offset="0.5"/>
+                            <GradientStop Color="#00FFFFFF" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Rectangle.Fill>
+                    <Rectangle.RenderTransform><TranslateTransform x:Name="EdgeMove"/></Rectangle.RenderTransform>
+                </Rectangle>
                 <!-- one-shot light sweep around the edge when the island expands (looks with Shimmer) -->
                 <Border x:Name="ShimmerBorder" BorderThickness="1.5" IsHitTestVisible="False" Opacity="0">
                     <Border.BorderBrush>

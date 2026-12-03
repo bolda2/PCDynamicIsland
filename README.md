@@ -169,3 +169,25 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
   (when Windows reports it).
 - **Drop-in notifications**: the app's icon drops into the resting island, which catches it, then opens; during a call it only drops in
   (nothing opens) so you still see something arrived.
+
+## v1.0 — Island IQ, Smart Awareness, morphing, Smart Glow, depth
+
+- **Island IQ** (kept on this PC): learns, per app and card type, whether you open / hover / use what it shows or let it time out.
+  From that it decides what opens, what only shows as a small glance, what just drops in silently, how long it stays, and which
+  button comes first. Timers, reminders, meetings and warnings always open. Settings shows what it learned, with a reset button.
+- **Smart Awareness**: knows if you're gaming (only what matters; the rest waits for a "while you were playing" card), watching
+  (small glances), in deep work (cards wait for a pause in your typing) or in a call - and the resting pill's style and light follow.
+- **Appointments in messages**: "tomorrow at 8pm", "Friday 18:30", "نتقابل بكرة الساعة 8 بالليل" offer *Add to calendar* (opens
+  the event in your calendar app to save) or *Remind me* (15 minutes before).
+- **Morphing UI**: volume becomes a circle with a level ring and rolling number, short glances a small card; the album art flies from
+  the pill into the player and back; icons cross-fade into each other; old content sinks back softly.
+- **Per-type entrances**: messages drop in, mail slides in, reminders ring like a bell, warnings shake with a red edge, done pops.
+- **Smart Glow**: a soft light per activity, a flash for notifications, a calm breath while charging, a sweep when a download is done;
+  softer on a dim screen and warmer at night.
+- **Depth**: soft shadow, glass sheen and an edge light that drift with the cursor (parallax).
+- **Motion personality**: music flows, charging breathes calmly, notifications pop, downloads move as progress.
+- **Screen adaptation**: frame rate follows the monitor (up to 120 fps plugged in, 60 on battery); drag or select across the island
+  (or hold Ctrl over it) and it fades out of the way and lets clicks through.
+- **Secret animations**: try clicking the island three times, flicking the mouse wheel on it, resting the cursor on it when idle,
+  or being up at midnight.
+- **Scoreboard fix**: each team's own crest, no stray colour bars, start time for later matches, "+N more" inside the card.

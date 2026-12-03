@@ -1,9 +1,18 @@
+using System;
+
 namespace PCDynamicIsland.Views;
 
-/// <summary>Per-frame drawing runs on the screen's render clock but at most 60 times a second: silky on any monitor, and a 144-260 Hz
-/// screen doesn't multiply the cost of the layered window.</summary>
+/// <summary>Per-frame drawing runs on the screen's render clock, paced to the monitor: 60 Hz screens get 60 fps, a 120-165 Hz screen gets
+/// up to 120 fps while plugged in (60 on battery or with reduced effects), so the layered window never costs more than it gives.</summary>
 public static class FrameGate
 {
-    /// <summary>Minimum gap between two drawn frames (a hair under 1/60 s so a 60 Hz clock never skips a beat).</summary>
-    public const double MinMs = 1000.0 / 60 - 1.5;
+    /// <summary>Minimum gap between two drawn frames (a hair under one frame so the render clock never skips a beat).</summary>
+    public static double MinMs { get; private set; } = 1000.0 / 60 - 1.5;
+    public static int Fps { get; private set; } = 60;
+
+    public static void Configure(int refreshHz, bool matchScreen, bool saving)
+    {
+        Fps = PCDynamicIsland.Core.ScreenAdapt.TargetFps(refreshHz, matchScreen, saving);
+        MinMs = 1000.0 / Fps - 1.5;
+    }
 }

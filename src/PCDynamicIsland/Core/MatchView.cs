@@ -34,7 +34,7 @@ public static class MatchViewLayout
         MatchViewKind.Update => (Width, HasStats(v) ? 58 + StatRows(v) * StatRowH + 14 : HasTimeline(v) ? 136 : 100),
         MatchViewKind.Prematch => (Width, expanded && HasLineups(v) ? 132 + 30 + XiLineH * 11 : 132),
         MatchViewKind.Table => (Width, BoardHeader + 16 + Math.Max(1, TableRows(v, expanded)) * TableRowH + 10),
-        _ => (Width, BoardHeader + Math.Max(1, BoardRows(v, expanded)) * BoardRowH + 12),
+        _ => (Width, BoardHeader + Math.Max(1, BoardRows(v, expanded)) * BoardRowH + 12 + (v.Rows.Count > BoardRows(v, expanded) ? 14 : 0)),
     };
 
     /// <summary>Half-time / full-time cards draw the match as a timeline of goals and red cards.</summary>
@@ -71,6 +71,16 @@ public static class MatchViewLayout
         var d = startUtc - nowUtc;
         if (d <= TimeSpan.Zero) return "Now";
         return d.TotalHours >= 1 ? $"{(int)d.TotalHours}:{d.Minutes:00}:{d.Seconds:00}" : $"{(int)d.TotalMinutes:00}:{d.Seconds:00}";
+    }
+
+    /// <summary>When a later match starts, for the scoreboard's status column: "14m", "Today", "Sat".</summary>
+    public static string StartsIn(DateTime startUtc, DateTime nowUtc)
+    {
+        var d = startUtc - nowUtc;
+        if (d <= TimeSpan.Zero) return "Soon";
+        if (d.TotalMinutes < 60) return $"{Math.Max(1, (int)Math.Ceiling(d.TotalMinutes))}m";
+        var local = startUtc.ToLocalTime();
+        return local.Date == nowUtc.ToLocalTime().Date ? "Today" : local.ToString("ddd", System.Globalization.CultureInfo.InvariantCulture);
     }
 
     /// <summary>Initials for the photo placeholder: "Mohamed Salah" -> "MS", "Rodri" -> "RO".</summary>

@@ -613,10 +613,11 @@ public sealed class MatchBoard : FrameworkElement
             dc.DrawRoundedRectangle(B(m.Live ? 0x24FFFFFFu : 0x14FFFFFFu), null, new Rect(x0, y, x1 - x0, 24), 7, 7);
             const double statusW = 46;
             double stripR = x1 - statusW - 6;
-            dc.DrawRoundedRectangle(B(m.HomeArgb), null, new Rect(x0 + 4, y + 4, 3.5, 16), 1.5, 1.5);
-            dc.DrawRoundedRectangle(B(m.AwayArgb), null, new Rect(stripR - 7.5, y + 4, 3.5, 16), 1.5, 1.5);
             double cx = (x0 + stripR) / 2;
             var hl = Logo(m.HomeId); var al = Logo(m.AwayId);
+            // a colour strip only stands in for a crest that isn't there (with a crest it read as a stray bar)
+            if (hl == null) dc.DrawRoundedRectangle(B(m.HomeArgb), null, new Rect(x0 + 4, y + 4, 3.5, 16), 1.5, 1.5);
+            if (al == null) dc.DrawRoundedRectangle(B(m.AwayArgb), null, new Rect(stripR - 7.5, y + 4, 3.5, 16), 1.5, 1.5);
             double hx = x0 + 14, ax = stripR - 14;
             if (hl != null) { Crest(dc, hl, new Point(hx + 7, y + 12), 9.5); hx += 21; }
             if (al != null) { Crest(dc, al, new Point(ax - 7, y + 12), 9.5); ax -= 21; }
@@ -630,10 +631,11 @@ public sealed class MatchBoard : FrameworkElement
             var st = new Rect(x1 - statusW, y + 2, statusW - 2, 20);
             if (m.Live && !m.HalfTime) { LiveDot(dc, st.X + 8, y + 12); TextMid(dc, m.Clock, 11.5, st.X + 8 + (statusW - 8) / 2 + 1, y + 12, 700); }
             else if (m.State != "pre") TextMid(dc, m.HalfTime ? "HT" : m.Finished ? "FT" : m.Status, 11.5, st.X + statusW / 2, y + 12, 700, Dim);
+            else if (!pre) TextMid(dc, MatchViewLayout.StartsIn(m.StartUtc, DateTime.UtcNow), 11, st.X + statusW / 2, y + 12, 650, Faint);
             dc.Pop(); dc.Pop();
         }
         if (v.Rows.Count > n)
-            TextAt(dc, $"+{v.Rows.Count - n} more", 10.5, x1, y0 + n * MatchViewLayout.BoardRowH - 2, 600, Faint, 0, 1, display: false);
+            TextAt(dc, $"+{v.Rows.Count - n} more", 10.5, x1 - 4, y0 + n * MatchViewLayout.BoardRowH + 1, 600, Faint, 0, 1, display: false);
     }
 
     /// <summary>League table like on TV: zone strip (Champions League places in the competition colour, relegation in red), rank,

@@ -81,9 +81,20 @@ public sealed class RollingText : FrameworkElement
         if (_k >= 1 || !IsVisible) { _k = 1; Stop(); }
     }
 
-    private FormattedText Ft(string s) =>
-        new(s, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(_family, FontStyles.Normal, _weight, FontStretches.Normal),
+    // text pieces are built once and reused for every frame of the roll (zero allocations while moving)
+    private readonly System.Collections.Generic.Dictionary<string, FormattedText> _cache = new();
+    private object? _cacheKey;
+
+    private FormattedText Ft(string s)
+    {
+        var key = (_family, _size, _weight, _fg);
+        if (!Equals(key, _cacheKey) || _cache.Count > 256) { _cache.Clear(); _cacheKey = key; }
+        if (_cache.TryGetValue(s, out var ft)) return ft;
+        ft = new(s, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(_family, FontStyles.Normal, _weight, FontStretches.Normal),
             _size, _fg, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        _cache[s] = ft;
+        return ft;
+    }
 
     protected override Size MeasureOverride(Size available)
     {
