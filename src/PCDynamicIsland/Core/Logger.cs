@@ -6,7 +6,8 @@ namespace PCDynamicIsland.Core;
 public static class Logger
 {
     private static readonly object Gate = new();
-    public static string Dir { get; } = Path.Combine(
+    /// <summary>App data folder; PCDI_DATA_DIR overrides it (the tests use a temp folder so they never write into your real log).</summary>
+    public static string Dir { get; } = Environment.GetEnvironmentVariable("PCDI_DATA_DIR") is { Length: > 0 } d ? d : Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PCDynamicIsland");
     private static string FilePath => Path.Combine(Dir, "app.log");
 

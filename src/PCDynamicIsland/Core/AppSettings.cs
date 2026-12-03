@@ -50,7 +50,8 @@ public sealed class AppSettings
     public bool FootballTicker { get; set; } = true;      // live scores in the resting island, taking turns between the league's live matches
     public bool SmartGlowEnabled { get; set; } = true;    // light per activity, notification flash, charging breath, download sweep
     public bool DepthEffects { get; set; } = true;        // soft shadow, glass sheen, edge light, parallax under the cursor
-    public bool MatchRefreshRate { get; set; } = true;    // up to 120 fps on fast screens while plugged in (60 on battery)
+    public bool MatchRefreshRate { get; set; }            // up to 120 fps on fast screens while plugged in (off: a steady 60 fps, smoother for the layered island)
+    public bool Fps60Default { get; set; } = true;        // migration marker: 1.3 and earlier turned MatchRefreshRate on by default
     public bool MakeWay { get; set; } = true;             // dragging / selecting across the island, or Ctrl over it, fades it and lets clicks through
     public bool IslandIQ { get; set; } = true;            // learns what you open / ignore and decides what shows, when and for how long (kept on this PC)
     public bool SmartAwareness { get; set; } = true;      // gaming / watching / deep work / call change what pops up and the pill's style
@@ -244,6 +245,8 @@ public sealed class AppSettings
                     if (string.IsNullOrWhiteSpace(s.UpdateRepo)) s.UpdateRepo = DefaultUpdateRepo;
                     s.UpdateCheckOnStart = true; s.UpdateCheckIntervalHours = Math.Min(s.UpdateCheckIntervalHours, 2);
                 }
+                // 1.3 and earlier: "match the refresh rate" was on by default; the steady 60 fps is smoother, so switch it off once
+                if (!json.Contains("\"Fps60Default\"", StringComparison.Ordinal)) s.MatchRefreshRate = false;
                 s.FavoriteColors ??= new List<string>();   // a hand-edited "FavoriteColors": null must not crash the colour picker
                 s.LauncherItems ??= new List<LauncherItem>();
                 s.FootballLeagues ??= new List<string>();

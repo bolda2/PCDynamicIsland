@@ -212,3 +212,11 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
   just drops in). Two thick sliders: *volume* (click the speaker to mute) and *screen brightness* (monitors with DDC/CI); drag, click or
   scroll them.
 - The desktop widget from v1.2 was removed.
+
+## v1.4 — smoother and safer
+
+- A save in the background (update check, profile memory) no longer re-applies the whole island: only what changed is applied,
+  so the island never jolts for nothing.
+- A steady 60 fps by default (matching a 120+ Hz screen stays an option in Settings).
+- Windows restarts the island by itself if it ever crashes or hangs, and the log notes every normal exit.
+- The tests no longer write into your real log.

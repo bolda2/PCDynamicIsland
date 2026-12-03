@@ -93,6 +93,11 @@ public sealed class App : Application
         Logger.Info("---- PC Dynamic Island starting ----");
         DispatcherUnhandledException += (_, a) => { Logger.Error("UI exception", a.Exception); a.Handled = true; };
         AppDomain.CurrentDomain.UnhandledException += (_, a) => Logger.Error("Fatal exception", a.ExceptionObject as Exception);
+        System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (_, a) => { Logger.Error("Background task failed", a.Exception); a.SetObserved(); };
+        // a normal exit is logged; if the log stops without this line, the process was ended from outside or crashed natively
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => Logger.Info($"Process exit (code {Environment.ExitCode})");
+        // if Windows sees the island crash or hang, it starts it again by itself (after it ran at least a minute)
+        try { NativeMethods.RegisterApplicationRestart("--restarted", 0); } catch { }
 
         _s = AppSettings.Load();
         ApplyRenderSettings();

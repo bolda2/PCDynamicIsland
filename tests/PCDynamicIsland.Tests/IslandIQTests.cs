@@ -415,3 +415,21 @@ public class ControlCenterTests
         Assert.Equal(0.45, ControlCenter.Wheel(0.5, -120), 3);
     }
 }
+
+public class SmoothnessTests
+{
+    [Fact]
+    public void Older_settings_move_to_the_steady_60_fps_once()
+    {
+        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "pcdi-fps-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(dir);
+        string f = System.IO.Path.Combine(dir, "settings.json");
+        System.IO.File.WriteAllText(f, "{ \"Position\": 0, \"QuietSize\": true, \"UpdateAutoInstall\": true, \"MatchRefreshRate\": true }");
+        Assert.False(AppSettings.Load(f).MatchRefreshRate);
+        // once migrated, the user's own choice is kept
+        System.IO.File.WriteAllText(f, "{ \"Position\": 0, \"QuietSize\": true, \"UpdateAutoInstall\": true, \"MatchRefreshRate\": true, \"Fps60Default\": true }");
+        Assert.True(AppSettings.Load(f).MatchRefreshRate);
+        Assert.False(new AppSettings().MatchRefreshRate);
+        System.IO.Directory.Delete(dir, true);
+    }
+}

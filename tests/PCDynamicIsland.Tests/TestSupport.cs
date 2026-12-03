@@ -6,6 +6,13 @@ using PCDynamicIsland.Views;
 
 namespace PCDynamicIsland.Tests;
 
+internal static class TestEnv
+{
+    /// <summary>Before any test runs: the app's log and data files go to a temp folder, not the user's real %AppData%.</summary>
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    internal static void Init() => Environment.SetEnvironmentVariable("PCDI_DATA_DIR", System.IO.Path.Combine(System.IO.Path.GetTempPath(), "pcdi-tests"));
+}
+
 internal static class Sta
 {
     /// <summary>Runs on a single-threaded-apartment thread (WPF types such as DispatcherTimer / BitmapSource).</summary>

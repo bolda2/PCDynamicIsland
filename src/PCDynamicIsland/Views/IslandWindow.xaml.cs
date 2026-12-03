@@ -592,8 +592,25 @@ public partial class IslandWindow : Window, IIslandPresenter
     }
 
     /// <summary>Re-apply user settings (scale, topmost, hotkeys, theme, visibility of parts).</summary>
+    private string _appliedLook = "", _appliedHotkeys = "", _appliedPlace = "", _appliedMedia = "";
+
+    /// <summary>What the island looks like / where it sits / which hotkeys it holds, as text: a save that didn't change any of
+    /// these (update check, profile memory, ...) re-applies nothing, so the island never jolts for a background save.</summary>
+    private string LookKey() => string.Join("|", _s.IslandScale, _s.Position, _s.DockToTop, _s.Ambience, _s.CompactStyleMode, _s.AppAwareLook, _s.CalmLook,
+        _s.DepthEffects, _s.IslandSkinMode, _s.SettingsTheme, _s.ThemeName, _s.CustomAccentHex, _s.DynamicThemes, _s.ClickThrough, _s.SmartGlowEnabled,
+        _s.AnimationSpeed, _s.LiveBubble, _s.HideWhenIdle, _s.SmartAwareness);
+
     public void ApplySettings()
     {
+        string look = LookKey();
+        string keys = string.Join("|", _s.MediaHotkeys, _s.FocusTimer, _s.FocusHotkey, _s.QuickInput);
+        string place = string.Join("|", _s.MonitorIndex, _s.OffsetX, _s.OffsetY, _s.AlwaysOnTop, _s.IslandScale, _s.Position, _s.DockToTop);
+        string media = string.Join("|", _s.ShowArtwork, _s.ShowVisualizer, _s.LyricsEnabled, _s.SpectrumVisualizer, _s.CalmLook, _s.IslandSkinMode, _s.SettingsTheme);
+        if (keys != _appliedHotkeys) { _appliedHotkeys = keys; RegisterHotkeys(); }
+        if (place != _appliedPlace) { _appliedPlace = place; Reposition(); }
+        if (look == _appliedLook && media == _appliedMedia) return;
+        bool mediaChanged = media != _appliedMedia;
+        _appliedLook = look; _appliedMedia = media;
         RootScale.ScaleX = RootScale.ScaleY = Math.Clamp(_s.IslandScale, 0.6, 2.0);
         // the pill hugs the anchored corner, so it grows away from it (upward for bottom positions)
         bool bottom = IslandPlacement.IsBottom(_s.Position);
@@ -616,10 +633,8 @@ public partial class IslandWindow : Window, IIslandPresenter
         ApplySkin();
         _idleOpacityKey = double.NaN;
         NativeMethods.SetClickThrough(_hwnd, _s.ClickThrough);
-        RegisterHotkeys();
         ApplyAccent();
-        Reposition();
-        UpdateMedia(_info, force: true);
+        if (mediaChanged) UpdateMedia(_info, force: true); else UpdateIdleVisibility();
     }
 
     // ------------------------------------------------------------------ presenting
