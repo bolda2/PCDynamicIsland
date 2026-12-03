@@ -160,6 +160,8 @@ public partial class IslandWindow : Window, IIslandPresenter
         _styleTimer.Tick += (_, _) => { ApplyCompactStyle(); ApplyAmbience(); CheckMidnight(); };
         Pill.SizeChanged += (_, _) => { PlaceBubble(); SyncDepth(); };
         _wayTimer.Tick += (_, _) => CheckMakeWay();
+        SkinRing.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        SkinRing.MouseLeftButtonUp += (_, e) => { e.Handled = true; Fire(_media.PlayPauseAsync); };
         _wayTimer.Start();
         Bubble.SizeChanged += (_, _) => PlaceBubble();
         Bubble.MouseLeftButtonUp += (_, e) => { e.Handled = true; try { _bubbleClick?.Invoke(); } catch (Exception ex) { Logger.Error("Bubble action failed", ex); } };
@@ -256,6 +258,15 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void ApplyPillChrome(bool compact)
     {
         StopChromeMotion();
+        if (compact && _skinSpec is { } sk)
+        {
+            // island skin: its own glassy gradient and edge
+            Pill.Background = new LinearGradientBrush(Argb(sk.BgTop), Argb(sk.BgBottom), 90);
+            Pill.BorderBrush = sk.Wave == WaveKind.Line ? new SolidColorBrush(Argb(sk.Edge))
+                : new LinearGradientBrush(Argb(sk.Edge), Color.FromArgb((byte)((sk.Edge >> 24) / 3), (byte)(sk.Edge >> 16), (byte)(sk.Edge >> 8), (byte)sk.Edge), 90);
+            Pill.BorderThickness = Docked ? new Thickness(sk.EdgeWidth, 0, sk.EdgeWidth, sk.EdgeWidth) : new Thickness(sk.EdgeWidth);
+            return;
+        }
         var c = _chromeColor ?? _accent.Color;
         Brush bg = Brushes.Black; Brush edge = _border; double th = 1;
         if (compact)
@@ -595,6 +606,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         ApplyCorners();
         CompactViz.Calm = _s.CalmLook;
         ApplyDepthSettings();
+        ApplySkin();
         _idleOpacityKey = double.NaN;
         NativeMethods.SetClickThrough(_hwnd, _s.ClickThrough);
         RegisterHotkeys();
@@ -704,6 +716,78 @@ public partial class IslandWindow : Window, IIslandPresenter
             sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.55, 1, d) { BeginTime = begin, EasingFunction = back });
             sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.55, 1, d) { BeginTime = begin, EasingFunction = back });
         }
+    }
+
+    // ------------------------------------------------------------------ island skins
+    private SkinSpec? _skinSpec;
+    private Brush? _skinText;
+    private double _ringShown = -1;
+
+    private static Color Argb(uint a) => Color.FromArgb((byte)(a >> 24), (byte)(a >> 16), (byte)(a >> 8), (byte)a);
+
+    /// <summary>Island skins: Neo-Glass Dark, Cyber-Minimalist, Nord Frost Calm, Mocha Dusk (or the classic looks).</summary>
+    private void ApplySkin()
+    {
+        var skin = IslandSkins.Resolve(_s.IslandSkinMode, UiThemes.Resolve(_s.SettingsTheme, UiThemes.WindowsLight()));
+        _skinSpec = skin == IslandSkin.Classic ? null : IslandSkins.Specs[skin];
+        SkinWaveView.Spec = _skinSpec;
+        if (_skinSpec is { } sk)
+        {
+            _skinText = new SolidColorBrush(Argb(sk.Text));
+            SkinRingTrack.Stroke = new SolidColorBrush(Argb(sk.RingTrack));
+            SkinRingArc.Stroke = sk.Wave == WaveKind.Neon
+                ? new LinearGradientBrush(Argb(sk.WaveColors[0]), Argb(sk.WaveColors[^1]), 45) : new SolidColorBrush(Argb(sk.Ring));
+            SkinRingDisc.Fill = sk.Light ? new SolidColorBrush(Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF)) : new SolidColorBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
+            SkinRingGlyph.Foreground = sk.Light ? new SolidColorBrush(Argb(sk.Text)) : Brushes.White;
+            // the soft shadow under the island becomes the skin's glow
+            Shadow.Background = new RadialGradientBrush(new GradientStopCollection { new(Argb(sk.Glow), 0.5), new(Color.FromArgb(0, (byte)(sk.Glow >> 16), (byte)(sk.Glow >> 8), (byte)sk.Glow), 1) });
+            foreach (var t in new[] { NetDnVal, NetUpVal, BatteryChipText }) t.Foreground = _skinText;
+        }
+        else
+        {
+            _skinText = null;
+            Shadow.Background = new RadialGradientBrush(new GradientStopCollection { new(Color.FromArgb(0x66, 0, 0, 0), 0.55), new(Color.FromArgb(0, 0, 0, 0), 1) });
+            foreach (var t in new[] { NetDnVal, NetUpVal }) t.Foreground = new SolidColorBrush(Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF));
+        }
+        CompactBadge.Foreground = _skinText ?? _accent;
+        _cstyle = (CompactStyle)(-1);
+        ApplyCompactStyle();
+        ApplyPillChrome(_mode == IslandMode.Compact);
+        UpdateSkinParts();
+        Transition(_mode);
+    }
+
+    /// <summary>Preview a skin without saving it (tray > Widgets > Preview island skins).</summary>
+    public void PreviewSkin(int mode) { _s.IslandSkinMode = mode; ApplySkin(); }
+
+    /// <summary>Which parts of the skin show: the wave when there's room (no chips), the ring whenever something plays.</summary>
+    private void UpdateSkinParts()
+    {
+        bool on = _skinSpec != null && _info.HasSession;
+        SkinRing.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        SkinWaveView.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        // with chips (score, speed, battery) the wave gets a fixed slot after the artwork and the chips sit before the ring
+        SkinWaveView.HorizontalAlignment = on && _chipsVisible ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+        SkinWaveView.Width = on && _chipsVisible ? 72 : double.NaN;
+        SkinWaveView.Margin = on && _chipsVisible ? new Thickness(38, 0, 0, 0) : new Thickness(40, 0, 40, 0);
+        CompactChips.HorizontalAlignment = on && _chipsVisible ? HorizontalAlignment.Right : HorizontalAlignment.Center;
+        CompactChips.Margin = on && _chipsVisible ? new Thickness(0, 0, 36, 0) : new Thickness(0);
+        if (on) { CompactViz.Visibility = Visibility.Collapsed; }
+        CompactArt.Width = CompactArt.Height = on ? 24 : 18;
+        CompactArt.CornerRadius = new CornerRadius(on ? 7 : 5);
+        CompactArt.Margin = new Thickness(on ? 6 : 8, 0, 0, 0);
+        if (on) { _ringShown = -1; UpdateSkinRing(); SkinWaveView.Step(null, SongProgress(), _info.IsPlaying, 0); }
+    }
+
+    private double SongProgress() => _info.Duration > TimeSpan.Zero ? Math.Clamp(_info.PositionNow.TotalSeconds / _info.Duration.TotalSeconds, 0, 1) : 0;
+
+    private void UpdateSkinRing()
+    {
+        double p = SongProgress();
+        SkinRingGlyph.Text = _info.IsPlaying ? "\uE769" : "\uE768";
+        if (Math.Abs(p - _ringShown) < 0.003) return;
+        _ringShown = p;
+        SkinRingArc.Data = RingArc(new Point(12, 12), 10.9, Math.Max(0.02, p));
     }
 
     // ------------------------------------------------------------------ morphing UI
@@ -1348,7 +1432,12 @@ public partial class IslandWindow : Window, IIslandPresenter
         _ => CompactSize()
     };
 
-    private Size CompactSize() { var c = IslandLayout.Compact(_info.HasSession, _chipsVisible ? _chipsW : 0); return new Size(c.Width, c.Height); }
+    private Size CompactSize()
+    {
+        var c = IslandLayout.Compact(_info.HasSession, _chipsVisible ? _chipsW : 0);
+        if (_skinSpec != null && _info.HasSession) return new Size(_chipsVisible ? Math.Ceiling(_chipsW + 158) : 196, 34);
+        return new Size(c.Width, c.Height);
+    }
 
     private void Transition(IslandMode m)
     {
@@ -1566,7 +1655,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         _badge = string.IsNullOrEmpty(text) ? null : text;
         CompactBadge.Text = _badge ?? "";
         CompactBadge.Opacity = dim ? 0.55 : 1;
-        CompactBadge.Foreground = _accent;
+        CompactBadge.Foreground = _skinText ?? _accent;
         RefreshChips();
     }
 
@@ -1625,6 +1714,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         bool changed = any != _chipsVisible || Math.Abs(w - _chipsW) > 0.5;
         _chipsVisible = any; _chipsW = w;
         IdleDot.Visibility = any || (_info.HasSession && _s.ShowArtwork && _info.Art != null) || (_s.CalmLook && !_info.HasSession) ? Visibility.Collapsed : Visibility.Visible;
+        UpdateSkinParts();
         if (changed) { Transition(_mode); UpdateIdleVisibility(); }
     }
 
@@ -1816,6 +1906,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         else if (!info.HasSession && _dynamicAccent.HasValue) { _dynamicAccent = null; ApplyAccent(); }
 
         UpdateProgress();
+        UpdateSkinParts();
         Transition(_mode);        // compact size may change (idle <-> playing)
         UpdateIdleVisibility();
         UpdateTimers();
@@ -1926,6 +2017,12 @@ public partial class IslandWindow : Window, IIslandPresenter
         float[]? bands = null;
         if (_info.IsPlaying && _s.SpectrumVisualizer) { try { bands = BandsProvider?.Invoke(4); } catch { } }
         if (bands != null && bands.Any(b => b > 0.01f)) viz.StepBands(bands, st, dt); else viz.Step(peak, st, dt);
+        if (SkinWaveView.Visibility == Visibility.Visible)
+        {
+            var wb = bands != null && bands.Any(b => b > 0.01f) ? bands : peak >= 0 ? new[] { peak * 1.6f, peak * 1.2f, peak, peak * 0.8f } : null;
+            SkinWaveView.Step(wb, SongProgress(), _info.IsPlaying, dt);
+            UpdateSkinRing();
+        }
         // the album-coloured glow breathes with the bass (compact pill only)
         if (_s.BeatGlow && _mode == IslandMode.Compact && _info.IsPlaying)
         {

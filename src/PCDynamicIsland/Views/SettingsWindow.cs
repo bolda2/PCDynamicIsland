@@ -20,15 +20,15 @@ namespace PCDynamicIsland.Views;
 /// </summary>
 public sealed class SettingsWindow : Window
 {
-    private static readonly Brush WindowBg = Frozen(new SolidColorBrush(Color.FromRgb(0x0B, 0x0B, 0x0D)));
-    private static readonly Brush SidebarBg = Frozen(new SolidColorBrush(Color.FromRgb(0x10, 0x10, 0x13)));
-    private static readonly Brush CardBg = Frozen(new SolidColorBrush(Color.FromArgb(0x0B, 0xFF, 0xFF, 0xFF)));
-    private static readonly Brush CardBorder = Frozen(new SolidColorBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF)));
-    private static readonly Brush Divider = Frozen(new SolidColorBrush(Color.FromArgb(0x0F, 0xFF, 0xFF, 0xFF)));
-    private static readonly Brush Muted = Frozen(new SolidColorBrush(Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF)));
-    private static readonly Brush Faint = Frozen(new SolidColorBrush(Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF)));
+    // theme colours (from the chosen UiPalette; rebuilt when the theme changes)
+    private Brush WindowBg = Brushes.Black, SidebarBg = Brushes.Black, CardBg = Brushes.Black, CardBorder = Brushes.Gray, Divider = Brushes.Gray;
+    private Brush Muted = Brushes.Gray, Faint = Brushes.Gray, TextBrush = Brushes.White, AccentBrush = Brushes.White;
+    private UiPalette _p = UiThemes.Ember;
     private static readonly FontFamily Icons = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+    private static readonly FontFamily Display = new("Segoe UI Variable Display, Segoe UI");
     private static T Frozen<T>(T f) where T : Freezable { f.Freeze(); return f; }
+    private static SolidColorBrush B(uint argb) => Frozen(new SolidColorBrush(Color.FromArgb((byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb)));
+    private static Color C(uint argb) => Color.FromArgb((byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);
 
     private sealed class Page
     {
@@ -42,10 +42,12 @@ public sealed class SettingsWindow : Window
     private readonly AppSettings _s;
     private readonly EventBus _bus;
     private readonly List<Page> _pages = new();
-    private readonly StackPanel _nav = new();
-    private readonly StackPanel _content = new() { Margin = new Thickness(40, 28, 40, 40), MaxWidth = 860 };
-    private readonly ScrollViewer _scroll;
-    private readonly TextBox _search = new() { Margin = new Thickness(0, 0, 0, 14) };
+    private readonly List<Page> _history = new();
+    private int _historyAt = -1;
+    private StackPanel _nav = new();
+    private StackPanel _content = new();
+    private ScrollViewer _scroll = new();
+    private TextBox _search = new();
     private Page _page = null!;
     private Border _card = null!;
     private StackPanel _section = null!;
@@ -56,57 +58,160 @@ public sealed class SettingsWindow : Window
         _s = s; _bus = bus;
         Title = "PC Dynamic Island";
         Width = 1060; Height = 760; MinWidth = 860; MinHeight = 560;
-        Background = WindowBg; Foreground = Brushes.White;
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"); FontSize = 13;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
-        Resources.MergedDictionaries.Add(SettingsTheme.Create());
-        _accent = ThemeService.Get(_s.ThemeName, _s.CustomAccentHex);
-        ApplyAccentResources();
-        SourceInitialized += (_, _) => DarkTitleBar();
+        SourceInitialized += (_, _) => ApplyFrame();
+        StateChanged += (_, _) => { if (Content is FrameworkElement root) root.Margin = WindowState == WindowState.Maximized ? new Thickness(7) : new Thickness(0); };
+        Compose(null);
+    }
 
+    /// <summary>Builds the whole window in the current theme; <paramref name="keepPage"/> reopens that page (theme switch).</summary>
+    private void Compose(string? keepPage)
+    {
+        _p = UiThemes.Resolve(_s.SettingsTheme, UiThemes.WindowsLight());
+        WindowBg = _p.Glass ? Brushes.Transparent : B(_p.Window);
+        SidebarBg = B(_p.Sidebar); CardBg = B(_p.Card); CardBorder = B(_p.CardBorder); Divider = B(_p.Divider);
+        Muted = B(_p.Muted); Faint = B(_p.Faint); TextBrush = B(_p.Text);
+        AccentBrush = _p.Accent2 != 0 ? Frozen(new LinearGradientBrush(C(_p.Accent), C(_p.Accent2), 0)) : B(_p.Accent);
+        Background = WindowBg; Foreground = TextBrush;
+        Resources.MergedDictionaries.Clear();
+        Resources.MergedDictionaries.Add(SettingsTheme.Create(_p));
+        _accent = C(_p.Accent);
+        ApplyAccentResources();
+
+        // a seamless window: our own title bar, Windows still draws the rounded corners, shadow and resize edges
+        System.Windows.Shell.WindowChrome.SetWindowChrome(this, new System.Windows.Shell.WindowChrome
+        {
+            CaptionHeight = 44, ResizeBorderThickness = new Thickness(6), UseAeroCaptionButtons = false,
+            GlassFrameThickness = _p.Glass ? new Thickness(-1) : new Thickness(0), CornerRadius = new CornerRadius(0)
+        });
+
+        _pages.Clear(); _history.Clear(); _historyAt = -1;
+        _nav = new StackPanel();
+        _content = new StackPanel { Margin = new Thickness(36, 6, 36, 40), MaxWidth = 900 };
+        _search = new TextBox { Margin = new Thickness(0, 0, 0, 14) };
         _scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _content };
-        var grid = new Grid();
+
+        var grid = new Grid { Background = _p.Glass ? B(_p.Window) : WindowBg };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(252) });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(44) });
+        grid.RowDefinitions.Add(new RowDefinition());
+        var sidebarBack = new Border { Background = SidebarBg, BorderBrush = Divider, BorderThickness = new Thickness(0, 0, 1, 0) };
+        Grid.SetRowSpan(sidebarBack, 2);
+        grid.Children.Add(sidebarBack);
+        var nav = BuildNavButtons();
+        grid.Children.Add(nav);
+        var caption = BuildCaptionButtons();
+        Grid.SetColumn(caption, 1);
+        grid.Children.Add(caption);
         var sidebar = BuildSidebar();
+        Grid.SetRow(sidebar, 1);
         grid.Children.Add(sidebar);
-        Grid.SetColumn(_scroll, 1);
+        Grid.SetColumn(_scroll, 1); Grid.SetRow(_scroll, 1);
         grid.Children.Add(_scroll);
         Content = grid;
 
         Build();
-        Select(_pages[0]);
+        Select(_pages.FirstOrDefault(p => p.Title == keepPage) ?? _pages[0]);
+        if (IsLoaded) ApplyFrame();
+    }
+
+    /// <summary>Switch the window to another theme in place (keeps the page you're on).</summary>
+    private void Retheme()
+    {
+        string? page = _pages.FirstOrDefault(p => p.Nav.IsChecked == true)?.Title;
+        var off = _scroll.VerticalOffset;
+        Compose(page);
+        Dispatcher.BeginInvoke(new Action(() => _scroll.ScrollToVerticalOffset(off)), System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     // ------------------------------------------------------------------ shell
     private void ApplyAccentResources()
     {
-        Resources["Accent"] = new SolidColorBrush(_accent);
+        Resources["Accent"] = AccentBrush;
         Resources["AccentSoft"] = new SolidColorBrush(Color.FromArgb(0x26, _accent.R, _accent.G, _accent.B));
+        Resources["NavSel"] = _p.Accent2 != 0
+            ? new LinearGradientBrush(Color.FromArgb(0xCC, _accent.R, _accent.G, _accent.B), Color.FromArgb(0x99, (byte)(_p.Accent2 >> 16), (byte)(_p.Accent2 >> 8), (byte)_p.Accent2), 0)
+            : (Brush)B(_p.NavSelected);
+    }
+
+    private Button ChromeButton(string glyph, string tip, Action click, bool close = false)
+    {
+        var tb = new TextBlock { Text = glyph, FontFamily = Icons, FontSize = 10.5, Foreground = Muted, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var bd = new Border { Width = 44, Height = 32, CornerRadius = new CornerRadius(8), Background = Brushes.Transparent, Child = tb };
+        var b = new Button { Content = bd, ToolTip = tip, Focusable = false, Cursor = Cursors.Hand, Template = BareTemplate() };
+        System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(b, true);
+        b.MouseEnter += (_, _) => { bd.Background = close ? B(0xFFE5484D) : B(_p.Dark ? 0x1AFFFFFFu : 0x12000000u); tb.Foreground = close ? Brushes.White : TextBrush; };
+        b.MouseLeave += (_, _) => { bd.Background = Brushes.Transparent; tb.Foreground = Muted; };
+        b.Click += (_, _) => click();
+        return b;
+    }
+
+    private static ControlTemplate BareTemplate()
+    {
+        var t = new ControlTemplate(typeof(Button));
+        t.VisualTree = new FrameworkElementFactory(typeof(ContentPresenter));
+        return t;
+    }
+
+    private FrameworkElement BuildCaptionButtons()
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+        row.Children.Add(ChromeButton("", "Theme", () => { CycleTheme(); }));
+        row.Children.Add(ChromeButton("", "Minimize", () => WindowState = WindowState.Minimized));
+        row.Children.Add(ChromeButton("", "Maximize", () => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized));
+        row.Children.Add(ChromeButton("", "Close", Close, close: true));
+        return row;
+    }
+
+    /// <summary>The hamburger button in the title bar flips through the themes.</summary>
+    private void CycleTheme()
+    {
+        var names = UiThemes.All.Select(p => p.Name).ToList();
+        int i = names.IndexOf(_p.Name);
+        _s.SettingsTheme = names[(i + 1) % names.Count];
+        _s.Commit();
+        Retheme();
+    }
+
+    /// <summary>Back / forward through the pages you visited, beside the brand.</summary>
+    private FrameworkElement BuildNavButtons()
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+        var back = ChromeButton("", "Back", () => Go(-1)); var fwd = ChromeButton("", "Forward", () => Go(1));
+        ((FrameworkElement)back.Content).Width = 32; ((FrameworkElement)fwd.Content).Width = 32;
+        row.Children.Add(back); row.Children.Add(fwd);
+        var pill = new Border
+        {
+            Width = 26, Height = 12, CornerRadius = new CornerRadius(6), Background = B(_p.Dark ? 0xFF000000u : 0xFF2B2722u), Margin = new Thickness(10, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new Ellipse(4, AccentBrush) { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 3, 0) }.Shape
+        };
+        row.Children.Add(pill);
+        row.Children.Add(new TextBlock { Text = "PC Dynamic Island", FontSize = 13, FontWeight = FontWeights.SemiBold, Margin = new Thickness(9, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        return row;
+    }
+
+    private void Go(int dir)
+    {
+        int to = _historyAt + dir;
+        if (to < 0 || to >= _history.Count) return;
+        _historyAt = to;
+        Select(_history[to], record: false);
     }
 
     private Border BuildSidebar()
     {
-        var dock = new DockPanel { Margin = new Thickness(14, 16, 14, 14) };
+        var dock = new DockPanel { Margin = new Thickness(14, 6, 14, 14) };
 
-        // brand
-        var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 0, 0, 18) };
-        brand.Children.Add(new Border
-        {
-            Width = 30, Height = 14, CornerRadius = new CornerRadius(7), Background = Brushes.Black, BorderBrush = CardBorder, BorderThickness = new Thickness(1),
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = new Ellipse(5, new SolidColorBrush(_accent)) { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 4, 0) }.Shape
-        });
-        brand.Children.Add(new TextBlock { Text = "PC Dynamic Island", FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
-        DockPanel.SetDock(brand, Dock.Top);
-        dock.Children.Add(brand);
-
-        // search
+        // search with a magnifier
         var searchHost = new Grid();
+        _search.Padding = new Thickness(32, 7, 10, 7);
         searchHost.Children.Add(_search);
-        var hint = new TextBlock { Text = "   Search settings", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe UI Variable Text, Segoe UI"), Foreground = Faint,
-            Margin = new Thickness(12, 0, 0, 14), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        searchHost.Children.Add(new TextBlock { Text = "", FontFamily = Icons, FontSize = 13, Foreground = Muted, Margin = new Thickness(12, 0, 0, 14), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false });
+        var hint = new TextBlock { Text = "Search", Foreground = Faint, Margin = new Thickness(34, 0, 0, 14), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
         searchHost.Children.Add(hint);
         _search.TextChanged += (_, _) => { hint.Visibility = _search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; ApplySearch(); };
         DockPanel.SetDock(searchHost, Dock.Top);
@@ -120,47 +225,55 @@ public sealed class SettingsWindow : Window
         dock.Children.Add(foot);
 
         dock.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _nav });
-        return new Border { Background = SidebarBg, BorderBrush = Divider, BorderThickness = new Thickness(0, 0, 1, 0), Child = dock };
+        return new Border { Child = dock };
     }
 
     /// <summary>A tiny version of the island with a breathing accent dot and moving bars, so the window feels alive.</summary>
     private FrameworkElement MiniIsland()
     {
-        var accent = new SolidColorBrush(_accent);
         var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 0) };
         var dot = new System.Windows.Shapes.Ellipse { Width = 16, Height = 16, Fill = new LinearGradientBrush(_accent, Color.FromRgb(0xBF, 0x5A, 0xF2), 45) };
         row.Children.Add(dot);
-        row.Children.Add(new TextBlock { Text = "Now playing", Foreground = Muted, FontSize = 11.5, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Width = 96 });
+        row.Children.Add(new TextBlock { Text = "Now playing", Foreground = B(0xCCFFFFFF), FontSize = 11.5, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Width = 96 });
         var bars = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         var rnd = new Random(3);
         for (int i = 0; i < 4; i++)
         {
-            var b = new Border { Width = 3, Height = 12, CornerRadius = new CornerRadius(1.5), Background = accent, Margin = new Thickness(1.5, 0, 1.5, 0), VerticalAlignment = VerticalAlignment.Center };
+            var b = new Border { Width = 3, Height = 12, CornerRadius = new CornerRadius(1.5), Background = AccentBrush, Margin = new Thickness(1.5, 0, 1.5, 0), VerticalAlignment = VerticalAlignment.Center };
             b.BeginAnimation(HeightProperty, new DoubleAnimation(4, 14, TimeSpan.FromMilliseconds(380 + rnd.Next(320)))
                 { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase() });
             bars.Children.Add(b);
         }
         row.Children.Add(bars);
         dot.BeginAnimation(OpacityProperty, new DoubleAnimation(0.55, 1, TimeSpan.FromSeconds(1.6)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
-        return new Border { Height = 36, CornerRadius = new CornerRadius(18), Background = Brushes.Black, BorderBrush = CardBorder, BorderThickness = new Thickness(1), Child = row };
+        return new Border { Height = 36, CornerRadius = new CornerRadius(18), Background = B(0xFF0B0B0D), BorderBrush = CardBorder, BorderThickness = new Thickness(1), Child = row };
     }
 
-    private void DarkTitleBar()
+    /// <summary>Title bar colours, rounded corners and (Aurora Glass) the translucent acrylic backdrop of Windows 11.</summary>
+    private void ApplyFrame()
     {
         try
         {
             var h = new WindowInteropHelper(this).Handle;
-            int on = 1; DwmSetWindowAttribute(h, 20, ref on, 4);                              // immersive dark mode
-            int caption = 0x000D0B0B; DwmSetWindowAttribute(h, 35, ref caption, 4);           // caption colour = window background
-            int corner = 2; DwmSetWindowAttribute(h, 33, ref corner, 4);                       // rounded corners
+            if (h == IntPtr.Zero) return;
+            int dark = _p.Dark ? 1 : 0; DwmSetWindowAttribute(h, 20, ref dark, 4);
+            int corner = 2; DwmSetWindowAttribute(h, 33, ref corner, 4);
+            int border = (int)(((_p.CardBorder >> 16) & 0xFF) | (_p.CardBorder & 0xFF00) | ((_p.CardBorder & 0xFF) << 16)); DwmSetWindowAttribute(h, 34, ref border, 4);
+            int backdrop = _p.Glass ? 3 : 1; DwmSetWindowAttribute(h, 38, ref backdrop, 4);    // 3 = acrylic, 1 = none
+            if (HwndSource.FromHwnd(h)?.CompositionTarget is { } ct) ct.BackgroundColor = _p.Glass ? Colors.Transparent : C(_p.Window);
         }
-        catch { /* older Windows: default title bar */ }
+        catch { /* older Windows: plain frame */ }
     }
 
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
-    private void Select(Page p)
+    private void Select(Page p, bool record = true)
     {
+        if (record && (_historyAt < 0 || _history[_historyAt] != p))
+        {
+            if (_historyAt < _history.Count - 1) _history.RemoveRange(_historyAt + 1, _history.Count - _historyAt - 1);
+            _history.Add(p); _historyAt = _history.Count - 1;
+        }
         if (_search.Text.Length > 0) _search.Text = "";
         foreach (var x in _pages) x.Panel.Visibility = x == p ? Visibility.Visible : Visibility.Collapsed;
         p.Nav.IsChecked = true;
@@ -196,8 +309,8 @@ public sealed class SettingsWindow : Window
     private void Section(string title, string icon, string description)
     {
         var panel = new StackPanel { Visibility = Visibility.Collapsed };
-        panel.Children.Add(new TextBlock { Text = title, FontSize = 28, FontWeight = FontWeights.SemiBold, FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI") });
-        panel.Children.Add(new TextBlock { Text = description, Foreground = Muted, FontSize = 13, Margin = new Thickness(0, 4, 0, 18), TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(new TextBlock { Text = title, FontSize = 32, FontWeight = FontWeights.Bold, FontFamily = Display });
+        panel.Children.Add(new TextBlock { Text = description, Foreground = Muted, FontSize = 13.5, Margin = new Thickness(0, 2, 0, 18), TextWrapping = TextWrapping.Wrap });
         _content.Children.Add(panel);
 
         var navContent = new StackPanel { Orientation = Orientation.Horizontal };
@@ -217,11 +330,6 @@ public sealed class SettingsWindow : Window
     {
         if (heading != null)
             _page.Panel.Children.Add(new TextBlock { Text = heading, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Muted, Margin = new Thickness(4, 14, 0, 8) });
-        _section = new StackPanel();
-        _card = new Border { Background = CardBg, BorderBrush = CardBorder, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14),
-            Padding = new Thickness(20, 2, 20, 2), Margin = new Thickness(0, 0, 0, 14), Child = _section };
-        _page.Panel.Children.Add(_card);
-        _page.Cards.Add(_card);
     }
 
     /// <summary>"Weather widget (downloads from ...)" becomes the title "Weather widget" and the description "Downloads from ...".</summary>
@@ -242,7 +350,7 @@ public sealed class SettingsWindow : Window
     private Grid Row(string label, FrameworkElement? control, bool below = false, string? icon = null, Brush? iconBrush = null)
     {
         var (title, desc) = Split(label);
-        var g = new Grid { Margin = new Thickness(0, 14, 0, 14) };
+        var g = new Grid();
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition());
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -253,8 +361,8 @@ public sealed class SettingsWindow : Window
             g.Children.Add(ic);
         }
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 24, 0) };
-        text.Children.Add(new TextBlock { Text = title, FontSize = 14, TextWrapping = TextWrapping.Wrap });
-        if (desc.Length > 0) text.Children.Add(new TextBlock { Text = desc, Foreground = Muted, FontSize = 12, Margin = new Thickness(0, 3, 0, 0), TextWrapping = TextWrapping.Wrap });
+        text.Children.Add(new TextBlock { Text = title, FontSize = 14.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        if (desc.Length > 0) text.Children.Add(new TextBlock { Text = desc, Foreground = Muted, FontSize = 12.5, Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap });
         Grid.SetColumn(text, 1);
         g.Children.Add(text);
         if (control != null)
@@ -275,10 +383,16 @@ public sealed class SettingsWindow : Window
 
     private void AddRow(FrameworkElement row, string searchText)
     {
-        if (_section.Children.Count > 0)
-            _section.Children.Add(new Border { Height = 1, Background = Divider });
-        _section.Children.Add(row);
-        _page.Rows.Add((row, _card, searchText));
+        // every setting is its own card, like the phone's settings
+        if (row.Margin.Top > 6) row.Margin = new Thickness(row.Margin.Left, 0, row.Margin.Right, 0);
+        var card = new Border { Background = CardBg, BorderBrush = CardBorder, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(18, 12, 16, 12), Margin = new Thickness(0, 0, 0, 8), Child = row };
+        if (!_p.Dark) card.BorderThickness = new Thickness(1, 1, 1, 1.6);
+        card.MouseEnter += (_, _) => card.BorderBrush = B(UiThemes.Mix(_p.CardBorder, _p.Accent, 0.35));
+        card.MouseLeave += (_, _) => card.BorderBrush = CardBorder;
+        _page.Panel.Children.Add(card);
+        _page.Cards.Add(card);
+        _page.Rows.Add((row, card, searchText));
     }
 
     /// <summary>Adds any element as its own row of the current card.</summary>
@@ -306,7 +420,7 @@ public sealed class SettingsWindow : Window
 
     private void Slider(string label, double min, double max, double step, Func<double> get, Action<double> set, string fmt)
     {
-        var val = new TextBlock { Text = string.Format(fmt, get()), FontSize = 12, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center };
+        var val = new TextBlock { Text = string.Format(fmt, get()), FontSize = 12, Foreground = TextBrush, HorizontalAlignment = HorizontalAlignment.Center };
         var chip = new Border { Background = Resources["Field"] as Brush, BorderBrush = Resources["FieldBorder"] as Brush, BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(7), Padding = new Thickness(8, 4, 8, 4), MinWidth = 64, Margin = new Thickness(12, 0, 0, 0), Child = val };
         var sl = new System.Windows.Controls.Slider { Minimum = min, Maximum = max, Value = get(), TickFrequency = step, IsSnapToTickEnabled = true, Width = 220,
@@ -363,11 +477,59 @@ public sealed class SettingsWindow : Window
         Raw(b, text);
     }
 
+    /// <summary>Theme tiles: a tiny preview of each look (sidebar, a selected item, cards); click one to switch live.</summary>
+    private void ThemePicker()
+    {
+        var wrap = new WrapPanel();
+        var light = UiThemes.WindowsLight();
+        foreach (var name in UiThemes.Names)
+        {
+            var pal = UiThemes.Resolve(name, light);
+            bool on = string.Equals(_s.SettingsTheme, name, StringComparison.OrdinalIgnoreCase);
+            var mini = new Grid { Width = 128, Height = 76 };
+            mini.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
+            mini.ColumnDefinitions.Add(new ColumnDefinition());
+            var win = new Border { CornerRadius = new CornerRadius(9), ClipToBounds = true, Background = pal.Glass ? new LinearGradientBrush(C(0xFF1B2140), C(0xFF2A1F4A), 45) : B(pal.Window) };
+            Grid.SetColumnSpan(win, 2); mini.Children.Add(win);
+            var side = new StackPanel { Margin = new Thickness(5, 8, 4, 0) };
+            side.Children.Add(new Border { Height = 7, CornerRadius = new CornerRadius(3.5), Background = pal.Accent2 != 0 ? new LinearGradientBrush(C(pal.Accent), C(pal.Accent2), 0) : B(pal.NavSelected), Margin = new Thickness(0, 0, 0, 5) });
+            for (int i = 0; i < 3; i++) side.Children.Add(new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = B(pal.Faint), Opacity = 0.6, Margin = new Thickness(0, 0, 6, 5) });
+            var sideBg = new Border { Background = B(pal.Sidebar), CornerRadius = new CornerRadius(9, 0, 0, 9), Child = side };
+            mini.Children.Add(sideBg);
+            var cards = new StackPanel { Margin = new Thickness(6, 8, 6, 0) };
+            for (int i = 0; i < 3; i++)
+            {
+                var row = new Grid { Height = 16, Margin = new Thickness(0, 0, 0, 4) };
+                row.Children.Add(new Border { CornerRadius = new CornerRadius(4), Background = B(pal.Card), BorderBrush = B(pal.CardBorder), BorderThickness = new Thickness(0.8) });
+                row.Children.Add(new Border { Width = 14, Height = 7, CornerRadius = new CornerRadius(3.5), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 4, 0),
+                    Background = i == 1 ? B(pal.SwitchOff) : pal.Accent2 != 0 ? new LinearGradientBrush(C(pal.Accent), C(pal.Accent2), 0) : B(pal.Accent) });
+                cards.Children.Add(row);
+            }
+            Grid.SetColumn(cards, 1); mini.Children.Add(cards);
+            var label = new TextBlock { Text = name, FontSize = 12, Margin = new Thickness(2, 6, 0, 0), Foreground = on ? TextBrush : Muted, FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal };
+            var tile = new StackPanel();
+            tile.Children.Add(new Border { BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(11), BorderBrush = on ? AccentBrush : Brushes.Transparent, Padding = new Thickness(2), Child = mini });
+            tile.Children.Add(label);
+            var host = new Border { Margin = new Thickness(0, 0, 12, 4), Cursor = Cursors.Hand, Background = Brushes.Transparent, Child = tile, ToolTip = name };
+            string n = name;
+            host.MouseLeftButtonUp += (_, _) => { if (_s.SettingsTheme == n) return; _s.SettingsTheme = n; _s.Commit(); Retheme(); };
+            wrap.Children.Add(host);
+        }
+        var box = new StackPanel();
+        box.Children.Add(new TextBlock { Text = "Settings & menu theme", FontSize = 14.5, FontWeight = FontWeights.SemiBold });
+        box.Children.Add(new TextBlock { Text = "Sand, Ember, Aurora Glass or Midnight for this window and the tray menu; the island skin can follow it too", Foreground = Muted, FontSize = 12.5, Margin = new Thickness(0, 2, 0, 12), TextWrapping = TextWrapping.Wrap });
+        box.Children.Add(wrap);
+        Raw(box, "theme sand ember aurora glass midnight settings menu look");
+    }
+
     // ------------------------------------------------------------------ pages
     private void Build()
     {
         // ---------------- Appearance
         Section("Appearance", "", "How the island looks, moves and changes over time.");
+        ThemePicker();
+        Combo("Island skin (the resting bar while music plays: artwork, a live wave and a progress ring you can click to play / pause)", IslandSkins.Names.ToList(),
+            Math.Clamp(_s.IslandSkinMode, 0, IslandSkins.Names.Count - 1), i => _s.IslandSkinMode = i);
         var lookItems = new List<string> { "A new look with every song", "A new look every hour", "A new look every day" };
         lookItems.AddRange(Looks.Names.Select(n => "Always: " + n));
         int lookSel = _s.LookMode switch
@@ -412,7 +574,6 @@ public sealed class SettingsWindow : Window
             _s.ThemeName = ThemeService.CustomName;
             int idx = themeNames.IndexOf(ThemeService.CustomName);
             if (themeCombo.SelectedIndex != idx) themeCombo.SelectedIndex = idx;
-            _accent = c; ApplyAccentResources();
             _s.Commit();
         };
         Raw(picker, "custom accent colour picker");
@@ -500,7 +661,7 @@ public sealed class SettingsWindow : Window
         Note("The Egyptian Premier League is not in the free feed; Al Ahly and Zamalek appear in the CAF competitions. Goals celebrate in the competition's colour: confetti for leagues, stars for European and African club nights, fireworks for international tournaments. Tray > Widgets > Preview all effects shows them.");
 
         // ---------------- Discord
-        Section("Discord", "", "See who is talking in your voice channel, mute and deafen from the island.");
+        Section("Discord", "", "See who is talking in your voice channel, mute and deafen from the island.");
         Toggle("Discord voice card", () => _s.DiscordEnabled, v => _s.DiscordEnabled = v);
         Note("Discord only lets apps see voice channels through an application you own. One-time setup (2 minutes): open discord.com/developers/applications > New Application (any name) > OAuth2: copy the Client ID, press \"Reset Secret\" and copy the secret, and under Redirects add http://localhost and save. Paste both below, then approve the window Discord shows. The secret and the tokens stay encrypted on this PC and are only sent to Discord.");
         TextField("Client ID (Application ID)", () => _s.DiscordClientId, v => _s.DiscordClientId = new string(v.Where(char.IsDigit).ToArray()), false);

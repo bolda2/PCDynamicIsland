@@ -329,3 +329,56 @@ public class LiveTickerTests
         Assert.Equal("LIV 1-0 O9 67'", LiveTicker.Text(M("9", "eng.1", "Liverpool", "LIV"), TimeSpan.Zero));
     }
 }
+
+public class ThemeAndSkinTests
+{
+    [Fact]
+    public void Themes_resolve_and_follow_windows()
+    {
+        Assert.Equal("Sand", UiThemes.Resolve(UiThemes.FollowWindows, windowsLight: true).Name);
+        Assert.Equal("Ember", UiThemes.Resolve(UiThemes.FollowWindows, windowsLight: false).Name);
+        Assert.Equal("Aurora Glass", UiThemes.Resolve("aurora glass", false).Name);
+        Assert.Equal("Ember", UiThemes.Resolve("nonsense", false).Name);
+        Assert.Equal(5, UiThemes.Names.Count);
+        Assert.False(UiThemes.Sand.Dark);
+        Assert.True(UiThemes.Aurora.Glass);
+    }
+
+    [Fact]
+    public void Text_is_readable_on_every_theme()
+    {
+        static double L(uint c) { double r = (c >> 16 & 0xFF) / 255.0, g = (c >> 8 & 0xFF) / 255.0, b = (c & 0xFF) / 255.0; return 0.2126 * r + 0.7152 * g + 0.0722 * b; }
+        foreach (var p in UiThemes.All.Where(p => !p.Glass))
+            Assert.True(Math.Abs(L(p.Text) - L(p.Window)) > 0.6, p.Name);
+    }
+
+    [Fact]
+    public void Mix_and_hex()
+    {
+        Assert.Equal(0xFF808080u, UiThemes.Mix(0xFF000000, 0xFFFFFFFF, 0.5));
+        Assert.Equal("#FF5AC8FA", UiThemes.Hex(0xFF5AC8FA));
+    }
+
+    [Fact]
+    public void Skins_resolve_from_the_setting_and_pair_with_themes()
+    {
+        Assert.Equal(IslandSkin.Classic, IslandSkins.Resolve(0, UiThemes.Ember));
+        Assert.Equal(IslandSkin.Mocha, IslandSkins.Resolve(1, UiThemes.Ember));
+        Assert.Equal(IslandSkin.NordFrost, IslandSkins.Resolve(1, UiThemes.Sand));
+        Assert.Equal(IslandSkin.NeoGlass, IslandSkins.Resolve(2, UiThemes.Sand));
+        Assert.Equal(IslandSkin.Mocha, IslandSkins.Resolve(5, UiThemes.Sand));
+        Assert.Equal(IslandSkin.Mocha, IslandSkins.Resolve(99, UiThemes.Sand));
+        Assert.True(IslandSkins.Specs[IslandSkin.NordFrost].Light);
+        Assert.Equal(6, IslandSkins.Names.Count);
+    }
+
+    [Fact]
+    public void Wave_swells_in_the_middle_and_follows_the_music()
+    {
+        var loud = new float[] { 1, 1, 1, 1 }; var quiet = new float[] { 0, 0, 0, 0 };
+        double mid = IslandSkins.Height(0.5, loud, 0.3, 0), edge = IslandSkins.Height(0.02, loud, 0.3, 0);
+        Assert.True(mid > edge * 3);
+        Assert.True(IslandSkins.Height(0.5, loud, 0.3, 0) > IslandSkins.Height(0.5, quiet, 0.3, 0));
+        Assert.InRange(IslandSkins.Height(0.5, loud, 1.7, 2), 0, 1);
+    }
+}

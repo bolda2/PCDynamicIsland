@@ -16,6 +16,16 @@ public sealed class TrayManager : IDisposable
     private TrayState _state = TrayState.Normal;
     private bool _coloured;
     private readonly Icon? _exeIcon;   // the app icon embedded in the .exe (falls back to the drawn icon)
+    private readonly ContextMenuStrip _menu;
+    private string _themeName = "";
+
+    /// <summary>Paints the menu in the Settings theme (Sand, Ember, Aurora Glass, Midnight).</summary>
+    public void ApplyTheme(UiPalette p)
+    {
+        if (p.Name == _themeName) return;
+        _themeName = p.Name;
+        TrayTheme.Apply(_menu, p);
+    }
 
     public TrayManager(AppSettings s, Action openSettings, Action<bool> setUserHidden, Action exit, Action<string>? widgetCommand = null,
                        Func<System.Collections.Generic.IReadOnlyList<string>>? listProfiles = null, Func<string>? activeProfile = null, Action<string>? switchProfile = null,
@@ -40,46 +50,47 @@ public sealed class TrayManager : IDisposable
         catch { _exeIcon = null; }
 
         var menu = new ContextMenuStrip();
-        menu.Items.Add("Settings…", null, (_, _) => openSettings());
-        _hideItem = new ToolStripMenuItem("Hide island") { CheckOnClick = true };
+        _menu = menu;
+        menu.Items.Add(new ToolStripMenuItem("Settings…", null, (_, _) => openSettings()) { Tag = "" });
+        _hideItem = new ToolStripMenuItem("Hide island") { CheckOnClick = true, Tag = "" };
         _hideItem.CheckedChanged += (_, _) => setUserHidden(_hideItem.Checked);
         menu.Items.Add(_hideItem);
-        _startItem = new ToolStripMenuItem("Start with Windows") { Checked = s.StartWithWindows, CheckOnClick = true };
+        _startItem = new ToolStripMenuItem("Start with Windows") { Checked = s.StartWithWindows, CheckOnClick = true, Tag = "" };
         _startItem.Click += (_, _) => { s.StartWithWindows = _startItem.Checked; s.Commit(); };
         menu.Items.Add(_startItem);
-        _gameItem = new ToolStripMenuItem("Hide during fullscreen games") { Checked = s.HideInFullscreen, CheckOnClick = true };
+        _gameItem = new ToolStripMenuItem("Hide during fullscreen games") { Checked = s.HideInFullscreen, CheckOnClick = true, Tag = "" };
         _gameItem.Click += (_, _) => { s.HideInFullscreen = _gameItem.Checked; s.Commit(); };
         menu.Items.Add(_gameItem);
-        _clickItem = new ToolStripMenuItem("Click-through (island not clickable)") { Checked = s.ClickThrough, CheckOnClick = true };
+        _clickItem = new ToolStripMenuItem("Click-through (island not clickable)") { Checked = s.ClickThrough, CheckOnClick = true, Tag = "" };
         _clickItem.Click += (_, _) => { s.ClickThrough = _clickItem.Checked; s.Commit(); };
         menu.Items.Add(_clickItem);
         if (widgetCommand != null)
         {
             menu.Items.Add(new ToolStripSeparator());
-            var widgets = new ToolStripMenuItem("Widgets");
+            var widgets = new ToolStripMenuItem("Widgets") { Tag = "" };
             foreach (var (label, cmd) in new[] { ("Battery", "battery"), ("Network speed", "network"), ("Weather", "weather"),
                                                  ("Clipboard", "clipboard"), ("Focus timer", "focus"),
                                                  ("System (CPU / RAM)", "system"), ("Notification history", "history"),
                                                  ("GPU", "gpu"), ("Brightness", "brightness"), ("App launcher", "launcher"), ("Updates", "update"), ("Mouse battery", "mouse"), ("Headphones battery", "headset"),
                                                  ("Next meeting", "calendar"), ("File shelf", "shelf"), ("Quick timer", "timer"),
-                                                 ("Live football", "football"), ("League table", "table"), ("Temperatures", "thermal"), ("Discord voice", "discord"), ("Today's summary", "summary"), ("Quick note / reminder (Ctrl+Alt+N)", "note"), ("My notes", "notes"), ("Preview all effects", "fx-demo") })
+                                                 ("Live football", "football"), ("League table", "table"), ("Temperatures", "thermal"), ("Discord voice", "discord"), ("Today's summary", "summary"), ("Quick note / reminder (Ctrl+Alt+N)", "note"), ("My notes", "notes"), ("Preview all effects", "fx-demo"), ("Preview island skins", "skins") })
                 widgets.DropDownItems.Add(label, null, (_, _) => widgetCommand(cmd));
             widgets.DropDownItems.Add(new ToolStripSeparator());
             widgets.DropDownItems.Add("Focus: start / pause", null, (_, _) => widgetCommand("focus-toggle"));
             widgets.DropDownItems.Add("Run performance diagnostics", null, (_, _) => widgetCommand("perf"));
             widgets.DropDownItems.Add("Focus: reset", null, (_, _) => widgetCommand("focus-reset"));
             menu.Items.Add(widgets);
-            var timer = new ToolStripMenuItem("Timer");
+            var timer = new ToolStripMenuItem("Timer") { Tag = "" };
             foreach (var m in new[] { 1, 3, 5, 10, 15, 25, 45, 60 })
                 timer.DropDownItems.Add($"{m} min", null, (_, _) => widgetCommand("timer-" + m + "m"));
             timer.DropDownItems.Add(new ToolStripSeparator());
             timer.DropDownItems.Add("Stop", null, (_, _) => widgetCommand("timer-stop"));
             menu.Items.Add(timer);
-            menu.Items.Add("New look ✨", null, (_, _) => widgetCommand("look-next"));
+            menu.Items.Add(new ToolStripMenuItem("New look ✨", null, (_, _) => widgetCommand("look-next")) { Tag = "" });
         }
         if (listProfiles != null && switchProfile != null)
         {
-            var profiles = new ToolStripMenuItem("Profiles");
+            var profiles = new ToolStripMenuItem("Profiles") { Tag = "" };
             profiles.DropDownOpening += (_, _) =>
             {
                 profiles.DropDownItems.Clear();
@@ -95,7 +106,7 @@ public sealed class TrayManager : IDisposable
         }
         if (launcherItems != null && launch != null)
         {
-            var launcher = new ToolStripMenuItem("Launcher");
+            var launcher = new ToolStripMenuItem("Launcher") { Tag = "" };
             launcher.DropDownOpening += (_, _) =>
             {
                 launcher.DropDownItems.Clear();
@@ -107,11 +118,12 @@ public sealed class TrayManager : IDisposable
             menu.Items.Add(launcher);
         }
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Open log folder", null, (_, _) =>
+        menu.Items.Add(new ToolStripMenuItem("Open log folder", null, (_, _) =>
         {
             try { Process.Start(new ProcessStartInfo(Logger.Dir) { UseShellExecute = true }); } catch { }
-        });
-        menu.Items.Add("Exit", null, (_, _) => exit());
+        }) { Tag = "" });
+        menu.Items.Add(new ToolStripMenuItem("Exit", null, (_, _) => exit()) { Tag = "", Name = "exit" });
+
 
         _icon = new NotifyIcon
         {
@@ -163,6 +175,7 @@ public sealed class TrayManager : IDisposable
 
     public void Sync(AppSettings s)
     {
+        ApplyTheme(UiThemes.Resolve(s.SettingsTheme, UiThemes.WindowsLight()));
         _icon.Visible = s.ShowTrayIcon;
         _startItem.Checked = s.StartWithWindows;
         _gameItem.Checked = s.HideInFullscreen;

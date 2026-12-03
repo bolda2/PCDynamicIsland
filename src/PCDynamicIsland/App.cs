@@ -148,6 +148,7 @@ public sealed class App : Application
         _tray = new TrayManager(_s, ShowSettings, h => { _userHidden = h; UpdateVisibility(); }, Quit, c => UI(() => WidgetCommand(c)),
             () => _profiles.List(), () => _s.ActiveProfile, SwitchProfile,
             () => _s.LauncherItems.ToArray(), LaunchItem);
+        _tray.Sync(_s);
         _pipe = new ControlPipe();
         _pipe.Received += parts => UI(() => HandleCommand(parts));
         _pipe.Start();
@@ -162,7 +163,7 @@ public sealed class App : Application
 
     private void WireEvents()
     {
-        _bus.Subscribe<MediaUpdated>(m => UI(() => { _island.UpdateMedia(m.Info); _playing = m.Info.HasSession && m.Info.IsPlaying; UpdateTray(); }));
+        _bus.Subscribe<MediaUpdated>(m => UI(() => { _lastMedia = m.Info; _island.UpdateMedia(m.Info); _playing = m.Info.HasSession && m.Info.IsPlaying; UpdateTray(); }));
         _bus.Subscribe<TrackStarted>(t => UI(() =>
         {
             _trackCounter++;
@@ -443,6 +444,8 @@ public sealed class App : Application
             case "thermal": _mgr.Show(BuildCard(IslandKind.Thermal), false); break;
             case "fx-demo": FxDemo(); break;
             case "ticker": _island.Collapse(); DemoCompact(); break;
+            case "skins": DemoSkins(); break;
+            case "settings": ShowSettings(); break;
             case "summary": _mgr.Show(BuildCard(IslandKind.Summary), false); break;
             case "discord": _mgr.Show(BuildCard(IslandKind.Discord), true); break;
             case "note": OpenQuickInput(); break;
@@ -1221,6 +1224,27 @@ public sealed class App : Application
         var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1100) };
         t.Tick += (_, _) => { if (!_island.IsShowingWidget(IslandKind.Discord) || ++n > 4) { t.Stop(); return; } _island.RefreshWidget(DemoVoice(n % 4)); };
         t.Start();
+    }
+
+    /// <summary>Demo: the four island skins on a playing song, three seconds each, then back to your own setting.</summary>
+    private MediaInfo _lastMedia = MediaInfo.Idle;
+
+    private void DemoSkins()
+    {
+        int keep = _s.IslandSkinMode, i = 0;
+        _mgr.Show(null, false); _island.Collapse();
+        var art = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/AppIcon.png"));
+        var fake = new MediaInfo { HasSession = true, IsPlaying = true, Title = "Preview", Artist = "PC Dynamic Island", Status = "Playing", Duration = TimeSpan.FromMinutes(3.5),
+            BasePosition = TimeSpan.FromSeconds(80), SnapshotUtc = DateTime.UtcNow, Art = art, CanPlayPause = true };
+        _island.UpdateMedia(fake, force: true);
+        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.2) };
+        void Next()
+        {
+            if (i >= 4) { t.Stop(); _island.PreviewSkin(keep); _island.UpdateMedia(_lastMedia, force: true); return; }
+            _island.PreviewSkin(2 + i++);
+        }
+        t.Tick += (_, _) => Next();
+        Next(); t.Start();
     }
 
     /// <summary>Demo: the volume circle's ring and number follow the level.</summary>

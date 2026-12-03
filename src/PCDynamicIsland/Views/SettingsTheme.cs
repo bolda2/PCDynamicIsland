@@ -12,9 +12,9 @@ internal static class SettingsTheme
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <SolidColorBrush x:Key="Accent" Color="#5AC8FA"/>
     <SolidColorBrush x:Key="AccentSoft" Color="#1E5AC8FA"/>
-    <SolidColorBrush x:Key="Field" Color="#16161A"/>
-    <SolidColorBrush x:Key="FieldBorder" Color="#2A2A31"/>
-    <SolidColorBrush x:Key="Muted" Color="#99FFFFFF"/>
+    <SolidColorBrush x:Key="Field" Color="{FIELD}"/>
+    <SolidColorBrush x:Key="FieldBorder" Color="{FIELDBORDER}"/>
+    <SolidColorBrush x:Key="Muted" Color="{MUTED}"/>
 
     <!-- iOS-style toggle switch -->
     <Style x:Key="Switch" TargetType="CheckBox">
@@ -24,8 +24,8 @@ internal static class SettingsTheme
             <Setter.Value>
                 <ControlTemplate TargetType="CheckBox">
                     <Grid Width="42" Height="24" Background="Transparent">
-                        <Border x:Name="Track" CornerRadius="12" Background="#3A3A42"/>
-                        <Ellipse x:Name="Thumb" Width="18" Height="18" Fill="White" HorizontalAlignment="Left" Margin="3,0,0,0">
+                        <Border x:Name="Track" CornerRadius="12" Background="{SWITCHOFF}"/>
+                        <Ellipse x:Name="Thumb" Width="18" Height="18" Fill="{THUMB}" HorizontalAlignment="Left" Margin="3,0,0,0">
                             <Ellipse.RenderTransform><TranslateTransform x:Name="Tx" X="0"/></Ellipse.RenderTransform>
                         </Ellipse>
                     </Grid>
@@ -65,13 +65,13 @@ internal static class SettingsTheme
                 <ControlTemplate TargetType="Slider">
                     <Track x:Name="PART_Track" Height="20">
                         <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource SliderRepeat}" Background="{DynamicResource Accent}" Command="Slider.DecreaseLarge"/></Track.DecreaseRepeatButton>
-                        <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource SliderRepeat}" Background="#2E2E36" Command="Slider.IncreaseLarge"/></Track.IncreaseRepeatButton>
+                        <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource SliderRepeat}" Background="{SWITCHOFF}" Command="Slider.IncreaseLarge"/></Track.IncreaseRepeatButton>
                         <Track.Thumb>
                             <Thumb>
                                 <Thumb.Template>
                                     <ControlTemplate TargetType="Thumb">
                                         <Grid Width="18" Height="18">
-                                            <Ellipse Fill="White"/>
+                                            <Ellipse Fill="{THUMB}" Stroke="{FIELDBORDER}" StrokeThickness="1"/>
                                             <Ellipse Margin="5" Fill="{DynamicResource Accent}"/>
                                         </Grid>
                                     </ControlTemplate>
@@ -86,8 +86,8 @@ internal static class SettingsTheme
 
     <!-- text inputs -->
     <Style TargetType="TextBox">
-        <Setter Property="Foreground" Value="White"/>
-        <Setter Property="CaretBrush" Value="White"/>
+        <Setter Property="Foreground" Value="{TEXT}"/>
+        <Setter Property="CaretBrush" Value="{TEXT}"/>
         <Setter Property="SelectionBrush" Value="{DynamicResource Accent}"/>
         <Setter Property="Padding" Value="10,7"/>
         <Setter Property="Template">
@@ -98,15 +98,15 @@ internal static class SettingsTheme
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
-                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#1B1B20"/></Trigger>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{FIELDHOVER}"/></Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>
     <Style TargetType="PasswordBox">
-        <Setter Property="Foreground" Value="White"/>
-        <Setter Property="CaretBrush" Value="White"/>
+        <Setter Property="Foreground" Value="{TEXT}"/>
+        <Setter Property="CaretBrush" Value="{TEXT}"/>
         <Setter Property="Padding" Value="10,7"/>
         <Setter Property="Template">
             <Setter.Value>
@@ -129,11 +129,11 @@ internal static class SettingsTheme
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
                     <Border x:Name="Bd" Background="{StaticResource Field}" BorderBrush="{StaticResource FieldBorder}" BorderThickness="1" CornerRadius="8">
-                        <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Foreground="#99FFFFFF"
+                        <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Foreground="{MUTED}"
                                    HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0"/>
                     </Border>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#1D1D23"/></Trigger>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{FIELDHOVER}"/></Trigger>
                         <Trigger Property="IsChecked" Value="True"><Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -141,7 +141,7 @@ internal static class SettingsTheme
         </Setter>
     </Style>
     <Style TargetType="ComboBox">
-        <Setter Property="Foreground" Value="White"/>
+        <Setter Property="Foreground" Value="{TEXT}"/>
         <Setter Property="MinHeight" Value="34"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Template">
@@ -151,7 +151,7 @@ internal static class SettingsTheme
                         <ToggleButton Style="{StaticResource ComboToggle}" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"/>
                         <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" Margin="12,0,32,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
                         <Popup IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" PopupAnimation="Fade" Focusable="False">
-                            <Border Background="#1C1C21" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="10" Padding="4" Margin="0,4,0,0"
+                            <Border Background="{MENUBG}" BorderBrush="{MENUBORDER}" BorderThickness="1" CornerRadius="10" Padding="4" Margin="0,4,0,0"
                                     MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="320">
                                 <ScrollViewer><ItemsPresenter/></ScrollViewer>
                             </Border>
@@ -162,14 +162,14 @@ internal static class SettingsTheme
         </Setter>
     </Style>
     <Style TargetType="ComboBoxItem">
-        <Setter Property="Foreground" Value="White"/>
+        <Setter Property="Foreground" Value="{TEXT}"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ComboBoxItem">
                     <Border x:Name="Bd" CornerRadius="6" Padding="10,7" Background="Transparent"><ContentPresenter/></Border>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Bd" Property="Background" Value="#2A2A31"/></Trigger>
+                        <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Bd" Property="Background" Value="{MENUHOVER}"/></Trigger>
                         <Trigger Property="IsSelected" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoft}"/></Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -179,19 +179,19 @@ internal static class SettingsTheme
 
     <!-- buttons -->
     <Style x:Key="Pill" TargetType="Button">
-        <Setter Property="Foreground" Value="White"/>
+        <Setter Property="Foreground" Value="{TEXT}"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Focusable" Value="False"/>
         <Setter Property="Padding" Value="16,8"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bd" CornerRadius="17" Background="#1FFFFFFF" BorderBrush="#14FFFFFF" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                    <Border x:Name="Bd" CornerRadius="17" Background="{PILL}" BorderBrush="{FIELDBORDER}" BorderThickness="1" Padding="{TemplateBinding Padding}">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#33FFFFFF"/></Trigger>
-                        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bd" Property="Background" Value="#4DFFFFFF"/></Trigger>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{PILLHOVER}"/></Trigger>
+                        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bd" Property="Background" Value="{PILLPRESS}"/></Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -200,7 +200,7 @@ internal static class SettingsTheme
 
     <!-- sidebar navigation -->
     <Style x:Key="Nav" TargetType="RadioButton">
-        <Setter Property="Foreground" Value="#CCFFFFFF"/>
+        <Setter Property="Foreground" Value="{NAVTEXT}"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Focusable" Value="False"/>
         <Setter Property="Template">
@@ -213,11 +213,11 @@ internal static class SettingsTheme
                         <Border x:Name="Bar" Width="3" Height="16" CornerRadius="1.5" Background="{DynamicResource Accent}" HorizontalAlignment="Left" Opacity="0"/>
                     </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#0FFFFFFF"/></Trigger>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{NAVHOVER}"/></Trigger>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoft}"/>
-                            <Setter TargetName="Bar" Property="Opacity" Value="1"/>
-                            <Setter Property="Foreground" Value="White"/>
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource NavSel}"/>
+                            <Setter TargetName="Bar" Property="Opacity" Value="{BAROP}"/>
+                            <Setter Property="Foreground" Value="{NAVSELTEXT}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -236,7 +236,7 @@ internal static class SettingsTheme
                         <Track.Thumb>
                             <Thumb>
                                 <Thumb.Template>
-                                    <ControlTemplate TargetType="Thumb"><Border CornerRadius="4" Background="#33FFFFFF" Margin="1,2"/></ControlTemplate>
+                                    <ControlTemplate TargetType="Thumb"><Border CornerRadius="4" Background="{SCROLL}" Margin="1,2"/></ControlTemplate>
                                 </Thumb.Template>
                             </Thumb>
                         </Track.Thumb>
@@ -251,7 +251,7 @@ internal static class SettingsTheme
                     <Setter.Value>
                         <ControlTemplate TargetType="ScrollBar">
                             <Track x:Name="PART_Track">
-                                <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border CornerRadius="4" Background="#33FFFFFF" Margin="2,1"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+                                <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border CornerRadius="4" Background="{SCROLL}" Margin="2,1"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
                             </Track>
                         </ControlTemplate>
                     </Setter.Value>
@@ -262,5 +262,18 @@ internal static class SettingsTheme
 </ResourceDictionary>
 """;
 
-    public static ResourceDictionary Create() => (ResourceDictionary)XamlReader.Parse(Xaml);
+    public static ResourceDictionary Create(PCDynamicIsland.Core.UiPalette p)
+    {
+        string H(uint c) => PCDynamicIsland.Core.UiThemes.Hex(c);
+        uint pill = p.Dark ? 0x1FFFFFFFu : 0x0F000000u, pillHover = p.Dark ? 0x33FFFFFFu : 0x1A000000u, pillPress = p.Dark ? 0x4DFFFFFFu : 0x26000000u;
+        uint navHover = p.Dark ? 0x0FFFFFFFu : 0x0D000000u, scroll = p.Dark ? 0x33FFFFFFu : 0x33000000u;
+        var x = Xaml.Replace("{FIELD}", H(p.Field)).Replace("{FIELDBORDER}", H(p.FieldBorder)).Replace("{FIELDHOVER}", H(p.FieldHover))
+            .Replace("{MUTED}", H(p.Muted)).Replace("{SWITCHOFF}", H(p.SwitchOff)).Replace("{THUMB}", H(p.Thumb))
+            .Replace("{MENUBG}", H(p.MenuBg)).Replace("{MENUBORDER}", H(p.MenuBorder)).Replace("{MENUHOVER}", H(p.MenuHover))
+            .Replace("{PILL}", H(pill)).Replace("{PILLHOVER}", H(pillHover)).Replace("{PILLPRESS}", H(pillPress))
+            .Replace("{NAVTEXT}", H(PCDynamicIsland.Core.UiThemes.Mix(p.Text, p.Muted, 0.25))).Replace("{NAVHOVER}", H(navHover))
+            .Replace("{NAVSELTEXT}", H(p.NavSelectedText)).Replace("{BAROP}", p.Name == "Midnight" ? "1" : "0")
+            .Replace("{SCROLL}", H(scroll)).Replace("{TEXT}", H(p.Text));
+        return (ResourceDictionary)XamlReader.Parse(x);
+    }
 }

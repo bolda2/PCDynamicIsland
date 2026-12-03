@@ -193,3 +193,13 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Scoreboard fix**: each team's own crest, no stray colour bars, start time for later matches, "+N more" inside the card.
 - **Live scores ticker**: the resting island shows the live score with the crest; your match and the other live matches of the same
   league take turns every 6 seconds (yours twice as long), the minute ticks every second between polls (every 20 s while live).
+
+## v1.1 — Settings themes, themed tray menu, island skins
+
+- **Settings & tray themes**: *Sand* (light, sage), *Ember* (warm dark, copper), *Aurora Glass* (Windows 11 acrylic with a violet-cyan
+  accent), *Midnight* (the original black), or *Follow Windows* (Sand in light mode, Ember in dark). Live preview tiles, a seamless
+  title bar with back / forward, every setting in its own card, and the tray menu drawn in the same theme (rounded, icons, check boxes).
+- **Island skins** for the resting bar while music plays - artwork, a live wave and a progress ring you can click to play / pause:
+  *Neo-Glass Dark* (neon strands), *Cyber-Minimalist* (cyan edge, spectral line on a progress track), *Nord Frost Calm* (frosted, soft mint
+  swell), *Mocha Dusk* (warm lens with the song's progress). "Match the settings theme" pairs them: Sand → Nord Frost, Ember → Mocha,
+  Aurora → Neo-Glass, Midnight → Cyber. Tray > Widgets > Preview island skins.
