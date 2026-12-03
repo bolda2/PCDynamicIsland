@@ -71,15 +71,20 @@ public static class MoreCards
             : new FxSpec(kind, HomeArgb: m.AwayArgb, AwayArgb: m.HomeArgb, HomeTag: m.AwayTag, AwayTag: m.HomeTag, Live: m.Live, LeagueArgb: lg.Argb, Style: lg.GoalStyle);
     }
 
-    /// <summary>The goal celebration card: who scored, the minute, the new score and the competition (animation styled by competition).</summary>
+    /// <summary>The goal celebration card: broadcast score bug whose scoring digit rolls, a GOAL banner in the competition colour,
+    /// then the scorer (photo loaded by the island) and the minute. The background burst is styled by competition.</summary>
     public static IslandRequest Goal(FootballMatch m, GoalInfo g)
     {
         string who = g.Scorer.Length > 0 ? g.Scorer : (g.ForHome ? m.Home : m.Away);
         string tag = g.OwnGoal ? " (OG)" : g.Penalty ? " (pen)" : "";
         string min = g.Minute.Length > 0 ? " " + g.Minute : "";
-        return new IslandRequest(IslandKind.Football, 3, $"goal:{m.Id}:{m.HomeScore}-{m.AwayScore}", 9,
-            $"GOAL!  {who}{tag}{min}", $"{m.ScoreLine} · {Leagues.Find(m.LeagueId).Name}", Glyph: "⚽",
-            Fx: MatchFx(m, FxKind.Goal, g.ForHome));
+        var lg = Leagues.Find(m.LeagueId);
+        int ph = g.ForHome ? Math.Max(0, m.HomeScore - 1) : m.HomeScore, pa = g.ForHome ? m.AwayScore : Math.Max(0, m.AwayScore - 1);
+        string detail = (g.Minute.Length > 0 ? g.Minute : m.Clock) + (g.Penalty ? " · Penalty" : g.OwnGoal ? " · Own goal" : "") + " · " + (g.ForHome ? m.Home : m.Away);
+        return new IslandRequest(IslandKind.Football, 3, $"goal:{m.Id}:{m.HomeScore}-{m.AwayScore}", 10,
+            $"GOAL!  {who}{tag}{min}", $"{m.ScoreLine} · {lg.Name}", Glyph: "⚽",
+            Fx: MatchFx(m, FxKind.Goal, g.ForHome),
+            Match: new MatchView(MatchViewKind.Goal, lg, m, new[] { m }, "GOAL", detail, g with { Scorer = who }, PrevHome: ph, PrevAway: pa));
     }
 
     public static IslandRequest MatchUpdate(MatchChange c)
@@ -93,8 +98,36 @@ public static class MoreCards
             "red" when c.Card != null => $"Red card · {c.Card.Player} {c.Card.Minute}".Trim(),
             _ => m.Status
         };
-        return new IslandRequest(IslandKind.Football, 2, $"match:{m.Id}:{c.Kind}:{m.HomeScore}-{m.AwayScore}", 6,
-            m.ScoreLine, $"{what} · {lg.Name}", Glyph: "⚽", Fx: MatchFx(m, FxKind.Football));
+        string headline = c.Kind switch { "kickoff" => "KICK-OFF", "halftime" => "HALF-TIME", "fulltime" => "FULL-TIME", "red" => "RED CARD", _ => m.Status.ToUpperInvariant() };
+        string detail = c.Kind == "red" && c.Card != null ? $"{c.Card.Player} {c.Card.Minute} · {(c.Card.ForHome ? m.Home : m.Away)}".Trim()
+            : c.Kind is "halftime" or "fulltime" ? string.Join("   ", new[] { MatchViewLayout.Scorers(m, true), MatchViewLayout.Scorers(m, false) }.Where(x => x.Length > 0))
+            : $"{m.Home} v {m.Away}";
+        if (detail.Length == 0) detail = $"{m.Home} v {m.Away}";
+        return new IslandRequest(IslandKind.Football, 2, $"match:{m.Id}:{c.Kind}:{m.HomeScore}-{m.AwayScore}", 7,
+            m.ScoreLine, $"{what} · {lg.Name}", Glyph: "⚽", Fx: MatchFx(m, FxKind.Football),
+            Match: new MatchView(MatchViewKind.Update, lg, m, new[] { m }, headline, detail, Tag: c.Kind));
+    }
+
+    /// <summary>Countdown before kick-off with the formations; "Line-ups" expands both starting XIs (when published).</summary>
+    public static IslandRequest Prematch(FootballMatch m, TeamLineup? home, TeamLineup? away)
+    {
+        var lg = Leagues.Find(m.LeagueId);
+        bool xi = home is { XI.Count: > 0 } || away is { XI.Count: > 0 };
+        string detail = xi ? $"{(home?.Formation is { Length: > 0 } hf ? hf : "–")}  ·  {(away?.Formation is { Length: > 0 } af ? af : "–")}" : "Line-ups not out yet";
+        return new IslandRequest(IslandKind.Football, 3, $"pre:{m.Id}:{(xi ? 1 : 0)}", 14,
+            $"{m.Home} v {m.Away}", $"Kick-off {m.StartUtc.ToLocalTime():HH:mm} · {lg.Name}", Glyph: "⚽", Expandable: xi,
+            Fx: MatchFx(m, FxKind.Football),
+            Match: new MatchView(MatchViewKind.Prematch, lg, m, new[] { m }, "KICK-OFF IN", detail, HomeXI: home, AwayXI: away));
+    }
+
+    /// <summary>Several matches kicking off together (no favourite team set): one card listing them with a countdown.</summary>
+    public static IslandRequest PrematchGroup(IReadOnlyList<FootballMatch> ms)
+    {
+        var first = ms.OrderBy(x => x.StartUtc).First(); var lg = Leagues.Find(first.LeagueId);
+        return new IslandRequest(IslandKind.Football, 2, $"pregroup:{string.Join(",", ms.Select(x => x.Id))}", 12,
+            $"{ms.Count} matches kick off soon", lg.Name, Glyph: "⚽", Expandable: ms.Count > MatchViewLayout.BoardCollapsedRows,
+            Fx: new FxSpec(FxKind.Football, HomeArgb: lg.Argb, AwayArgb: lg.Argb, LeagueArgb: lg.Argb),
+            Match: new MatchView(MatchViewKind.Board, lg, first, ms.OrderBy(x => x.StartUtc).ToList(), "KICK-OFF IN", "", Tag: "pre"));
     }
 
     /// <summary>One league's matches today (or of the current matchday): live first, then upcoming, then finished.</summary>
@@ -110,8 +143,9 @@ public static class MoreCards
         var first = ordered[0];
         string sub = live > 0 ? $"{live} live · {matches.Count} matches" : $"{matches.Count} matches";
         return new IslandRequest(IslandKind.Football, 2, $"fb:{lg.Id}:{string.Join(",", ordered.Select(m => m.HomeScore + "-" + m.AwayScore + m.Clock))}", 10,
-            lg.Name, sub, Glyph: "⚽", Body: body, Action1: "Table", OnAction1: showTable, Expandable: ordered.Count > 2,
-            Fx: live > 0 ? MatchFx(first, FxKind.Football) with { LeagueArgb = lg.Argb } : new FxSpec(FxKind.Football, HomeArgb: lg.Argb, AwayArgb: lg.Argb, LeagueArgb: lg.Argb));
+            lg.Name, sub, Glyph: "⚽", Body: body, Action1: "Table", OnAction1: showTable, Expandable: ordered.Count > MatchViewLayout.BoardCollapsedRows,
+            Fx: live > 0 ? MatchFx(first, FxKind.Football) with { LeagueArgb = lg.Argb } : new FxSpec(FxKind.Football, HomeArgb: lg.Argb, AwayArgb: lg.Argb, LeagueArgb: lg.Argb),
+            Match: new MatchView(MatchViewKind.Board, lg, first, ordered, lg.Name, sub));
     }
 
     public static IslandRequest Table(League lg, IReadOnlyList<TableRow>? rows, Action next)

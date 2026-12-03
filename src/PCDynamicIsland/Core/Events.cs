@@ -18,7 +18,7 @@ public sealed record IslandRequest(
     string Title = "", string Subtitle = "", double Level = 0, bool Muted = false, string Glyph = "",
     string Body = "", double Progress = -1, string Action1 = "", string Action2 = "",
     Action? OnAction1 = null, Action? OnAction2 = null, bool Expandable = false,
-    bool EmojiGlyph = false, Color? Tint = null, string IconKey = "", SpeedPair? Speeds = null, FxSpec? Fx = null);
+    bool EmojiGlyph = false, Color? Tint = null, string IconKey = "", SpeedPair? Speeds = null, FxSpec? Fx = null, MatchView? Match = null);
 
 public enum FxKind { Rain, Snow, Storm, Sun, Night, Cloud, Fog, Charge, Thermal, Football, Goal }
 

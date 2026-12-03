@@ -37,24 +37,27 @@ public static class Looks
 
     /// <summary>Look index for a period (song number, hour or day): every look appears once per cycle in a shuffled order,
     /// and two consecutive periods never get the same look (also across cycle boundaries).</summary>
-    public static int ForPeriod(long period)
+    public static int ForPeriod(long period) => Shuffled(period, All.Length);
+
+    /// <summary>Item index in 0..n-1 for a period: each item once per cycle in a shuffled order, never the same item twice in a row
+    /// (also across cycle boundaries). <paramref name="salt"/> gives an independent sequence for another rotation.</summary>
+    public static int Shuffled(long period, int n, long salt = 0)
     {
-        int n = All.Length;
+        if (n <= 1) return 0;
         long block = Math.DivRem(period, n, out long r0);
         if (r0 < 0) { r0 += n; block--; }
         int r = (int)r0;
-        var perm = Perm(block);
-        if (r <= 1 && perm[0] == Perm(block - 1)[n - 1]) (perm[0], perm[1]) = (perm[1], perm[0]);
+        var perm = Perm(block, n, salt);
+        if (r <= 1 && perm[0] == Perm(block - 1, n, salt)[n - 1]) (perm[0], perm[1]) = (perm[1], perm[0]);
         return perm[r];
     }
 
-    private static int[] Perm(long block)
+    private static int[] Perm(long block, int n, long salt)
     {
-        int n = All.Length;
         var a = Enumerable.Range(0, n).ToArray();
         for (int i = n - 1; i > 0; i--)
         {
-            int j = (int)(Mix(block * 31 + i) % (ulong)(i + 1));
+            int j = (int)(Mix(block * 31 + i + salt * 7919) % (ulong)(i + 1));
             (a[i], a[j]) = (a[j], a[i]);
         }
         return a;

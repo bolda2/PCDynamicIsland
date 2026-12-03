@@ -94,3 +94,16 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Auto-update**: every push to `main` publishes release `v0.4.<run>` (`.github/workflows/release.yml`). The app checks every
   2 hours and installs it by itself. The repo is private, so paste a fine-grained token (this repo only, *Contents: Read-only*) in
   Settings > General & updates. It is stored encrypted with Windows DPAPI.
+
+## v0.4.x — broadcast match cards, app-aware look, smoother motion
+
+- **Goal card like TV**: the score bug wipes in, the scoring digit rolls, a GOAL banner sweeps across in the competition colour,
+  then the scorer's photo (Wikipedia; else ESPN's shirt with their number) appears in a ring of the team colour. Team crests on the bug.
+- **Pre-match countdown** (15 min before kick-off, adjustable): live countdown, crests, formations, and "Line-ups" opens both starting XIs.
+  Compact pill shows `⚽ LIV–EVE 12m` meanwhile. My teams always; with no team set, matches kicking off together share one card.
+- **Scoreboard** = mini score bugs sliding in one by one, live minute with a pulsing dot; half-time / full-time cards list the scorers.
+- **App-aware look**: the resting pill takes the colour and style of the app in front (brand colours for known apps, the icon colour
+  for any other) with one light sweep in that colour. Otherwise it rotates through six styles every 20 minutes
+  (Classic, Glass, Neon ring, Capsules, Aurora, Minimal). Settings > Appearance.
+- **Smoother**: the window keeps a fixed transparent canvas (no more one-frame jump between shapes), panels and cards cross-fade,
+  every animation runs on the render clock capped at 60 fps (also on 144-260 Hz monitors).

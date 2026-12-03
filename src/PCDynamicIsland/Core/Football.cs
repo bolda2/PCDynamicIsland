@@ -36,13 +36,16 @@ public static class Leagues
     public static League Find(string id) => All.FirstOrDefault(l => l.Id == id) ?? new League(id, id, id, 0xFF5A_C8FA, 0);
 }
 
-public sealed record GoalInfo(string Scorer, string Minute, bool ForHome, bool OwnGoal, bool Penalty);
+/// <summary>A goal. <paramref name="AthleteId"/> = ESPN athlete id (for the shirt picture when no photo is found).</summary>
+public sealed record GoalInfo(string Scorer, string Minute, bool ForHome, bool OwnGoal, bool Penalty, string AthleteId = "");
 public sealed record CardInfo(string Player, string Minute, bool ForHome);
 
 public sealed record FootballMatch(string Id, string LeagueId, string Home, string HomeTag, uint HomeArgb, int HomeScore,
     string Away, string AwayTag, uint AwayArgb, int AwayScore, string State, string StatusName, string Clock, string Detail,
-    DateTime StartUtc, IReadOnlyList<GoalInfo> Goals, IReadOnlyList<CardInfo> RedCards)
+    DateTime StartUtc, IReadOnlyList<GoalInfo> Goals, IReadOnlyList<CardInfo> RedCards, string HomeId = "", string AwayId = "")
 {
+    /// <summary>Team crest (ESPN CDN, 500 px); empty without a team id.</summary>
+    public static string LogoUrl(string teamId) => teamId.Length > 0 && teamId.All(char.IsDigit) ? $"https://a.espncdn.com/i/teamlogos/soccer/500/{teamId}.png" : "";
     public bool Live => State == "in";
     public bool Finished => State == "post";
     public bool HalfTime => StatusName == "STATUS_HALFTIME";
@@ -80,15 +83,16 @@ public static class Football
                 if (c.TryGetProperty("details", out var det) && det.ValueKind == JsonValueKind.Array)
                     foreach (var d in det.EnumerateArray())
                     {
-                        string who = d.TryGetProperty("athletesInvolved", out var ath) && ath.ValueKind == JsonValueKind.Array && ath.GetArrayLength() > 0
-                            ? Str(ath[0], "displayName") : "";
+                        bool hasAth = d.TryGetProperty("athletesInvolved", out var ath) && ath.ValueKind == JsonValueKind.Array && ath.GetArrayLength() > 0;
+                        string who = hasAth ? Str(ath[0], "displayName") : "";
+                        string athId = hasAth ? Str(ath[0], "id") : "";
                         string minute = d.TryGetProperty("clock", out var cl) ? Str(cl, "displayValue") : "";
                         bool forHome = d.TryGetProperty("team", out var tm) && Str(tm, "id") == homeId;
                         string text = d.TryGetProperty("type", out var ty) ? Str(ty, "text") : "";
                         if (Bool(d, "scoringPlay"))
                         {
                             // ESPN credits an own goal to the team that benefits
-                            goals.Add(new GoalInfo(who, minute, forHome, Bool(d, "ownGoal"), Bool(d, "penaltyKick")));
+                            goals.Add(new GoalInfo(who, minute, forHome, Bool(d, "ownGoal"), Bool(d, "penaltyKick"), athId));
                         }
                         else if (text.Contains("Red Card", StringComparison.OrdinalIgnoreCase))
                             reds.Add(new CardInfo(who, minute, forHome));
@@ -98,7 +102,7 @@ public static class Football
                     TeamName(home.Value), Tag(home.Value), Color(home.Value), Score(home.Value),
                     TeamName(away.Value), Tag(away.Value), Color(away.Value), Score(away.Value),
                     Str(type, "state"), Str(type, "name"), Str(st, "displayClock"), Str(type, "shortDetail"),
-                    start, goals, reds));
+                    start, goals, reds, homeId, Str(away.Value.GetProperty("team"), "id")));
             }
             catch (Exception) { /* one malformed event must not hide the others */ }
         }
@@ -141,6 +145,31 @@ public static class Football
         if (!old.HalfTime && now.HalfTime) res.Add(new MatchChange(now, "halftime"));
         if (old.State == "in" && now.State == "post") res.Add(new MatchChange(now, "fulltime"));
         return res;
+    }
+
+    /// <summary>Starting XIs from the ESPN match summary ("rosters"). null = not published yet (no starters).</summary>
+    public static (TeamLineup Home, TeamLineup Away)? ParseLineups(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("rosters", out var rs) || rs.ValueKind != JsonValueKind.Array) return null;
+        TeamLineup? home = null, away = null;
+        foreach (var r in rs.EnumerateArray())
+        {
+            var xi = new List<(int Place, LineupPlayer P)>();
+            if (r.TryGetProperty("roster", out var list) && list.ValueKind == JsonValueKind.Array)
+                foreach (var p in list.EnumerateArray())
+                {
+                    if (!(p.TryGetProperty("starter", out var st) && st.ValueKind == JsonValueKind.True)) continue;
+                    string name = p.TryGetProperty("athlete", out var a) ? Str(a, "displayName") : "";
+                    string pos = p.TryGetProperty("position", out var po) ? Str(po, "abbreviation") : "";
+                    int.TryParse(Str(p, "formationPlace"), out int place);
+                    xi.Add((place == 0 ? 99 : place, new LineupPlayer(name, Str(p, "jersey"), pos)));
+                }
+            var team = new TeamLineup(Str(r, "formation"), xi.OrderBy(x => x.Place).Select(x => x.P).ToList());
+            if (Str(r, "homeAway") == "away") away = team; else home ??= team;
+        }
+        if (home is not { XI.Count: > 0 } && away is not { XI.Count: > 0 }) return null;
+        return (home ?? new TeamLineup("", Array.Empty<LineupPlayer>()), away ?? new TeamLineup("", Array.Empty<LineupPlayer>()));
     }
 
     /// <summary>True if the team name / short tag matches one of the user's teams (comma separated, case-insensitive, partial names allowed).</summary>

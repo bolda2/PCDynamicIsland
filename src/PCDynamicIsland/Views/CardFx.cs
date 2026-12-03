@@ -72,7 +72,7 @@ public sealed class CardFx : FrameworkElement
     private void OnFrame(object? sender, EventArgs e)
     {
         var now = ((RenderingEventArgs)e).RenderingTime;
-        if (now == _last) return;
+        if (now == _last || (_last != TimeSpan.Zero && (now - _last).TotalMilliseconds < FrameGate.MinMs)) return;
         double dt = _last == TimeSpan.Zero ? 0.016 : Math.Min(0.05, (now - _last).TotalSeconds);
         _last = now; _t += dt;
         Step(dt);

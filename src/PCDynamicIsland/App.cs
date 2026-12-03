@@ -84,12 +84,12 @@ public sealed class App : Application
         _clip = new ClipboardModule(); _focus = new FocusTimerModule();
         _sysStats = new SystemStatsModule(); _privacy = new PrivacyModule(); _reminders = new ReminderModule();
         _update = new UpdateModule(); _adaptive = new AdaptiveModule(); _gpu = new GpuStatsModule(); _bright = new BrightnessModule(); _mouse = new MouseBatteryModule(); _headset = new HeadsetBatteryModule();
-        _calendar = new CalendarModule(); _lyrics = new LyricsModule(); _football = new FootballModule(); _thermal = new ThermalModule();
+        _calendar = new CalendarModule(); _lyrics = new LyricsModule(); _football = new FootballModule(); _thermal = new ThermalModule(); var appAware = new AppAwareModule();
         _arbiter = new MediaArbiter(_bus);
         _arbiter.Register(SpotifyModule.ProviderId, spotify);
         _arbiter.Register(VlcModule.ProviderId, vlc);
         _arbiter.Register(BraveBridgeModule.ProviderId, brave);
-        _modules = new IIslandModule[] { spotify, vlc, brave, volume, toast, _battery, _network, _weather, _clip, _focus, _sysStats, _privacy, _reminders, _adaptive, _update, _gpu, _bright, _mouse, _headset, _calendar, _lyrics, _football, _thermal };
+        _modules = new IIslandModule[] { spotify, vlc, brave, volume, toast, _battery, _network, _weather, _clip, _focus, _sysStats, _privacy, _reminders, _adaptive, _update, _gpu, _bright, _mouse, _headset, _calendar, _lyrics, _football, _thermal, appAware };
 
         _island = new IslandWindow(_s, _arbiter) { PeakProvider = volume.GetPeak, AppPeakProvider = volume.GetPeakFor };
         _mgr = new SmartExpansionManager(_s, _island);
@@ -145,6 +145,8 @@ public sealed class App : Application
             _mgr.Submit(new IslandRequest(IslandKind.Track, 1, "track:" + t.Info.Key, _s.AutoCollapseSeconds, t.Info.Title, t.Info.Artist));
         }));
         _bus.Subscribe<FootballAlert>(a => UI(() => OnFootballAlert(a.Change)));
+        _bus.Subscribe<FootballPrematch>(p => UI(() => OnPrematch(p)));
+        _bus.Subscribe<AppThemeChanged>(a => UI(() => _island.SetAppTheme(a.Theme, a.Argb)));
         _bus.Subscribe<FootballUpdated>(_ => UI(() =>
         {
             if (_island.IsShowingWidget(IslandKind.Football) && !_fbTable) _island.RefreshWidget(FootballCard());
@@ -477,6 +479,8 @@ public sealed class App : Application
         string? text = _focusBadge; bool dim = _focusDim;
         if (text == null && _timer.Running) { text = "⏱ " + Formatters.Clock(_timer.Remaining(DateTime.UtcNow)); dim = false; }
         if (text == null && _s.FootballEnabled && LiveBadgeMatch() is { } lm) text = $"\u26BD {lm.HomeTag} {lm.HomeScore}-{lm.AwayScore} {lm.AwayTag}";
+        if (text == null && _s.FootballEnabled && _s.FootballPrematch && PrematchBadgeMatch() is { } pm)
+            text = $"\u26BD {pm.HomeTag}\u2013{pm.AwayTag} {Math.Max(1, Math.Ceiling((pm.StartUtc - DateTime.UtcNow).TotalMinutes))}m";
         if (text == null && _calendar.Configured)
         {
             var n = _calendar.Upcoming(1);
@@ -498,6 +502,40 @@ public sealed class App : Application
     {
         var live = AllMatches().Where(m => m.Live).ToList();
         return live.FirstOrDefault(m => Football.IsFollowed(m, _s.FootballTeams)) ?? (_s.FootballAlertAll && live.Count == 1 ? live[0] : null);
+    }
+
+    /// <summary>Next kick-off within the pre-match window: one of my teams, else (no team set, alerts for all) the earliest one.</summary>
+    private FootballMatch? PrematchBadgeMatch()
+    {
+        var now = DateTime.UtcNow; int win = Math.Clamp(_s.FootballPrematchMinutes, 1, 120);
+        var soon = AllMatches().Where(m => m.State == "pre" && (m.StartUtc - now).TotalMinutes is > 0 and var x && x <= win).OrderBy(m => m.StartUtc).ToList();
+        return soon.FirstOrDefault(m => Football.IsFollowed(m, _s.FootballTeams))
+            ?? (string.IsNullOrWhiteSpace(_s.FootballTeams) && _s.FootballAlertAll ? soon.FirstOrDefault() : null);
+    }
+
+    private readonly List<FootballPrematch> _preQueue = new();
+    private DispatcherTimer? _preFlush;
+
+    /// <summary>Countdown card before kick-off: my teams always (with the starting XIs); with no team set and alerts for all, matches kicking
+    /// off together are gathered into one card.</summary>
+    private void OnPrematch(FootballPrematch p)
+    {
+        if (!_s.FootballEnabled || !_s.FootballPrematch) return;
+        if (Football.IsFollowed(p.Match, _s.FootballTeams)) { _mgr.Submit(MoreCards.Prematch(p.Match, p.Home, p.Away)); UpdateBadge(); return; }
+        if (!string.IsNullOrWhiteSpace(_s.FootballTeams) || !_s.FootballAlertAll) return;
+        _preQueue.Add(p);
+        _preFlush ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _preFlush.Tick -= FlushPrematch; _preFlush.Tick += FlushPrematch;
+        _preFlush.Stop(); _preFlush.Start();
+    }
+
+    private void FlushPrematch(object? sender, EventArgs e)
+    {
+        _preFlush?.Stop();
+        if (_preQueue.Count == 0) return;
+        var q = _preQueue.ToList(); _preQueue.Clear();
+        _mgr.Submit(q.Count == 1 ? MoreCards.Prematch(q[0].Match, q[0].Home, q[0].Away) : MoreCards.PrematchGroup(q.Select(x => x.Match).ToList()));
+        UpdateBadge();
     }
 
     private void OnFootballAlert(MatchChange c)
@@ -541,22 +579,46 @@ public sealed class App : Application
     private void FxDemo()
     {
         var m = new FootballMatch("demo", "uefa.champions", "Liverpool", "LIV", 0xFFC8102E, 2, "Real Madrid", "RMA", 0xFFFFFFFF, 1, "in", "STATUS_IN_PROGRESS",
-            "67'", "67'", DateTime.UtcNow, Array.Empty<GoalInfo>(), Array.Empty<CardInfo>());
-        var cards = new List<IslandRequest>
+            "67'", "67'", DateTime.UtcNow, Array.Empty<GoalInfo>(), Array.Empty<CardInfo>(), "364", "86");
+        var pl = m with { LeagueId = "eng.1", Away = "Everton", AwayTag = "EVE", AwayArgb = 0xFF003399, AwayId = "368" };
+        var pre = pl with { State = "pre", StatusName = "STATUS_SCHEDULED", HomeScore = 0, AwayScore = 0, StartUtc = DateTime.UtcNow.AddMinutes(14).AddSeconds(32) };
+        TeamLineup Xi(string f, params string[] names) => new(f, names.Select((n, k) => new LineupPlayer(n, (k + 1).ToString(), "")).ToList());
+        var homeXi = Xi("4-3-3", "Alisson", "Alexander-Arnold", "Konate", "Van Dijk", "Robertson", "Mac Allister", "Gravenberch", "Szoboszlai", "Salah", "Gakpo", "Diaz");
+        var awayXi = Xi("4-2-3-1", "Pickford", "O'Brien", "Tarkowski", "Branthwaite", "Mykolenko", "Gueye", "Garner", "Ndiaye", "McNeil", "Doucoure", "Beto");
+        var ft = pl with { State = "post", StatusName = "STATUS_FULL_TIME", HomeScore = 3, AwayScore = 1, Goals = new[]
         {
-            new(IslandKind.Weather, 2, "demo:rain", 4, "18\u00B0C  Light rain", "Preview", Glyph: "\uD83C\uDF27", EmojiGlyph: true, Fx: new FxSpec(FxKind.Rain)),
-            new(IslandKind.Weather, 2, "demo:storm", 4, "16\u00B0C  Thunderstorm", "Preview", Glyph: "\u26C8", EmojiGlyph: true, Fx: new FxSpec(FxKind.Storm)),
-            new(IslandKind.Weather, 2, "demo:snow", 4, "-2\u00B0C  Snow", "Preview", Glyph: "\u2744", EmojiGlyph: true, Fx: new FxSpec(FxKind.Snow)),
-            new(IslandKind.Weather, 2, "demo:sun", 4, "31\u00B0C  Sunny", "Preview", Glyph: "\u2600", EmojiGlyph: true, Fx: new FxSpec(FxKind.Sun)),
-            new(IslandKind.Battery, 2, "demo:charge", 4, "Charging", "64% \u00B7 Preview", Progress: 0.64, Tint: Color.FromRgb(0x30, 0xD1, 0x58), Fx: new FxSpec(FxKind.Charge, 0.64)),
-            MoreCards.Thermal(new ThermalReading(78, 66, 64, 91, 1)),
-            MoreCards.Goal(m, new GoalInfo("Mohamed Salah", "67'", true, false, false)),
-            MoreCards.Goal(m with { LeagueId = "eng.1" }, new GoalInfo("Mohamed Salah", "67'", true, false, false)),
-            MoreCards.Goal(m with { LeagueId = "fifa.world", Home = "Egypt", HomeTag = "EGY", HomeArgb = 0xFFCE1126 }, new GoalInfo("Mohamed Salah", "90'+2'", true, false, true)),
+            new GoalInfo("Mohamed Salah", "12'", true, false, false), new GoalInfo("Beto", "40'", false, false, false),
+            new GoalInfo("Mohamed Salah", "67'", true, false, true), new GoalInfo("Cody Gakpo", "88'", true, false, false)
+        } };
+        var rows = new List<FootballMatch>
+        {
+            pl, ft with { Id = "d2", Home = "Arsenal", HomeTag = "ARS", HomeArgb = 0xFFEF0107, Away = "Chelsea", AwayTag = "CHE", AwayArgb = 0xFF034694, HomeScore = 1, AwayScore = 1 },
+            pre with { Id = "d3", Home = "Man City", HomeTag = "MCI", HomeArgb = 0xFF6CABDD, Away = "Tottenham", AwayTag = "TOT", AwayArgb = 0xFFF5F5F5 },
+            pre with { Id = "d4", Home = "Newcastle", HomeTag = "NEW", HomeArgb = 0xFFBBBBBB, Away = "Aston Villa", AwayTag = "AVL", AwayArgb = 0xFF95BFE5 },
+        };
+        var cards = new List<(IslandRequest Card, double Secs)>
+        {
+            (new(IslandKind.Weather, 2, "demo:rain", 4, "18\u00B0C  Light rain", "Preview", Glyph: "\uD83C\uDF27", EmojiGlyph: true, Fx: new FxSpec(FxKind.Rain)), 3.2),
+            (new(IslandKind.Weather, 2, "demo:storm", 4, "16\u00B0C  Thunderstorm", "Preview", Glyph: "\u26C8", EmojiGlyph: true, Fx: new FxSpec(FxKind.Storm)), 3.2),
+            (new(IslandKind.Weather, 2, "demo:snow", 4, "-2\u00B0C  Snow", "Preview", Glyph: "\u2744", EmojiGlyph: true, Fx: new FxSpec(FxKind.Snow)), 3),
+            (new(IslandKind.Battery, 2, "demo:charge", 4, "Charging", "64% \u00B7 Preview", Progress: 0.64, Tint: Color.FromRgb(0x30, 0xD1, 0x58), Fx: new FxSpec(FxKind.Charge, 0.64)), 3),
+            (MoreCards.Thermal(new ThermalReading(78, 66, 64, 91, 1)), 3),
+            (MoreCards.Prematch(pre, homeXi, awayXi), 4.5),
+            (MoreCards.Goal(m, new GoalInfo("Mohamed Salah", "67'", true, false, false)), 6),
+            (MoreCards.Goal(pl, new GoalInfo("Mohamed Salah", "67'", true, false, false)), 6),
+            (MoreCards.Goal(m with { LeagueId = "fifa.world", Home = "Egypt", HomeTag = "EGY", HomeArgb = 0xFFCE1126, HomeId = "" }, new GoalInfo("Mohamed Salah", "90'+2'", true, false, true)), 6),
+            (MoreCards.MatchUpdate(new MatchChange(ft, "fulltime")), 4),
+            (MoreCards.Scoreboard(Leagues.Find("eng.1"), rows, true, "", () => { }, false), 4.5),
         };
         int i = 0;
-        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.6) };
-        void Next() { if (i >= cards.Count) { t.Stop(); _mgr.Show(null, false); _island.Collapse(); return; } _mgr.Show(cards[i++] with { Seconds = 3.5 }, false); }
+        var t = new DispatcherTimer();
+        void Next()
+        {
+            if (i >= cards.Count) { t.Stop(); _mgr.Show(null, false); _island.Collapse(); return; }
+            var (c, secs) = cards[i++];
+            t.Interval = TimeSpan.FromSeconds(secs + 0.1);
+            _mgr.Show(c with { Seconds = secs }, false);
+        }
         t.Tick += (_, _) => Next();
         Next(); t.Start();
     }

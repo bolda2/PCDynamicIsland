@@ -12,6 +12,8 @@ namespace PCDynamicIsland.Modules;
 public sealed record FootballUpdated(IReadOnlyDictionary<string, IReadOnlyList<FootballMatch>> ByLeague, string Error);
 /// <summary>Something happened in a live match of a followed league (goal, red card, kick-off, half-time, full-time).</summary>
 public sealed record FootballAlert(MatchChange Change);
+/// <summary>A match of a followed league kicks off within the pre-match window (sent once per match), with the starting XIs if published.</summary>
+public sealed record FootballPrematch(FootballMatch Match, TeamLineup? Home, TeamLineup? Away);
 
 /// <summary>
 /// Live football from ESPN's public scoreboard feed (no account, no key). Only the selected leagues are requested: every 30 s while a match
@@ -29,6 +31,7 @@ public sealed class FootballModule : IIslandModule
     private readonly Dictionary<string, FootballMatch> _last = new();
     private volatile IReadOnlyDictionary<string, IReadOnlyList<FootballMatch>> _byLeague = new Dictionary<string, IReadOnlyList<FootballMatch>>();
     private readonly Dictionary<string, (DateTime At, List<TableRow> Rows)> _tables = new();
+    private readonly HashSet<string> _preSent = new();
 
     public IReadOnlyDictionary<string, IReadOnlyList<FootballMatch>> ByLeague => _byLeague;
     public string LastError { get; private set; } = "";
@@ -74,6 +77,8 @@ public sealed class FootballModule : IIslandModule
             var leagues = _ctx.Settings.FootballLeagues.ToArray();
             var result = new Dictionary<string, IReadOnlyList<FootballMatch>>();
             var changes = new List<MatchChange>();
+            var pre = new List<FootballMatch>();
+            int window = Math.Clamp(_ctx.Settings.FootballPrematchMinutes, 1, 120);
             string err = "";
             foreach (var id in leagues)
             {
@@ -89,19 +94,45 @@ public sealed class FootballModule : IIslandModule
                             changes.AddRange(Football.Diff(old, m));
                             _last[m.Id] = m;
                         }
-                    if (list.Any(m => m.Live || (m.State == "pre" && (m.StartUtc - DateTime.UtcNow).TotalMinutes < 15))) hot = true;
+                    var now = DateTime.UtcNow;
+                    // poll every 30 s from a little before the pre-match window, so the countdown fires on time
+                    if (list.Any(m => m.Live || (m.State == "pre" && (m.StartUtc - now).TotalMinutes < window + 15))) hot = true;
+                    if (_ctx.Settings.FootballPrematch)
+                        lock (_preSent)
+                            foreach (var m in list)
+                            {
+                                double mins = (m.StartUtc - now).TotalMinutes;
+                                if (m.State == "pre" && mins > 0.5 && mins <= window + 0.5 && _preSent.Add(m.Id)) pre.Add(m);
+                            }
                 }
                 catch (Exception ex) { err = "Couldn't reach the scores service"; Logger.Error($"Football {id} failed", ex); }
             }
             _byLeague = result; Loaded = true; LastError = result.Count == 0 ? err : "";
             _ctx.Bus.Publish(new FootballUpdated(result, LastError));
             foreach (var c in changes) _ctx.Bus.Publish(new FootballAlert(c));
+            foreach (var m in pre)
+            {
+                var xi = await LineupAsync(m.LeagueId, m.Id);
+                _ctx.Bus.Publish(new FootballPrematch(m, xi?.Home, xi?.Away));
+            }
         }
         finally
         {
             Interlocked.Exchange(ref _busy, 0);
             if (!_disposed) _timer?.Change(hot ? TimeSpan.FromSeconds(30) : TimeSpan.FromMinutes(10), Timeout.InfiniteTimeSpan);
         }
+    }
+
+    /// <summary>Starting XIs of one match (ESPN match summary); null when not published yet or unreachable.</summary>
+    public async Task<(TeamLineup Home, TeamLineup Away)?> LineupAsync(string leagueId, string eventId)
+    {
+        if (!eventId.All(char.IsDigit) || eventId.Length == 0) return null;
+        try
+        {
+            string json = await Http.GetStringAsync($"apis/site/v2/sports/soccer/{Uri.EscapeDataString(leagueId)}/summary?event={eventId}");
+            return Football.ParseLineups(json);
+        }
+        catch (Exception ex) { Logger.Error($"Line-ups {leagueId}/{eventId} failed", ex); return null; }
     }
 
     /// <summary>League table (cached 30 min); null while unavailable.</summary>

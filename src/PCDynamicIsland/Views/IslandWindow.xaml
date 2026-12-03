@@ -76,17 +76,23 @@
                     <!-- chips row: focus badge, battery, live network speed. Centered; the pill width is measured from this row, so nothing overlaps the art / visualizer. -->
                     <StackPanel x:Name="CompactChips" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"
                                 Visibility="Collapsed">
-                        <TextBlock x:Name="CompactBadge" Foreground="White" FontSize="13" FontWeight="SemiBold" Visibility="Collapsed" Margin="5,0"
-                                   FontFamily="Segoe UI Variable Text, Segoe UI" VerticalAlignment="Center"/>
-                        <StackPanel x:Name="BatteryChipPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="5,0" VerticalAlignment="Center">
-                            <TextBlock x:Name="BatteryChipIcon" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="White" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="BatteryChipText" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12.5" FontWeight="SemiBold" Foreground="White"
-                                       Margin="4,0,0,0" MinWidth="30" VerticalAlignment="Center"/>
-                        </StackPanel>
-                        <TextBlock x:Name="NetChipText" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12" Foreground="#E6FFFFFF" Visibility="Collapsed"
-                                   Margin="5,0" MinWidth="92" VerticalAlignment="Center">
-                            <Run x:Name="NetDnArrow" Text="&#x2193;" Foreground="#64D2FF" FontWeight="Bold"/><Run x:Name="NetDnVal" Text="0"/><Run x:Name="NetGap" Text="  "/><Run x:Name="NetUpArrow" Text="&#x2191;" Foreground="#30D158" FontWeight="Bold"/><Run x:Name="NetUpVal" Text="0"/>
-                        </TextBlock>
+                        <Border x:Name="BadgeCap" CornerRadius="10" Padding="5,1" Margin="2,0" VerticalAlignment="Center" Visibility="Collapsed">
+                            <TextBlock x:Name="CompactBadge" Foreground="White" FontSize="13" FontWeight="SemiBold"
+                                       FontFamily="Segoe UI Variable Display, Segoe UI" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center"/>
+                        </Border>
+                        <Border x:Name="BatCap" CornerRadius="10" Padding="5,1" Margin="2,0" VerticalAlignment="Center" Visibility="Collapsed">
+                            <StackPanel x:Name="BatteryChipPanel" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock x:Name="BatteryChipIcon" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="White" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="BatteryChipText" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="12.5" FontWeight="SemiBold" Foreground="White"
+                                           Typography.NumeralAlignment="Tabular" Margin="4,0,0,0" MinWidth="30" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="NetCap" CornerRadius="10" Padding="5,1" Margin="2,0" VerticalAlignment="Center" Visibility="Collapsed">
+                            <TextBlock x:Name="NetChipText" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="12" FontWeight="SemiBold" Foreground="#E6FFFFFF"
+                                       Typography.NumeralAlignment="Tabular" MinWidth="88" VerticalAlignment="Center">
+                                <Run x:Name="NetDnArrow" Text="&#x2193;" Foreground="#64D2FF" FontWeight="Bold"/><Run x:Name="NetDnVal" Text="0"/><Run x:Name="NetGap" Text="  "/><Run x:Name="NetUpArrow" Text="&#x2191;" Foreground="#30D158" FontWeight="Bold"/><Run x:Name="NetUpVal" Text="0"/>
+                            </TextBlock>
+                        </Border>
                     </StackPanel>
                     <v:VisualizerBars x:Name="CompactViz" Width="20" Height="16" HorizontalAlignment="Right"
                                       Margin="0,0,13,0" Visibility="Collapsed"/>
@@ -184,7 +190,9 @@
                       Visibility="Collapsed">
                     <!-- live card animation behind the content (weather, charging, heat, football) -->
                     <v:CardFx x:Name="CardFxBack" Visibility="Collapsed"/>
-                    <StackPanel Margin="16,12,16,10">
+                    <!-- broadcast-style match card (goal / update / pre-match / scoreboard); replaces the standard content below -->
+                    <v:MatchBoard x:Name="Board" Visibility="Collapsed"/>
+                    <StackPanel x:Name="WidgetContent" Margin="16,12,16,10">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="54"/>
@@ -229,6 +237,11 @@
                             <Border CornerRadius="2" Background="#33FFFFFF"/>
                             <Border x:Name="WidgetBarFill" CornerRadius="2" HorizontalAlignment="Left" Width="0"/>
                         </Grid>
+                    </StackPanel>
+                    <StackPanel x:Name="MatchBtns" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                Margin="0,10,14,0" Visibility="Collapsed">
+                        <Button x:Name="MatchBtn1" Style="{StaticResource PillBtn}" Height="26" MinWidth="52" Visibility="Collapsed"/>
+                        <Button x:Name="MatchBtn2" Style="{StaticResource PillBtn}" Height="26" MinWidth="52" Margin="6,0,0,0" Visibility="Collapsed"/>
                     </StackPanel>
                 </Grid>
 

@@ -40,6 +40,8 @@ public sealed class AppSettings
     public bool DockToTop { get; set; }                   // attach the island to the top edge of the screen (notch style)
     public LookRotationMode LookMode { get; set; } = LookRotationMode.EveryTrack;   // the island changes its look: every song / hour / day, or a fixed one
     public int LookIndex { get; set; }                    // the look used in Fixed mode (index into Looks.All)
+    public int CompactStyleMode { get; set; } = -1;       // resting pill style: -1 = rotate every 20 min, else a CompactStyle index
+    public bool AppAwareLook { get; set; } = true;        // the pill takes the colour and style of the app in front (brand colour or icon colour)
     // Calendar ("next meeting" from an iCal link; opt-in)
     [JsonIgnore] public string CalendarUrl { get => SecretProtector.Unprotect(CalendarUrlProtected); set => CalendarUrlProtected = SecretProtector.Protect(value); }
     public string CalendarUrlProtected { get; set; } = "";   // the secret iCal address, encrypted (DPAPI, current user)
@@ -53,6 +55,9 @@ public sealed class AppSettings
     public List<string> FootballLeagues { get; set; } = new() { "eng.1", "esp.1", "uefa.champions", "caf.champions" };
     public string FootballTeams { get; set; } = "";       // comma separated, e.g. "Liverpool, Real Madrid, Al Ahly"
     public bool FootballAlertAll { get; set; } = true;    // goals / kick-off / full-time of every match in the followed leagues (off = only my teams)
+    public bool FootballPrematch { get; set; } = true;    // countdown card before kick-off, with the starting XIs when published
+    public int FootballPrematchMinutes { get; set; } = 15;
+    public bool FootballPhotos { get; set; } = true;      // scorer photo (Wikipedia) / shirt picture (ESPN) on goal cards
     // Temperatures (Argus Monitor data API)
     public bool ThermalWidget { get; set; } = true;
     public int ThermalAlertC { get; set; } = 88;

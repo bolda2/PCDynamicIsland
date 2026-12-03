@@ -27,7 +27,11 @@ public partial class IslandWindow : Window, IIslandPresenter
     private ImageSource? _shownArt;
     private readonly SolidColorBrush _accent = new(Color.FromRgb(0x5A, 0xC8, 0xFA));
     private readonly SolidColorBrush _border = new(Color.FromArgb(0x70, 0x5A, 0xC8, 0xFA));
-    private double _winW = 112, _winH = 40;          // window size in DIPs at scale 1.0 (pill + 8)
+    // Fixed window canvas (DIPs at scale 1.0), big enough for the largest card plus the spring overshoot. The window is never resized
+    // during a transition: resizing a layered window shows the old frame at the new size for one frame (the "jump" between shapes).
+    // Fully transparent pixels of a layered window are click-through, so the unused area never blocks the desktop.
+    private const double CanvasW = 520, CanvasH = 410;
+    private double _winW = CanvasW, _winH = CanvasH;
     private readonly Dictionary<IslandMode, FrameworkElement> _panels;
     private readonly DispatcherTimer _progressTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly DispatcherTimer _vizTimer = new() { Interval = TimeSpan.FromMilliseconds(33) };
@@ -44,6 +48,15 @@ public partial class IslandWindow : Window, IIslandPresenter
     private IslandKind? _reportedWidget;
     private string? _badge;
     private readonly SolidColorBrush _barBrush = new(Color.FromRgb(0x5A, 0xC8, 0xFA));
+    private CompactStyle _cstyle = (CompactStyle)(-1);
+    private AppTheme? _appTheme; private Color? _appColor; private Color? _chromeColor;
+    private readonly DispatcherTimer _styleTimer = new() { Interval = TimeSpan.FromSeconds(30) };
+    private RotateTransform? _neonRot;
+    private LinearGradientBrush? _auroraBrush;
+    private string _imgKey = "";
+    private int _swapToken;
+    private bool _vizOnFrame;
+    private TimeSpan _vizLastFrame;
 
     private IslandLook _look = Looks.All[0];
     private double _ambientLevel = 0.75;
@@ -108,13 +121,11 @@ public partial class IslandWindow : Window, IIslandPresenter
         Pill.MouseLeftButtonDown += (_, e) => { _downPoint = e.GetPosition(this); _dragged = false; };
         Pill.MouseMove += Pill_MouseMove;
         Pill.MouseWheel += (_, e) => { PageScroll?.Invoke(e.Delta > 0 ? -1 : 1); e.Handled = true; };
-        WidgetBtn1.Click += (_, _) => { try { _widgetReq?.OnAction1?.Invoke(); } catch (Exception ex) { Logger.Error("Widget action failed", ex); } };
-        WidgetBtn2.Click += (_, _) =>
-        {
-            if (_widgetReq == null) return;
-            if (_widgetReq.Expandable) { _widgetExpanded = !_widgetExpanded; UpdateWidget(_widgetReq); Transition(IslandMode.Widget); }
-            else try { _widgetReq.OnAction2?.Invoke(); } catch (Exception ex) { Logger.Error("Widget action failed", ex); }
-        };
+        WidgetBtn1.Click += (_, _) => Action1Click();
+        WidgetBtn2.Click += (_, _) => Action2Click();
+        MatchBtn1.Click += (_, _) => Action1Click();
+        MatchBtn2.Click += (_, _) => Action2Click();
+        _styleTimer.Tick += (_, _) => ApplyCompactStyle();
         WidgetBarFill.Background = _barBrush;
         StatusText.TextTrimming = TextTrimming.CharacterEllipsis;
 
@@ -160,7 +171,123 @@ public partial class IslandWindow : Window, IIslandPresenter
         UpdateMedia(MediaInfo.Idle);
         ApplyAccent();
         ApplySettings();
+        _styleTimer.Start();
     }
+
+    private void Action1Click() { try { _widgetReq?.OnAction1?.Invoke(); } catch (Exception ex) { Logger.Error("Widget action failed", ex); } }
+
+    private void Action2Click()
+    {
+        if (_widgetReq == null) return;
+        if (_widgetReq.Expandable) { _widgetExpanded = !_widgetExpanded; UpdateWidget(_widgetReq); Transition(IslandMode.Widget); }
+        else try { _widgetReq.OnAction2?.Invoke(); } catch (Exception ex) { Logger.Error("Widget action failed", ex); }
+    }
+
+    // ------------------------------------------------------------------ compact styles
+    /// <summary>The resting pill changes its style every 20 minutes (or stays on the one chosen in Settings): classic, frosted glass,
+    /// a slowly turning neon ring, separate capsules per chip, an aurora tint, or minimal. Changes cross-fade, never pop.</summary>
+    public void ApplyCompactStyle()
+    {
+        bool app = _s.AppAwareLook && _s.CompactStyleMode < 0 && _appTheme != null;
+        var st = app ? _appTheme!.Style : CompactStyles.Current(_s.CompactStyleMode, DateTime.Now);
+        Color? col = _s.AppAwareLook ? _appColor : null;
+        if (st == _cstyle && col == _chromeColor) return;
+        bool first = (int)_cstyle < 0, styleChanged = st != _cstyle;
+        _cstyle = st; _chromeColor = col;
+        uint cap = st == CompactStyle.Capsules ? 0x1FFFFFFFu : 0u;
+        var capBrush = new SolidColorBrush(Color.FromArgb((byte)(cap >> 24), 0xFF, 0xFF, 0xFF)); capBrush.Freeze();
+        foreach (var b in new[] { BadgeCap, BatCap, NetCap }) { b.Background = capBrush; b.Padding = st == CompactStyle.Capsules ? new Thickness(8, 2, 8, 2) : new Thickness(5, 1, 5, 1); }
+        NetGap.Text = st == CompactStyle.Minimal ? " " : "  ";
+        if (_mode == IslandMode.Compact)
+        {
+            if (!first && styleChanged && !_effectsReduced)
+            {
+                // a soft dip while the new style takes over
+                var dip = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(520) };
+                dip.KeyFrames.Add(new EasingDoubleKeyFrame(0.35, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(200)), new SineEase()));
+                dip.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(520)), new SineEase()));
+                CompactPanel.BeginAnimation(OpacityProperty, dip);
+            }
+            ApplyPillChrome(true);
+        }
+        RefreshChips();
+    }
+
+    /// <summary>Background and edge of the pill: the compact style while resting, plain black (cards are designed on black) when expanded.</summary>
+    private void ApplyPillChrome(bool compact)
+    {
+        StopChromeMotion();
+        var c = _chromeColor ?? _accent.Color;
+        Brush bg = Brushes.Black; Brush edge = _border; double th = 1;
+        if (compact)
+            switch (_cstyle)
+            {
+                case CompactStyle.Classic when _chromeColor is { } ac:
+                    edge = Frozen(new SolidColorBrush(Color.FromArgb(0x66, ac.R, ac.G, ac.B)));
+                    break;
+                case CompactStyle.Glass:
+                    bg = Frozen(new LinearGradientBrush(Color.FromArgb(0xF5, 0x26, 0x26, 0x2C), Color.FromArgb(0xF5, 0x08, 0x08, 0x0A), 90));
+                    edge = Frozen(new LinearGradientBrush(Color.FromArgb(0x60, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF), 90));
+                    break;
+                case CompactStyle.Neon:
+                {
+                    var g = new LinearGradientBrush(new GradientStopCollection
+                    {
+                        new(Hue(c, 0, 0xE0), 0), new(Hue(c, 110, 0xC0), 0.3), new(Color.FromArgb(0x10, c.R, c.G, c.B), 0.5),
+                        new(Hue(c, -110, 0xC0), 0.75), new(Hue(c, 0, 0xE0), 1)
+                    }, new Point(0, 0), new Point(1, 1));
+                    _neonRot = new RotateTransform(0, 0.5, 0.5);
+                    g.RelativeTransform = _neonRot;
+                    edge = g; th = 1.4;
+                    if (!_effectsReduced)
+                        _neonRot.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(8)) { RepeatBehavior = RepeatBehavior.Forever });
+                    break;
+                }
+                case CompactStyle.Aurora:
+                {
+                    Color Mix(Color a, double k) => Color.FromRgb((byte)(a.R * k), (byte)(a.G * k), (byte)(a.B * k));
+                    _auroraBrush = new LinearGradientBrush(new GradientStopCollection
+                    {
+                        new(Mix(Hue(c, 0, 0xFF), 0.42), 0), new(Colors.Black, 0.55), new(Mix(Hue(c, 70, 0xFF), 0.34), 1)
+                    }, new Point(0, 0), new Point(1, 1));
+                    bg = _auroraBrush;
+                    edge = Frozen(new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF)));
+                    if (!_effectsReduced)
+                    {
+                        _auroraBrush.BeginAnimation(LinearGradientBrush.StartPointProperty, new PointAnimation(new Point(0, 0), new Point(1, 0), TimeSpan.FromSeconds(9))
+                            { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
+                        _auroraBrush.BeginAnimation(LinearGradientBrush.EndPointProperty, new PointAnimation(new Point(1, 1), new Point(0, 1), TimeSpan.FromSeconds(11))
+                            { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
+                    }
+                    break;
+                }
+                case CompactStyle.Minimal:
+                    edge = Brushes.Transparent; break;
+            }
+        Pill.Background = bg;
+        Pill.BorderBrush = edge;
+        Pill.BorderThickness = Docked ? new Thickness(th, 0, th, th) : new Thickness(th);
+    }
+
+    /// <summary>The app in front changed (app-aware look): the pill takes its colour and style, and a light in that colour sweeps once
+    /// around the edge so the change feels intentional rather than a glitch.</summary>
+    public void SetAppTheme(AppTheme theme, uint argb)
+    {
+        if (!_s.AppAwareLook) return;
+        _appTheme = theme;
+        _appColor = argb == 0 ? null : Color.FromRgb((byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);
+        var before = _chromeColor;
+        ApplyCompactStyle();
+        if (_mode == IslandMode.Compact && _chromeColor != before && _chromeColor is { } c && !_effectsReduced && IsVisible) PlayShimmer(c);
+    }
+
+    private void StopChromeMotion()
+    {
+        _neonRot?.BeginAnimation(RotateTransform.AngleProperty, null); _neonRot = null;
+        if (_auroraBrush != null) { _auroraBrush.BeginAnimation(LinearGradientBrush.StartPointProperty, null); _auroraBrush.BeginAnimation(LinearGradientBrush.EndPointProperty, null); _auroraBrush = null; }
+    }
+
+    private static T Frozen<T>(T f) where T : Freezable { f.Freeze(); return f; }
 
     private void OnDragOverPill(object sender, DragEventArgs e)
     {
@@ -240,9 +367,10 @@ public partial class IslandWindow : Window, IIslandPresenter
     }
 
     /// <summary>A light sweeps once around the edge as the island opens.</summary>
-    private void PlayShimmer()
+    private void PlayShimmer(Color? tint = null)
     {
-        if (!_look.Shimmer || _effectsReduced) return;
+        if (_effectsReduced || (tint == null && !_look.Shimmer)) return;
+        ShimB.Color = tint is { } t ? Color.FromArgb(0xE6, t.R, t.G, t.B) : Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF);
         var dur = TimeSpan.FromMilliseconds(950 / Speed);
         var begin = TimeSpan.FromMilliseconds(120 / Speed);
         void Sweep(GradientStop g, double from, double to) =>
@@ -332,7 +460,9 @@ public partial class IslandWindow : Window, IIslandPresenter
     protected override void OnClosed(EventArgs e)
     {
         if (_hwnd != IntPtr.Zero) for (int i = 1; i <= 4; i++) NativeMethods.UnregisterHotKey(_hwnd, i);
-        _progressTimer.Stop(); _vizTimer.Stop();
+        _progressTimer.Stop(); _vizTimer.Stop(); _styleTimer.Stop();
+        if (_vizOnFrame) { _vizOnFrame = false; CompositionTarget.Rendering -= VizFrame; }
+        StopChromeMotion();
         base.OnClosed(e);
     }
 
@@ -410,7 +540,9 @@ public partial class IslandWindow : Window, IIslandPresenter
         Pill.HorizontalAlignment = hz < 0 ? HorizontalAlignment.Left : hz > 0 ? HorizontalAlignment.Right : HorizontalAlignment.Center;
         Pill.VerticalAlignment = bottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
         Pill.Margin = new Thickness(hz < 0 ? 4 : 0, bottom ? 0 : Docked ? 0 : 4, hz > 0 ? 4 : 0, bottom ? 4 : 0);
-        Pill.BorderThickness = Docked ? new Thickness(1, 0, 1, 1) : new Thickness(1);
+        _cstyle = (CompactStyle)(-1);
+        ApplyCompactStyle();
+        ApplyPillChrome(_mode == IslandMode.Compact);
         ApplyCorners();
         CompactViz.Calm = _s.CalmLook;
         _idleOpacityKey = double.NaN;
@@ -447,9 +579,25 @@ public partial class IslandWindow : Window, IIslandPresenter
             case IslandKind.Timer:
             case IslandKind.Football:
             case IslandKind.Thermal:
-                _widgetExpanded = false; UpdateWidget(r); Transition(IslandMode.Widget); break;
+                if (_mode == IslandMode.Widget && _widgetReq != null && _widgetReq.Key != r.Key && !_effectsReduced) SwapWidget(r);
+                else { _widgetExpanded = false; UpdateWidget(r); Transition(IslandMode.Widget); }
+                break;
             default: Transition(IslandMode.Media); break;
         }
+    }
+
+    /// <summary>One card replaces another: the old content fades out, the island morphs to the new size, the new content fades in.</summary>
+    private void SwapWidget(IslandRequest r)
+    {
+        int token = ++_swapToken;
+        var outAnim = new DoubleAnimation(0, TimeSpan.FromMilliseconds(110 / Speed)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } };
+        outAnim.Completed += (_, _) =>
+        {
+            if (token != _swapToken) return;
+            _widgetExpanded = false; UpdateWidget(r); Transition(IslandMode.Widget);
+            WidgetPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220 / Speed)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
+        };
+        WidgetPanel.BeginAnimation(OpacityProperty, outAnim);
     }
 
     public void PresentMedia() => Transition(IslandMode.Media);
@@ -474,14 +622,9 @@ public partial class IslandWindow : Window, IIslandPresenter
         _mode = m; _lastTarget = target;
         if (modeChanged) ShowPanel(m);
 
-        double needW = target.Width + 8, needH = target.Height + 8;
-        // grow first so nothing is clipped (with room for the spring overshoot when expanding)
-        ApplyWindow(Math.Max(_winW, needW + 60), Math.Max(_winH, needH + 30));
+        if (modeChanged) { _swapToken++; ApplyPillChrome(m == IslandMode.Compact); }
         if (modeChanged && m != IslandMode.Compact && target.Width * target.Height > Pill.ActualWidth * Pill.ActualHeight + 1) PlayShimmer();
-        AnimatePill(target, () =>
-        {
-            if (_mode == m && _lastTarget == target) ApplyWindow(needW, needH);   // then shrink to fit
-        });
+        AnimatePill(target, () => { });
         UpdateIdleVisibility();
         UpdateTimers();
         ReportWidget();
@@ -509,6 +652,9 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void UpdateWidget(IslandRequest r)
     {
         _widgetReq = r; _widgetKind = r.Kind;
+        if (r.Match != null) { UpdateMatch(r); return; }
+        Board.Set(null, false, true);
+        Board.Visibility = Visibility.Collapsed; MatchBtns.Visibility = Visibility.Collapsed; WidgetContent.Visibility = Visibility.Visible;
         bool dual = r.Speeds != null;
         _widgetW = IslandLayout.WidgetWidth(dual ? "" : r.Title, r.Subtitle, r.Action1, r.Expandable ? "Collapse" : r.Action2, dual);
         WidgetPanel.Width = _widgetW;
@@ -558,6 +704,48 @@ public partial class IslandWindow : Window, IIslandPresenter
         if (hasBody) h += (_widgetExpanded ? Math.Min(150, 18 * Math.Max(2, WidgetCards.BodyLines(r.Body))) : 34) + 8;
         _widgetH = Math.Min(h, 250);
         WidgetPanel.Height = _widgetH;
+    }
+
+    /// <summary>Broadcast-style football card: the board draws everything, real buttons sit on top (Table / Expand / Line-ups).</summary>
+    private void UpdateMatch(IslandRequest r)
+    {
+        var v = r.Match!;
+        WidgetContent.Visibility = Visibility.Collapsed;
+        var (w, h) = MatchViewLayout.Size(v, _widgetExpanded);
+        _widgetW = w; _widgetH = h;
+        WidgetPanel.Width = w; WidgetPanel.Height = h;
+        Board.Width = w; Board.Height = h;
+        CardFxBack.Set(r.Fx is { } fx ? fx with { Live = false } : null, _effectsReduced);   // the board draws its own live dots
+        TileFx.Set(null, true);
+        Board.Set(v, _widgetExpanded, _effectsReduced);
+        LoadMatchImages(v);
+        string a2 = r.Expandable ? (_widgetExpanded ? "Collapse" : v.Kind == MatchViewKind.Prematch ? "Line-ups" : "Expand") : r.Action2;
+        MatchBtn1.Content = r.Action1; MatchBtn1.Visibility = string.IsNullOrEmpty(r.Action1) ? Visibility.Collapsed : Visibility.Visible;
+        MatchBtn2.Content = a2; MatchBtn2.Visibility = string.IsNullOrEmpty(a2) ? Visibility.Collapsed : Visibility.Visible;
+        bool any = MatchBtn1.Visibility == Visibility.Visible || MatchBtn2.Visibility == Visibility.Visible;
+        MatchBtns.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+        // pre-match: the button sits between the two formations; scoreboard: top right of the header
+        MatchBtns.HorizontalAlignment = v.Kind == MatchViewKind.Prematch ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+        MatchBtns.Margin = v.Kind == MatchViewKind.Prematch ? new Thickness(0, 96, 0, 0) : new Thickness(0, 10, 14, 0);
+    }
+
+    /// <summary>Crests and the scorer's photo arrive asynchronously; a newer card cancels older results.</summary>
+    private void LoadMatchImages(MatchView v)
+    {
+        var m = v.Match; if (m == null) return;
+        // same identity as the board's own reset key, so every card that resets the board also reloads its pictures
+        string key = $"{v.Kind}|{v.Tag}|{m.Id}|{m.HomeScore}-{m.AwayScore}|{v.League.Id}|{v.Rows.Count}|{v.Goal?.Scorer}|{m.HomeId}|{m.AwayId}";
+        if (key == _imgKey) return;
+        _imgKey = key;
+        if (v.Kind == MatchViewKind.Board) return;
+        async void Apply(System.Threading.Tasks.Task<BitmapSource?> t, Action<BitmapSource> set)
+        {
+            try { var b = await t; if (b != null && key == _imgKey) set(b); }
+            catch (Exception ex) { Logger.Info("Match image failed: " + ex.GetType().Name); }
+        }
+        Apply(FootballImages.LogoAsync(m.HomeId), b => Board.HomeLogo = b);
+        Apply(FootballImages.LogoAsync(m.AwayId), b => Board.AwayLogo = b);
+        if (v.Kind == MatchViewKind.Goal && v.Goal != null && _s.FootballPhotos) Apply(FootballImages.PlayerAsync(v.Goal, m), b => Board.Photo = b);
     }
 
     /// <summary>Small text in the compact pill (focus countdown). null clears it.</summary>
@@ -613,9 +801,9 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void RefreshChips()
     {
         bool b = _badge != null, bat = _batChip != null, net = _netChip != null, any = b || bat || net;
-        CompactBadge.Visibility = b ? Visibility.Visible : Visibility.Collapsed;
-        BatteryChipPanel.Visibility = bat ? Visibility.Visible : Visibility.Collapsed;
-        NetChipText.Visibility = net ? Visibility.Visible : Visibility.Collapsed;
+        BadgeCap.Visibility = b ? Visibility.Visible : Visibility.Collapsed;
+        BatCap.Visibility = bat ? Visibility.Visible : Visibility.Collapsed;
+        NetCap.Visibility = net ? Visibility.Visible : Visibility.Collapsed;
         CompactChips.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         double w = 0;
         if (any) { CompactChips.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); w = CompactChips.DesiredSize.Width; }
@@ -651,7 +839,8 @@ public partial class IslandWindow : Window, IIslandPresenter
         catch (Exception ex) { Logger.Error("Ambient artwork failed", ex); return null; }
     }
 
-    private void ApplyWindow(double w, double h) { _winW = w; _winH = h; Reposition(); }
+    /// <summary>The window keeps one fixed canvas size (see <see cref="CanvasW"/>); only the pill inside it changes shape.</summary>
+    private void ApplyWindow(double w, double h) { if (_winW == CanvasW && _winH == CanvasH) return; _winW = CanvasW; _winH = CanvasH; Reposition(); }
 
     private double Speed => Math.Clamp(_s.AnimationSpeed * (_effectsReduced ? AdaptivePolicy.ReducedSpeedFactor : 1.0), 0.3, 3.0);
 
@@ -685,10 +874,11 @@ public partial class IslandWindow : Window, IIslandPresenter
             panel.BeginAnimation(OpacityProperty, null);
             if (mode == m)
             {
+                bool wasShown = panel.Visibility == Visibility.Visible && panel.Opacity > 0.01;
                 panel.Visibility = Visibility.Visible;
-                panel.Opacity = 0;
-                var begin = TimeSpan.FromMilliseconds(130 / Speed);
-                panel.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(240 / Speed)) { BeginTime = begin });
+                if (!wasShown) panel.Opacity = 0;
+                var begin = TimeSpan.FromMilliseconds(70 / Speed);
+                panel.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(230 / Speed)) { BeginTime = begin, EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
                 // the content arrives in the look's own way
                 var sc = new ScaleTransform(1, 1); var tr = new TranslateTransform();
                 panel.RenderTransformOrigin = new Point(0.5, 0);
@@ -711,7 +901,14 @@ public partial class IslandWindow : Window, IIslandPresenter
                     }
                 }
             }
-            else panel.Visibility = Visibility.Collapsed;
+            else if (panel.Visibility == Visibility.Visible)
+            {
+                // cross-fade: the old content fades out while the island morphs, then collapses (unless it became current again)
+                var p = panel; var me = mode;
+                var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(120 / Speed)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } };
+                fade.Completed += (_, _) => { if (_mode != me) { p.BeginAnimation(OpacityProperty, null); p.Opacity = 0; p.Visibility = Visibility.Collapsed; } };
+                p.BeginAnimation(OpacityProperty, fade);
+            }
         }
         UpdateBackdropMotion();
     }
@@ -823,9 +1020,25 @@ public partial class IslandWindow : Window, IIslandPresenter
     {
         bool show = IsVisible;
         bool viz = show && _info.HasSession && _s.ShowVisualizer && !_effectsReduced && (_mode == IslandMode.Compact || _mode == IslandMode.Media);
-        if (viz) { _vizTimer.Interval = TimeSpan.FromMilliseconds(_info.IsPlaying ? 33 : 100); _vizTimer.Start(); }
+        // playing: in step with the screen's render clock, capped at 60 fps (smooth, and no extra cost on 144-260 Hz monitors);
+        // paused / stopped: a slow timer lets the bars settle
+        bool onFrame = viz && _info.IsPlaying;
+        if (onFrame != _vizOnFrame)
+        {
+            _vizOnFrame = onFrame;
+            if (onFrame) CompositionTarget.Rendering += VizFrame; else CompositionTarget.Rendering -= VizFrame;
+        }
+        if (viz && !onFrame) { _vizTimer.Interval = TimeSpan.FromMilliseconds(100); _vizTimer.Start(); }
         else _vizTimer.Stop();
         if (show && _mode == IslandMode.Media && _info.HasSession) _progressTimer.Start(); else _progressTimer.Stop();
+    }
+
+    private void VizFrame(object? s, EventArgs e)
+    {
+        var now = ((RenderingEventArgs)e).RenderingTime;
+        if ((now - _vizLastFrame).TotalMilliseconds < FrameGate.MinMs) return;
+        _vizLastFrame = now;
+        VizTick(s, e);
     }
 
     private void VizTick(object? s, EventArgs e)

@@ -380,6 +380,11 @@ public sealed class SettingsWindow : Window
             if (i <= 2) _s.LookMode = i == 0 ? LookRotationMode.EveryTrack : i == 1 ? LookRotationMode.Hourly : LookRotationMode.Daily;
             else { _s.LookMode = LookRotationMode.Fixed; _s.LookIndex = i - 3; }
         });
+        var styleItems = new List<string> { $"A new style every {CompactStyles.PeriodMinutes} minutes" };
+        styleItems.AddRange(CompactStyles.Names.Select(n => "Always: " + n));
+        Combo("Resting pill style (glass, neon ring, capsules, aurora, minimal)", styleItems, Math.Clamp(_s.CompactStyleMode + 1, 0, styleItems.Count - 1),
+            i => _s.CompactStyleMode = i - 1);
+        Toggle("App-aware look (the island takes the colour and style of the app you are using)", () => _s.AppAwareLook, v => _s.AppAwareLook = v);
         Toggle("Calm look (soft border, dimmed island while idle or paused, smoother visualizer)", () => _s.CalmLook, v => _s.CalmLook = v);
         Slider("Animation speed", 0.5, 2.0, 0.1, () => _s.AnimationSpeed, v => _s.AnimationSpeed = v, "{0:0.0}×");
         Group("Colour");
@@ -463,6 +468,9 @@ public sealed class SettingsWindow : Window
         Toggle("Live football (scores from ESPN's public feed)", () => _s.FootballEnabled, v => _s.FootballEnabled = v, "⚽");
         Toggle("Alert for every match in my competitions (off = only my teams below)", () => _s.FootballAlertAll, v => _s.FootballAlertAll = v);
         TextField("My teams (comma separated, e.g. Liverpool, Real Madrid, Al Ahly)", () => _s.FootballTeams, v => _s.FootballTeams = v.Trim(), false);
+        Toggle("Pre-match countdown with the starting line-ups (my teams; every match when no team is set)", () => _s.FootballPrematch, v => _s.FootballPrematch = v);
+        Slider("Countdown starts before kick-off", 5, 60, 5, () => _s.FootballPrematchMinutes, v => _s.FootballPrematchMinutes = (int)Math.Round(v), "{0:0} min");
+        Toggle("Scorer photo on goal cards (Wikipedia, else the shirt with their number)", () => _s.FootballPhotos, v => _s.FootballPhotos = v);
         Group("Competitions I follow");
         foreach (var lg in Leagues.All)
         {
