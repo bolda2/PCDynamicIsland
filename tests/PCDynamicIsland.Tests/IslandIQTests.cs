@@ -285,3 +285,47 @@ public class IslandIQTests
         Assert.Null(Personality.Spring(MotionPersonality.Default, true));
     }
 }
+
+public class LiveTickerTests
+{
+    private static FootballMatch M(string id, string league, string home, string tag, string clock = "67'", string state = "in", string status = "STATUS_IN_PROGRESS") =>
+        new(id, league, home, tag, 0xFFFF0000, 1, "Other " + id, "O" + id, 0xFF0000FF, 0, state, status, clock, "", new DateTime(2026, 12, 6, 15, 0, 0, DateTimeKind.Utc),
+            Array.Empty<GoalInfo>(), Array.Empty<CardInfo>());
+
+    [Fact]
+    public void My_match_first_then_the_other_live_matches_of_its_league()
+    {
+        var all = new[] { M("1", "eng.1", "Arsenal", "ARS"), M("2", "eng.1", "Liverpool", "LIV"), M("3", "esp.1", "Real Madrid", "RMA"), M("4", "eng.1", "Chelsea", "CHE", state: "post") };
+        var l = LiveTicker.Lineup(all, new[] { "esp.1", "eng.1" }, "Liverpool");
+        Assert.Equal(new[] { "2", "1" }, l.Select(m => m.Id));
+        // no team of mine live: the first followed league that has live matches
+        Assert.Equal(new[] { "3" }, LiveTicker.Lineup(all, new[] { "esp.1", "eng.1" }, "").Select(m => m.Id));
+        Assert.Empty(LiveTicker.Lineup(new[] { all[3] }, new[] { "eng.1" }, ""));
+    }
+
+    [Fact]
+    public void Matches_take_turns_and_mine_gets_two()
+    {
+        var t = new DateTime(2026, 12, 6, 15, 0, 0, DateTimeKind.Utc);
+        var seen = Enumerable.Range(0, 4).Select(i => LiveTicker.Index(3, true, t.AddSeconds(i * LiveTicker.SlotSeconds))).ToList();
+        Assert.Equal(2, seen.Count(x => x == 0));
+        Assert.Contains(1, seen); Assert.Contains(2, seen);
+        Assert.Equal(0, LiveTicker.Index(1, false, t));
+    }
+
+    [Theory]
+    [InlineData("67'", 0, "67'")]
+    [InlineData("67'", 2.5, "69'")]
+    [InlineData("44'", 5, "45'")]           // stoppage time comes from the feed
+    [InlineData("88'", 10, "90'")]
+    [InlineData("45'+2'", 3, "45'+2'")]
+    public void The_minute_ticks_between_polls(string clock, double minutes, string expected) =>
+        Assert.Equal(expected, LiveTicker.Clock(M("1", "eng.1", "A", "A", clock), TimeSpan.FromMinutes(minutes)));
+
+    [Fact]
+    public void Half_time_and_text()
+    {
+        Assert.Equal("HT", LiveTicker.Clock(M("1", "eng.1", "A", "A", "45'", status: "STATUS_HALFTIME"), TimeSpan.FromMinutes(3)));
+        Assert.Equal("LIV 1-0 O9 67'", LiveTicker.Text(M("9", "eng.1", "Liverpool", "LIV"), TimeSpan.Zero));
+    }
+}

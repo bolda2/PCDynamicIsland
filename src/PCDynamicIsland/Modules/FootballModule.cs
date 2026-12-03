@@ -18,7 +18,7 @@ public sealed record FootballPrematch(FootballMatch Match, TeamLineup? Home, Tea
 public sealed record FootballLineups(FootballMatch Match, TeamLineup Home, TeamLineup Away);
 
 /// <summary>
-/// Live football from ESPN's public scoreboard feed (no account, no key). Only the selected leagues are requested: every 30 s while a match
+/// Live football from ESPN's public scoreboard feed (no account, no key). Only the selected leagues are requested: every 20 s while a match
 /// of those leagues is live or kicks off within 15 minutes, every 10 minutes otherwise. Standings are fetched on demand and cached 30 min.
 /// </summary>
 public sealed class FootballModule : IIslandModule
@@ -132,7 +132,7 @@ public sealed class FootballModule : IIslandModule
         finally
         {
             Interlocked.Exchange(ref _busy, 0);
-            if (!_disposed) _timer?.Change(hot ? TimeSpan.FromSeconds(30) : TimeSpan.FromMinutes(10), Timeout.InfiniteTimeSpan);
+            if (!_disposed) _timer?.Change(hot ? TimeSpan.FromSeconds(20) : TimeSpan.FromMinutes(10), Timeout.InfiniteTimeSpan);
         }
     }
 

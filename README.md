@@ -191,3 +191,5 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Secret animations**: try clicking the island three times, flicking the mouse wheel on it, resting the cursor on it when idle,
   or being up at midnight.
 - **Scoreboard fix**: each team's own crest, no stray colour bars, start time for later matches, "+N more" inside the card.
+- **Live scores ticker**: the resting island shows the live score with the crest; your match and the other live matches of the same
+  league take turns every 6 seconds (yours twice as long), the minute ticks every second between polls (every 20 s while live).

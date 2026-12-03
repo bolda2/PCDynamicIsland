@@ -44,6 +44,7 @@ public sealed class AppSettings
     public int LookIndex { get; set; }                    // the look used in Fixed mode (index into Looks.All)
     public int CompactStyleMode { get; set; } = -1;       // resting pill style: -1 = rotate every 20 min, else a CompactStyle index
     public bool AppAwareLook { get; set; } = true;
+    public bool FootballTicker { get; set; } = true;      // live scores in the resting island, taking turns between the league's live matches
     public bool SmartGlowEnabled { get; set; } = true;    // light per activity, notification flash, charging breath, download sweep
     public bool DepthEffects { get; set; } = true;        // soft shadow, glass sheen, edge light, parallax under the cursor
     public bool MatchRefreshRate { get; set; } = true;    // up to 120 fps on fast screens while plugged in (60 on battery)

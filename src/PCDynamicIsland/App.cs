@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Collections.Generic;
 using System.Windows.Media;
@@ -68,6 +68,8 @@ public sealed class App : Application
     private readonly AwayDigest _playDigest = new();
     private readonly DispatcherTimer _awareTick = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly HashSet<string> _apptSeen = new();
+    private readonly DispatcherTimer _tickerTick = new() { Interval = TimeSpan.FromSeconds(1) };
+    private DateTime _fbPolledAt = DateTime.UtcNow;
     private DateTime? _callStart;
     private readonly List<string> _missed = new();
     private readonly DispatcherTimer _callTick = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -218,8 +220,8 @@ public sealed class App : Application
         _bus.Subscribe<HeatAnomaly>(h => UI(() => _mgr.Submit(MoreCards.Thermal(_thermal.Latest) with
         {
             Priority = 3, Key = "heat:" + h.App, Seconds = 9,
-            Title = $"{Math.Round(h.Temp)}° - {Math.Round(h.Temp - h.Usual)}° hotter than usual in {h.App}",
-            Subtitle = "Usually it's " + Math.Round(h.Usual) + "° here · dusty fans or blocked airflow?"
+            Title = $"{Math.Round(h.Temp)}Â° - {Math.Round(h.Temp - h.Usual)}Â° hotter than usual in {h.App}",
+            Subtitle = "Usually it's " + Math.Round(h.Usual) + "Â° here Â· dusty fans or blocked airflow?"
         })));
         _bus.Subscribe<DiskLow>(d => UI(() => _mgr.Submit(DiskCard(d))));
         _bus.Subscribe<NetProblem>(n => UI(() => _mgr.Submit(new IslandRequest(IslandKind.Notification, 3, "net:" + n.Issue, 10,
@@ -227,8 +229,10 @@ public sealed class App : Application
         _bus.Subscribe<NetBack>(b => UI(() => _mgr.Submit(new IslandRequest(IslandKind.Notification, 2, "netback:" + DateTime.Now.Ticks, 5,
             "Back online", $"The internet was gone for {Formatters.Duration(b.Down)}", Glyph: "\uE701"))));
         _bus.Subscribe<FootballLineups>(x => UI(() => { if (_s.FootballEnabled) { _mgr.Submit(MoreCards.Prematch(x.Match, x.Home, x.Away) with { Title = "Line-ups are out", Priority = 3 }); Play(Cue.Whistle); } }));
+        _tickerTick.Tick += (_, _) => UpdateBadge();
         _bus.Subscribe<FootballUpdated>(_ => UI(() =>
         {
+            _fbPolledAt = DateTime.UtcNow;
             if (_island.IsShowingWidget(IslandKind.Football) && !_fbTable) _island.RefreshWidget(FootballCard());
             UpdateBadge();
         }));
@@ -438,6 +442,7 @@ public sealed class App : Application
             case "football": _mgr.Show(BuildCard(IslandKind.Football), true); break;
             case "thermal": _mgr.Show(BuildCard(IslandKind.Thermal), false); break;
             case "fx-demo": FxDemo(); break;
+            case "ticker": _island.Collapse(); DemoCompact(); break;
             case "summary": _mgr.Show(BuildCard(IslandKind.Summary), false); break;
             case "discord": _mgr.Show(BuildCard(IslandKind.Discord), true); break;
             case "note": OpenQuickInput(); break;
@@ -588,16 +593,29 @@ public sealed class App : Application
             // meeting timer: the calendar's title when a meeting is on now, else "On call"; elapsed time beside it
             var meeting = _calendar.Configured ? _calendar.Upcoming(3).FirstOrDefault(o => o.Start <= DateTime.Now && o.End > DateTime.Now) : null;
             string label = meeting != null ? Formatters.Truncate(meeting.Summary, 16) : "On call";
-            acts.Add(new LiveActivity("call", $"{label} {Formatters.Clock(DateTime.UtcNow - cs)}", -1, 0xFFFF453A, Glyph: "🎙", Pulse: true, Opens: IslandKind.Discord));
+            acts.Add(new LiveActivity("call", $"{label} {Formatters.Clock(DateTime.UtcNow - cs)}", -1, 0xFFFF453A, Glyph: "ðŸŽ™", Pulse: true, Opens: IslandKind.Discord));
         }
-        if (_focusBadge != null) acts.Add(new LiveActivity("focus", _focusBadge, -1, 0xFF5AC8FA, Glyph: "🎯", Opens: IslandKind.Focus));
-        if (_timer.Running) acts.Add(new LiveActivity("timer", Formatters.Clock(_timer.Remaining(now)), 1 - _timer.Fraction(now), 0xFFFF9F0A, Glyph: "⏱", Opens: IslandKind.Timer));
-        if (_s.FootballEnabled && LiveBadgeMatch() is { } lm)
-            acts.Add(new LiveActivity("match:" + lm.Id, $"{lm.HomeTag} {lm.HomeScore}-{lm.AwayScore} {lm.AwayTag}", -1, lm.HomeArgb, Crest(lm), true, IslandKind.Football, "⚽"));
+        if (_focusBadge != null) acts.Add(new LiveActivity("focus", _focusBadge, -1, 0xFF5AC8FA, Glyph: "ðŸŽ¯", Opens: IslandKind.Focus));
+        if (_timer.Running) acts.Add(new LiveActivity("timer", Formatters.Clock(_timer.Remaining(now)), 1 - _timer.Fraction(now), 0xFFFF9F0A, Glyph: "â±", Opens: IslandKind.Timer));
+        if (_s.FootballEnabled && _s.FootballTicker)
+        {
+            // live scores ticker: my match and the other live matches of its league take turns, the minute ticks between polls
+            var lineup = LiveTicker.Lineup(AllMatches().ToList(), _s.FootballLeagues, _s.FootballTeams);
+            if (lineup.Count > 0)
+            {
+                bool mineFirst = Football.IsFollowed(lineup[0], _s.FootballTeams);
+                var lm = lineup[LiveTicker.Index(lineup.Count, mineFirst, now)];
+                acts.Add(new LiveActivity("match", LiveTicker.Text(lm, now - _fbPolledAt), -1, lm.HomeArgb, Crest(lm), true, IslandKind.Football, "âš½"));
+            }
+            bool tick = lineup.Count > 0;
+            if (tick && !_tickerTick.IsEnabled) _tickerTick.Start(); else if (!tick && _tickerTick.IsEnabled) _tickerTick.Stop();
+        }
+        else if (_s.FootballEnabled && LiveBadgeMatch() is { } lm)
+            acts.Add(new LiveActivity("match:" + lm.Id, $"{lm.HomeTag} {lm.HomeScore}-{lm.AwayScore} {lm.AwayTag}", -1, lm.HomeArgb, Crest(lm), true, IslandKind.Football, "âš½"));
         if (_s.FootballEnabled && _s.FootballPrematch && PrematchBadgeMatch() is { } pm)
         {
             double mins = (pm.StartUtc - now).TotalMinutes, win = Math.Clamp(_s.FootballPrematchMinutes, 1, 120);
-            acts.Add(new LiveActivity("pre:" + pm.Id, $"{pm.HomeTag}\u2013{pm.AwayTag} {Math.Max(1, Math.Ceiling(mins))}m", Math.Clamp(1 - mins / win, 0, 1), Leagues.Find(pm.LeagueId).Argb, Crest(pm), false, IslandKind.Football, "⚽"));
+            acts.Add(new LiveActivity("pre:" + pm.Id, $"{pm.HomeTag}\u2013{pm.AwayTag} {Math.Max(1, Math.Ceiling(mins))}m", Math.Clamp(1 - mins / win, 0, 1), Leagues.Find(pm.LeagueId).Argb, Crest(pm), false, IslandKind.Football, "âš½"));
         }
         bool meetingDim = false;
         if (_calendar.Configured)
@@ -606,19 +624,19 @@ public sealed class App : Application
             if (n.Count > 0)
             {
                 double mins = (n[0].Start - DateTime.Now).TotalMinutes;
-                if (mins is > 0 and <= 15) acts.Add(new LiveActivity("meet", $"{Math.Ceiling(mins)}m", 1 - mins / 15, 0xFFFF375F, Glyph: "📅", Opens: IslandKind.Calendar));
-                else if (mins <= 0 && n[0].End > DateTime.Now) { acts.Add(new LiveActivity("meet", "now", -1, 0xFFFF375F, Glyph: "📅", Opens: IslandKind.Calendar)); meetingDim = true; }
+                if (mins is > 0 and <= 15) acts.Add(new LiveActivity("meet", $"{Math.Ceiling(mins)}m", 1 - mins / 15, 0xFFFF375F, Glyph: "ðŸ“…", Opens: IslandKind.Calendar));
+                else if (mins <= 0 && n[0].End > DateTime.Now) { acts.Add(new LiveActivity("meet", "now", -1, 0xFFFF375F, Glyph: "ðŸ“…", Opens: IslandKind.Calendar)); meetingDim = true; }
             }
         }
         // match day: my team plays later today -> a quiet reminder with the kick-off time (lowest priority)
         if (_s.FootballEnabled && !string.IsNullOrWhiteSpace(_s.FootballTeams)
             && AllMatches().Where(m => m.State == "pre" && m.StartUtc.ToLocalTime().Date == DateTime.Today && Football.IsFollowed(m, _s.FootballTeams)).OrderBy(m => m.StartUtc).FirstOrDefault() is { } md
             && (md.StartUtc - now).TotalMinutes > Math.Clamp(_s.FootballPrematchMinutes, 1, 120))
-            acts.Add(new LiveActivity("matchday:" + md.Id, $"{md.HomeTag}\u2013{md.AwayTag} {md.StartUtc.ToLocalTime():HH:mm}", -1, Leagues.Find(md.LeagueId).Argb, Crest(md), false, IslandKind.Football, "⚽"));
+            acts.Add(new LiveActivity("matchday:" + md.Id, $"{md.HomeTag}\u2013{md.AwayTag} {md.StartUtc.ToLocalTime():HH:mm}", -1, Leagues.Find(md.LeagueId).Argb, Crest(md), false, IslandKind.Football, "âš½"));
         if (_voice != null)
         {
             var talk = _voice.Speakers.FirstOrDefault();
-            acts.Add(new LiveActivity("discord", talk?.Name ?? $"{_voice.Members.Count} in call", -1, 0xFF5865F2, talk?.AvatarUrl ?? "", talk != null, IslandKind.Discord, "🎧"));
+            acts.Add(new LiveActivity("discord", talk?.Name ?? $"{_voice.Members.Count} in call", -1, 0xFF5865F2, talk?.AvatarUrl ?? "", talk != null, IslandKind.Discord, "ðŸŽ§"));
         }
         var (badge, bubble) = LiveActivities.Split(acts);
         bool dim = badge?.Id == "focus" ? _focusDim : badge?.Id == "meet" && meetingDim;
@@ -686,7 +704,7 @@ public sealed class App : Application
             {
                 System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(NotesPath)!);
                 System.IO.File.AppendAllText(NotesPath, $"{DateTime.Now:yyyy-MM-dd HH:mm}  {text}{Environment.NewLine}");
-                _mgr.Submit(new IslandRequest(IslandKind.Notification, 2, "note:" + DateTime.Now.Ticks, 4, "Note saved", Formatters.Truncate(text, 60), Glyph: ""));
+                _mgr.Submit(new IslandRequest(IslandKind.Notification, 2, "note:" + DateTime.Now.Ticks, 4, "Note saved", Formatters.Truncate(text, 60), Glyph: "îœ‹"));
             }
             catch (Exception ex) { Logger.Error("Saving note failed", ex); }
         };
@@ -737,14 +755,14 @@ public sealed class App : Application
             _mgr.Submit(WelcomeBackCard(_playDigest.Headline(), lines, "") with
             {
                 Key = "played:" + DateTime.Now.Ticks,
-                Title = "While you were playing" + (played.TotalMinutes >= 1 ? " · " + Formatters.Duration(played) : ""),
+                Title = "While you were playing" + (played.TotalMinutes >= 1 ? " Â· " + Formatters.Duration(played) : ""),
                 Glyph = "\uE7FC",
             });
             _playDigest.Clear();
         }
     }
 
-    /// <summary>A message with a time in it ("tomorrow at 8", "الخميس الساعة 9 بالليل") offers to add it to your calendar or remind you.</summary>
+    /// <summary>A message with a time in it ("tomorrow at 8", "Ø§Ù„Ø®Ù…ÙŠØ³ Ø§Ù„Ø³Ø§Ø¹Ø© 9 Ø¨Ø§Ù„Ù„ÙŠÙ„") offers to add it to your calendar or remind you.</summary>
     private void SuggestAppointment(NotificationPosted n)
     {
         var a = AppointmentParser.Find(n.Title + " " + n.Message, DateTime.Now);
@@ -778,13 +796,13 @@ public sealed class App : Application
         bool running = _s.FocusGuardEnabled && _s.FocusTimer && _focusSnap is { Run: FocusRun.Running, Phase: FocusPhase.Work };
         if (!FocusGuard.ShouldNudge(a.Process, running, DateTime.UtcNow, _guardNudges)) return;
         _mgr.Submit(new IslandRequest(IslandKind.Notification, 2, "guard:" + a.Process, 5, $"Still focusing? {Formatters.Clock(_focusSnap!.Remaining)} left",
-            $"{a.Theme.Name} can wait - you're doing great", Glyph: ""));
+            $"{a.Theme.Name} can wait - you're doing great", Glyph: "îŸ"));
     }
 
     // ------------------------------------------------------------------ things the island does by itself
     private IslandRequest BreakCard(TimeSpan streak) => new(IslandKind.Timer, 2, "break:" + DateTime.Now.ToString("HHmm"), 12,
         "Time for a short break", $"{Formatters.Duration(streak)} without a pause - stand up, look far away, drink water",
-        Glyph: "", Action1: "5 min break", OnAction1: () => { StartTimer(TimeSpan.FromMinutes(5)); _mgr.Show(null, false); _island.Collapse(); },
+        Glyph: "îŸ¯", Action1: "5 min break", OnAction1: () => { StartTimer(TimeSpan.FromMinutes(5)); _mgr.Show(null, false); _island.Collapse(); },
         Action2: "Later", OnAction2: () => { _assist.SnoozeBreak(TimeSpan.FromMinutes(15)); _mgr.Show(null, false); _island.Collapse(); });
 
     private IslandRequest MorningCard()
@@ -796,7 +814,7 @@ public sealed class App : Application
         int rem = _reminders.Pending.Count(r => r.Due.Date == local.Date);
         var lines = MorningBrief.Lines(_weather.Latest, meetings, mine, rem, local);
         return new IslandRequest(IslandKind.Weather, 2, "morning:" + local.ToString("yyyyMMdd"), 14, MorningBrief.Greeting(local), lines[0],
-            Glyph: "☀", EmojiGlyph: true, Body: string.Join("\n", lines.Skip(1)), Expandable: lines.Count > 3,
+            Glyph: "â˜€", EmojiGlyph: true, Body: string.Join("\n", lines.Skip(1)), Expandable: lines.Count > 3,
             Fx: new FxSpec(local.Hour < 8 ? FxKind.Sun : FxKind.Cloud));
     }
 
@@ -808,7 +826,7 @@ public sealed class App : Application
         Play(Cue.Pop);
         _island.Glow(Color.FromRgb(0x0A, 0x84, 0xFF), GlowKind.Sweep);
         _mgr.Submit(new IslandRequest(IslandKind.Shelf, 2, "dl:" + d.Path, 9, Formatters.Truncate(name, 38),
-            $"{Downloads.Kind(d.Path)} · {Formatters.Size(d.Size)} · downloaded" + (_s.ShelfEnabled ? " · drag it from the icon" : ""), Glyph: "",
+            $"{Downloads.Kind(d.Path)} Â· {Formatters.Size(d.Size)} Â· downloaded" + (_s.ShelfEnabled ? " Â· drag it from the icon" : ""), Glyph: "î¢–",
             Action1: "Open", OnAction1: () => Launch(d.Path, null),
             Action2: "Show", OnAction2: () => Launch("explorer.exe", $"/select,\"{d.Path}\""), Progress: 1, Tint: Color.FromRgb(0x0A, 0x84, 0xFF)));
     }
@@ -848,7 +866,7 @@ public sealed class App : Application
         _away = false;
         if (!_awayDigest.Any) return;
         var lines = _awayDigest.Lines();
-        string took = a.Duration.TotalMinutes >= 1 ? " · " + Formatters.Duration(a.Duration) : "";
+        string took = a.Duration.TotalMinutes >= 1 ? " Â· " + Formatters.Duration(a.Duration) : "";
         _mgr.Submit(WelcomeBackCard(_awayDigest.Headline(), lines, took));
         Play(Cue.Welcome);
         _awayDigest.Clear();
@@ -874,7 +892,7 @@ public sealed class App : Application
             {
                 var lines = _missed.ToList(); _missed.Clear();
                 _mgr.Submit(new IslandRequest(IslandKind.Summary, 3, "missed:" + DateTime.Now.Ticks, 12,
-                    "While you were on the call", lines[0] + (dur.TotalMinutes >= 1 ? $"  ·  call {Formatters.Duration(dur)}" : ""),
+                    "While you were on the call", lines[0] + (dur.TotalMinutes >= 1 ? $"  Â·  call {Formatters.Duration(dur)}" : ""),
                     Glyph: "\uE81C", Body: string.Join("\n", lines.Skip(1))));
             }
         }
@@ -895,7 +913,7 @@ public sealed class App : Application
                 return true;
             case ClipKind.Otp:
                 string spaced = c.Value.Length == 6 ? c.Value[..3] + " " + c.Value[3..] : c.Value;
-                _mgr.Submit(new IslandRequest(IslandKind.Clipboard, 3, "clip:otp:" + c.Value, 20, spaced, "Verification code · copied, ready to paste",
+                _mgr.Submit(new IslandRequest(IslandKind.Clipboard, 3, "clip:otp:" + c.Value, 20, spaced, "Verification code Â· copied, ready to paste",
                     Glyph: "\uE72E", Action1: "Copy code", OnAction1: () => { try { _clip.CopyAgain(c.Value); } catch { } }));
                 return true;
             case ClipKind.Tracking:
@@ -911,7 +929,7 @@ public sealed class App : Application
                     var rate = await SmartServices.EgpRateAsync(c.Extra);
                     if (rate == null) return;
                     _mgr.Submit(new IslandRequest(IslandKind.Clipboard, 2, key, 8, $"{c.Value} {c.Extra}  {SmartClip.Convert(amount, rate.Value)}",
-                        $"1 {c.Extra} = {rate.Value:0.##} EGP · today's rate", Glyph: "\uE8C7"));
+                        $"1 {c.Extra} = {rate.Value:0.##} EGP Â· today's rate", Glyph: "\uE8C7"));
                 }
                 Convert();
                 return true;
@@ -933,7 +951,7 @@ public sealed class App : Application
     }
 
     private IslandRequest HabitCard(HabitSuggestion h) => new(IslandKind.Launcher, 2, "habit:" + h.Title + DateTime.Now.Hour, 12, h.Title,
-        string.Join(" · ", h.Apps.Select(a => a.Name)), Glyph: "\uE7C4",
+        string.Join(" Â· ", h.Apps.Select(a => a.Name)), Glyph: "\uE7C4",
         Action1: "Open all", OnAction1: () => { foreach (var a in h.Apps) Launch(a.Path, null); _mgr.Show(null, false); _island.Collapse(); },
         Action2: "Not now", OnAction2: () => { _mgr.Show(null, false); _island.Collapse(); });
 
@@ -942,7 +960,7 @@ public sealed class App : Application
         Action1: "Start", OnAction1: () => { _focus.Toggle(); _mgr.Show(null, false); _island.Collapse(); },
         Action2: "Not now", OnAction2: () => { _mgr.Show(null, false); _island.Collapse(); });
 
-    private IslandRequest DiskCard(DiskLow d) => new(IslandKind.SystemStats, 3, "disk:" + d.Drive, 12, $"{d.Drive} is almost full · {Formatters.Size(d.Free)} left",
+    private IslandRequest DiskCard(DiskLow d) => new(IslandKind.SystemStats, 3, "disk:" + d.Drive, 12, $"{d.Drive} is almost full Â· {Formatters.Size(d.Free)} left",
         d.OldDownloads > 500L * 1024 * 1024 ? $"Downloads holds {Formatters.Size(d.OldDownloads)} you haven't opened in a month" : "Storage settings can clean temporary files",
         Glyph: "\uEDA2", Action1: "Downloads", OnAction1: () => Launch(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"), null),
         Action2: "Clean up", OnAction2: () => Launch("ms-settings:storagesense", null));
@@ -1131,34 +1149,34 @@ public sealed class App : Application
                 new(4, "CHE", "Chelsea", 14, 27, 9, "363"), new(5, "AVL", "Aston Villa", 14, 24, 4, "362"), new(6, "NEW", "Newcastle", 14, 23, 5, "361"),
                 new(7, "TOT", "Tottenham", 14, 21, 6, "367"), new(8, "EVE", "Everton", 14, 18, -2, "368"),
             }, () => { }), 4.5),
-            (new IslandRequest(IslandKind.Clipboard, 3, "demo:otp", 4, "482 913", "Verification code · copied, ready to paste", Glyph: "\uE72E", Action1: "Copy code"), 4),
+            (new IslandRequest(IslandKind.Clipboard, 3, "demo:otp", 4, "482 913", "Verification code Â· copied, ready to paste", Glyph: "\uE72E", Action1: "Copy code"), 4),
             (new IslandRequest(IslandKind.Clipboard, 3, "demo:meet", 4, "Zoom link copied", "https://us02web.zoom.us/j/88123456789", Glyph: "\uE8AA", Action1: "Join"), 4),
             (HabitCard(new HabitSuggestion("Gaming night?", new[] { ("Spotify", ""), ("Discord", ""), ("VALORANT", "") })), 4),
-            (new IslandRequest(IslandKind.Summary, 3, "demo:missed", 4, "While you were on the call", "⚽ LIV 2-1 EVE · Mohamed Salah 67'  ·  call 42m",
-                Glyph: "\uE81C", Body: "🔔 Omar: are you coming tonight?"), 4.5),
+            (new IslandRequest(IslandKind.Summary, 3, "demo:missed", 4, "While you were on the call", "âš½ LIV 2-1 EVE Â· Mohamed Salah 67'  Â·  call 42m",
+                Glyph: "\uE81C", Body: "ðŸ”” Omar: are you coming tonight?"), 4.5),
             (new IslandRequest(IslandKind.Volume, 3, "demo:vol", 3, "Speakers", "", 0.64), 2.2),
             (new IslandRequest(IslandKind.Notification, 2, "n:Outlook|Sara|Report", 4, "Sara Ahmed", "The Q4 report is attached", Glyph: "\uE715", Tint: Color.FromRgb(0x0A, 0x84, 0xFF), Motion: "slide"), 3),
             (new IslandRequest(IslandKind.Notification, 2, "n:reminder|Reminder|Stand-up", 4, "Reminder", "Stand-up in 5 minutes", Glyph: "\uEA8F", Tint: Color.FromRgb(0xFF, 0x9F, 0x0A), Motion: "swing"), 3),
             (new IslandRequest(IslandKind.Notification, 2, "n:Windows Security|Threat", 4, "Threat blocked", "A file was blocked and removed", Glyph: "\uE7BA", Tint: Color.FromRgb(0xFF, 0x45, 0x3A), Motion: "shake"), 3),
             (new IslandRequest(IslandKind.Notification, 2, "n:Telegram|Mido", 3, "Mido", "sent a sticker", Glyph: "\uE8BD", Tint: Color.FromRgb(0x30, 0xD1, 0x58), Shape: IslandShape.Mini), 3),
             (new IslandRequest(IslandKind.Summary, 2, "appt:demo", 6, "Add to calendar?", "Tomorrow 20:00 \u00B7 from Omar", Glyph: "\uE787",
-                Body: "نتقابل بكرة الساعة 8 بالليل عند الكافيه", Action1: "Add", Action2: "Remind me", Motion: "swing"), 4),
+                Body: "Ù†ØªÙ‚Ø§Ø¨Ù„ Ø¨ÙƒØ±Ø© Ø§Ù„Ø³Ø§Ø¹Ø© 8 Ø¨Ø§Ù„Ù„ÙŠÙ„ Ø¹Ù†Ø¯ Ø§Ù„ÙƒØ§ÙÙŠÙ‡", Action1: "Add", Action2: "Remind me", Motion: "swing"), 4),
             (DeviceCards.Connected("Headphones (WH-1000XM5 Stereo)", null, null), 1.8),
             (DeviceCards.Connected("Headphones (WH-1000XM5 Stereo)", 82, false), 3.2),
             (new IslandRequest(IslandKind.Notification, 2, "n:WhatsApp|Omar|are you coming tonight?", 4, "Omar", "are you coming tonight?", Glyph: "\uE8BD"), 3.5),
             (new IslandRequest(IslandKind.Notification, 3, "demo:net", 4, "Internet is down", NetDoctor.Explain(NetIssue.IspDown, 0), Glyph: "\uF384"), 4),
-            (WelcomeBackCard("4 notifications · 1 goal · 1 download", new[] { "WhatsApp ×3 · Omar: are you coming tonight?", "Discord · Sara: gg",
-                "⚽ LIV 2-1 EVE · Mohamed Salah 67'", "📥 PCDynamicIsland-win-x64-v0.7.6.zip" }, " · 23m"), 5),
+            (WelcomeBackCard("4 notifications Â· 1 goal Â· 1 download", new[] { "WhatsApp Ã—3 Â· Omar: are you coming tonight?", "Discord Â· Sara: gg",
+                "âš½ LIV 2-1 EVE Â· Mohamed Salah 67'", "ðŸ“¥ PCDynamicIsland-win-x64-v0.7.6.zip" }, " Â· 23m"), 5),
             (MorningCard(), 4.5),
             (BreakCard(TimeSpan.FromMinutes(52)), 4),
-            (new IslandRequest(IslandKind.Shelf, 2, "dl:demo", 4, "PCDynamicIsland-win-x64-v0.6.0.zip", "Archive · 73.5 MB · downloaded · drag it from the icon", Glyph: "",
+            (new IslandRequest(IslandKind.Shelf, 2, "dl:demo", 4, "PCDynamicIsland-win-x64-v0.6.0.zip", "Archive Â· 73.5 MB Â· downloaded Â· drag it from the icon", Glyph: "î¢–",
                 Action1: "Open", Action2: "Show"), 4),
             (DemoVoice(0), 5.5),
             (SummaryCard(new DaySummary(DateTime.Today, new[]
             {
                 new AppUsage("chrome", "Chrome", 154, 0xFF4285F4), new AppUsage("code", "VS Code", 96, 0xFF007ACC), new AppUsage("discord", "Discord", 51, 0xFF5865F2),
                 new AppUsage("spotify", "Spotify", 38, 0xFF1DB954), new AppUsage("valorant-win64-shipping", "VALORANT", 27, 0xFFFF4655)
-            }, 366, 3, 75, "6h 06m on screen · mostly Chrome")), 5),
+            }, 366, 3, 75, "6h 06m on screen Â· mostly Chrome")), 5),
         };
         int i = 0;
         var t = new DispatcherTimer();
@@ -1218,16 +1236,29 @@ public sealed class App : Application
     private void DemoCompact()
     {
         // the clock counts down and the score changes: the digits roll like an odometer
-        int left = 4 * 60 + 32, n = 0;
-        _island.SetCompactBadge("⏱ 4:32", false);
-        var bubble = new LiveActivity("demo-match", "LIV 2-1 EVE", -1, 0xFFC8102E, FootballMatch.LogoUrl("364"), true, IslandKind.Football, "⚽");
+        // the live-scores ticker: three live matches of the league take turns, the minute ticks
+        var t0 = DateTime.UtcNow; int n = 0;
+        var demo = new[]
+        {
+            new FootballMatch("t1", "eng.1", "Liverpool", "LIV", 0xFFC8102E, 2, "Everton", "EVE", 0xFF003399, 1, "in", "STATUS_IN_PROGRESS", "67'", "", t0, Array.Empty<GoalInfo>(), Array.Empty<CardInfo>(), "364", "368"),
+            new FootballMatch("t2", "eng.1", "Arsenal", "ARS", 0xFFEF0107, 0, "Chelsea", "CHE", 0xFF034694, 0, "in", "STATUS_IN_PROGRESS", "52'", "", t0, Array.Empty<GoalInfo>(), Array.Empty<CardInfo>(), "359", "363"),
+            new FootballMatch("t3", "eng.1", "Man City", "MCI", 0xFF6CABDD, 3, "Tottenham", "TOT", 0xFFF5F5F5, 2, "in", "STATUS_IN_PROGRESS", "88'", "", t0, Array.Empty<GoalInfo>(), Array.Empty<CardInfo>(), "382", "367"),
+        };
+        void Ticker()
+        {
+            var m = demo[(n / 3) % demo.Length];
+            _island.SetCompactBadge(LiveTicker.Text(m, TimeSpan.FromMinutes(n % 3 == 2 ? 1 : 0)), false);
+            SetBadgeIcon(FootballMatch.LogoUrl(m.HomeId));
+        }
+        Ticker();
+        var bubble = new LiveActivity("demo-match", "LIV 2-1 EVE", -1, 0xFFC8102E, FootballMatch.LogoUrl("364"), true, IslandKind.Football, "âš½");
         SetBubble(bubble);
         _island.SetPrivacy(true, true, "Discord", "Camera");
         var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         t.Tick += (_, _) =>
         {
-            n++; left--;
-            _island.SetCompactBadge($"⏱ {left / 60}:{left % 60:00}", false);
+            n++;
+            Ticker();
             if (n == 3) SetBubble(bubble with { Text = "LIV 3-1 EVE" });
             if (n < 9) return;
             t.Stop(); _island.SetPrivacy(_privMic && _s.PrivacyIndicator, _privCam && _s.PrivacyIndicator, "", ""); UpdateBadge();
