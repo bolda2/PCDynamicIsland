@@ -569,6 +569,12 @@ public sealed class SettingsWindow : Window
 
         // ---------------- Smart features
         Section("Smart features", "", "When the island opens by itself, notifications and battery-friendly behaviour.");
+        Toggle("Quiet during calls (while the microphone is in use only meetings, timers, reminders and warnings pop up)", () => _s.AutoQuietOnCall, v => _s.AutoQuietOnCall = v);
+        Slider("Suggest a break after (0 = never)", 0, 120, 5, () => _s.BreakMinutes, v => _s.BreakMinutes = (int)Math.Round(v), "{0:0} min");
+        Toggle("Morning brief (first use each morning: weather, meetings, matches, reminders)", () => _s.MorningBriefEnabled, v => _s.MorningBriefEnabled = v);
+        Toggle("Finished downloads (open, show in folder, or drag the file straight out of the island)", () => _s.DownloadCards, v => _s.DownloadCards = v);
+        Toggle("Quick note / reminder box (Ctrl+Alt+N: \"10m stretch\", \"18:30 call mum\" or just a note)", () => _s.QuickInput, v => _s.QuickInput = v);
+        Toggle("Focus guard (one gentle nudge when a chat or game app opens during a focus session)", () => _s.FocusGuardEnabled, v => _s.FocusGuardEnabled = v);
         Toggle("Evening recap (time per app and focus sessions; counted only on this PC)", () => _s.UsageSummary, v => _s.UsageSummary = v);
         Slider("Recap time", 17, 23, 1, () => _s.SummaryHour, v => _s.SummaryHour = (int)Math.Round(v), "{0:00}:00");
         Toggle("Smart expansion (open by itself for new songs, notifications and alerts)", () => _s.SmartExpansion, v => _s.SmartExpansion = v);

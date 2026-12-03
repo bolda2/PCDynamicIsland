@@ -22,6 +22,12 @@ public sealed class MatchBoard : FrameworkElement
     private double _t;
     private TimeSpan _last, _lastDraw;
     private ImageSource? _photo, _homeLogo, _awayLogo;
+    private readonly Dictionary<string, ImageSource> _teamLogos = new();
+
+    /// <summary>Crest of any team (scoreboard rows); kept across refreshes.</summary>
+    public void SetTeamLogo(string teamId, ImageSource img) { _teamLogos[teamId] = img; if (!_running) UpdateRunning(); InvalidateVisual(); }
+    public bool HasTeamLogo(string teamId) => _teamLogos.ContainsKey(teamId);
+    private ImageSource? Logo(string id) => id.Length > 0 && _teamLogos.TryGetValue(id, out var i) ? i : null;
     private double _photoAt = -1;
 
     private static readonly Dictionary<uint, SolidColorBrush> Brushes = new();
@@ -154,7 +160,7 @@ public sealed class MatchBoard : FrameworkElement
     /// <summary>The TV score bug: competition tab | home block | score box | away block | clock tab. <paramref name="reveal"/> wipes it in.</summary>
     private void ScoreBug(DrawingContext dc, MatchView v, FootballMatch m, double cx, double y, double reveal, int rollSide, double roll, double flash)
     {
-        const double H = 32, Tab = 34, Team = 82, Score = 74, Clock = 58;
+        const double H = 34, Tab = 34, Team = 92, Score = 72, Clock = 54;
         double total = Tab + Team + Score + Team + Clock, x = cx - total / 2;
         if (reveal <= 0) return;
         dc.PushClip(new RectangleGeometry(new Rect(x - 1, y - 2, (total + 2) * OutCubic(reveal), H + 4)));
@@ -171,9 +177,14 @@ public sealed class MatchBoard : FrameworkElement
             dc.DrawRectangle(new LinearGradientBrush(Color.FromRgb((byte)(col >> 16), (byte)(col >> 8), (byte)col),
                 Color.FromRgb((byte)((Shade(col, 0.72) >> 16) & 0xFF), (byte)((Shade(col, 0.72) >> 8) & 0xFF), (byte)(Shade(col, 0.72) & 0xFF)), 90), null, new Rect(bx, y, Team, H));
             uint tc = MatchViewLayout.DarkText(col) ? 0xFF111111 : White;
-            double lx = home ? bx + 6 : bx + Team - 26;
-            if (logo != null) { dc.DrawEllipse(B(0x40FFFFFF), null, new Point(lx + 10, y + H / 2), 11.5, 11.5); Img(dc, logo, new Rect(lx + 1, y + 7, 18, 18)); }
-            double tx = logo != null ? (home ? bx + 30 + (Team - 30) / 2 : bx + (Team - 30) / 2) : bx + Team / 2;
+            double lx = home ? bx + 5 : bx + Team - 33;
+            if (logo != null)
+            {
+                // the crest is the star of the block: big, on a light disc so dark crests still read on the team colour
+                dc.DrawEllipse(B(0xF2FFFFFF), new Pen(B(0x33000000), 1), new Point(lx + 14, y + H / 2), 14, 14);
+                Img(dc, logo, new Rect(lx + 2.5, y + H / 2 - 11.5, 23, 23));
+            }
+            double tx = logo != null ? (home ? bx + 36 + (Team - 36) / 2 : bx + (Team - 36) / 2) : bx + Team / 2;
             TextMid(dc, tag, 14.5, tx, y + H / 2, 800, tc);
         }
         Block(x + Tab, m.HomeArgb, m.HomeTag, _homeLogo, true);
@@ -277,6 +288,14 @@ public sealed class MatchBoard : FrameworkElement
         }
         else TextMid(dc, MatchViewLayout.Initials(g?.Scorer ?? ""), 17, cx, cy, 800, MatchViewLayout.DarkText(teamC) ? 0xFF111111 : White);
         dc.DrawGeometry(null, new Pen(B(teamC), 3) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, Arc(new Point(cx, cy), r, OutCubic(P(1.9, 0.7))));
+        var crest = home ? _homeLogo : _awayLogo;
+        double cb = OutBack(P(2.25, 0.4));
+        if (crest != null && cb > 0)
+        {
+            var bc = new Point(cx + r * 0.78, cy + r * 0.72); double br = 11.5 * cb;
+            dc.DrawEllipse(B(0xFFFFFFFF), new Pen(B(teamC), 2), bc, br, br);
+            Img(dc, crest, new Rect(bc.X - br * 0.78, bc.Y - br * 0.78, br * 1.56, br * 1.56));
+        }
         dc.Pop();
 
         double tx = 92 + (1 - OutCubic(P(1.85, 0.5))) * 26;
@@ -312,8 +331,56 @@ public sealed class MatchBoard : FrameworkElement
             lx = x + 24;
         }
         dc.DrawText(lbl, new Point(lx, y + 12 - lbl.Height / 2));
-        TextAt(dc, v.Detail, 12.5, x + cw + 10, y + 3, 500, Dim, w - (x + cw + 10) - 16, display: false);
+        if (!MatchViewLayout.HasTimeline(v)) TextAt(dc, v.Detail, 12.5, x + cw + 10, y + 3, 500, Dim, w - (x + cw + 10) - 16, display: false);
+        else TextAt(dc, $"{m.Home} v {m.Away}", 12, x + cw + 10, y + 4, 500, Faint, w - (x + cw + 10) - 16, display: false);
         dc.Pop();
+        if (MatchViewLayout.HasTimeline(v)) DrawTimeline(dc, m, w, v.Tag == "halftime" ? 45 : 90);
+    }
+
+    /// <summary>The match as a line from 0' to the end: goals as dots in the scoring team's colour (home above with the scorer's
+    /// surname, away below), red cards as small red cards. The line draws itself, then the events pop in one by one.</summary>
+    private void DrawTimeline(DrawingContext dc, FootballMatch m, double w, double end)
+    {
+        double x0 = 22, x1 = w - 22, y = 110;
+        double draw = OutCubic(P(0.55, 0.7));
+        if (draw <= 0) return;
+        var events = m.Goals.Select(g => (Min: MatchViewLayout.MinuteOf(g.Minute), Home: g.ForHome, Label: g.Scorer.Split(' ', StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "", Red: false))
+            .Concat(m.RedCards.Select(c => (Min: MatchViewLayout.MinuteOf(c.Minute), Home: c.ForHome, Label: "", Red: true)))
+            .Where(e => e.Min >= 0).OrderBy(e => e.Min).ToList();
+        double span = Math.Max(end, events.Count > 0 ? events.Max(e => e.Min) : end);
+        double X(double min) => x0 + (x1 - x0) * Math.Clamp(min / span, 0, 1);
+        dc.DrawRoundedRectangle(B(0x33FFFFFF), null, new Rect(x0, y - 1.5, (x1 - x0) * draw, 3), 1.5, 1.5);
+        foreach (double mark in end >= 90 ? new double[] { 0, 45, 90 } : new double[] { 0, 45 })
+        {
+            if (X(mark) > x0 + (x1 - x0) * draw + 1) continue;
+            dc.DrawRectangle(B(0x59FFFFFF), null, new Rect(X(mark) - 0.75, y - 4, 1.5, 8));
+            TextAt(dc, mark == 0 ? "KO" : mark + "'", 8.5, X(mark), y + (mark == 45 ? -15 : 6), 600, Faint, 0, 0, display: false);
+        }
+        double lastHomeX = -99, lastAwayX = -99;
+        for (int i = 0; i < events.Count; i++)
+        {
+            var e = events[i];
+            double a = OutBack(P(1.0 + i * 0.12, 0.35));
+            if (a <= 0) continue;
+            double x = X(e.Min);
+            uint col = e.Home ? m.HomeArgb : m.AwayArgb;
+            dc.PushOpacity(Math.Min(1, a));
+            if (e.Red)
+            {
+                dc.PushTransform(new RotateTransform(-10, x, y));
+                dc.DrawRoundedRectangle(B(0xFFE5243B), new Pen(B(0xFF000000), 1), new Rect(x - 3.5, y - 5 * a, 7, 10 * a), 1.5, 1.5);
+                dc.Pop();
+            }
+            else
+            {
+                dc.DrawEllipse(B(0xFF000000), null, new Point(x, y), 6.5 * a, 6.5 * a);
+                dc.DrawEllipse(B(col), new Pen(B(0xE6FFFFFF), 1.2), new Point(x, y), 5 * a, 5 * a);
+                // labels alternate sides by team and skip when they'd overlap the previous one of that side
+                if (e.Home && x - lastHomeX > 46) { TextAt(dc, e.Label, 9.5, x, y - 21, 650, Dim, 70, 0, false); lastHomeX = x; }
+                else if (!e.Home && x - lastAwayX > 46) { TextAt(dc, e.Label, 9.5, x, y + 8, 650, Dim, 70, 0, false); lastAwayX = x; }
+            }
+            dc.Pop();
+        }
     }
 
     private void DrawPrematch(DrawingContext dc, MatchView v, double w)
@@ -337,10 +404,15 @@ public sealed class MatchBoard : FrameworkElement
         void Team(bool home)
         {
             string name = home ? m.Home : m.Away; uint col = home ? m.HomeArgb : m.AwayArgb; var logo = home ? _homeLogo : _awayLogo;
-            double lx = home ? 16 - slide : w - 16 - 30 + slide;
-            if (logo != null) Img(dc, logo, new Rect(lx, y, 30, 30));
-            else { dc.DrawEllipse(B(col), null, new Point(lx + 15, y + 15), 14, 14); TextMid(dc, home ? m.HomeTag : m.AwayTag, 9, lx + 15, y + 15, 800, MatchViewLayout.DarkText(col) ? 0xFF111111 : White); }
-            double nx = home ? lx + 40 : lx - 10;
+            double lx = home ? 12 - slide : w - 12 - 40 + slide, ly = y - 6;
+            if (logo != null)
+            {
+                double pop = 0.85 + 0.15 * OutBack(P(0.25, 0.5));
+                dc.DrawEllipse(B(Alpha(col, 0.35)), null, new Point(lx + 20, ly + 20), 21 * pop, 21 * pop);
+                Img(dc, logo, new Rect(lx + 20 - 18 * pop, ly + 20 - 18 * pop, 36 * pop, 36 * pop));
+            }
+            else { dc.DrawEllipse(B(col), null, new Point(lx + 20, ly + 20), 18, 18); TextMid(dc, home ? m.HomeTag : m.AwayTag, 10, lx + 20, ly + 20, 800, MatchViewLayout.DarkText(col) ? 0xFF111111 : White); }
+            double nx = home ? lx + 48 : lx - 8;
             TextAt(dc, name, 16.5, nx, y + 3, 750, White, w / 2 - 70, home ? -1 : 1);
             double barW = (w / 2 - 70) * OutCubic(P(0.5, 0.6));
             dc.DrawRoundedRectangle(B(col), null, new Rect(home ? nx : nx - barW, y + 30, barW, 3), 1.5, 1.5);
@@ -414,9 +486,13 @@ public sealed class MatchBoard : FrameworkElement
             dc.DrawRoundedRectangle(B(m.HomeArgb), null, new Rect(x0 + 4, y + 4, 3.5, 16), 1.5, 1.5);
             dc.DrawRoundedRectangle(B(m.AwayArgb), null, new Rect(stripR - 7.5, y + 4, 3.5, 16), 1.5, 1.5);
             double cx = (x0 + stripR) / 2;
-            double nameW = cx - 38 - (x0 + 14) - 4;
-            TextAt(dc, m.Home, 12.5, x0 + 14, y + 3, 600, White, nameW);
-            TextAt(dc, m.Away, 12.5, stripR - 14, y + 3, 600, White, nameW, 1);
+            var hl = Logo(m.HomeId); var al = Logo(m.AwayId);
+            double hx = x0 + 14, ax = stripR - 14;
+            if (hl != null) { Img(dc, hl, new Rect(hx - 2, y + 3, 18, 18)); hx += 20; }
+            if (al != null) { Img(dc, al, new Rect(ax - 16, y + 3, 18, 18)); ax -= 20; }
+            double nameW = cx - 38 - hx - 4;
+            TextAt(dc, m.Home, 12.5, hx, y + 3, 600, White, nameW);
+            TextAt(dc, m.Away, 12.5, ax, y + 3, 600, White, nameW, 1);
             dc.DrawRoundedRectangle(B(0xFF0B0B0E), null, new Rect(cx - 32, y + 2, 64, 20), 6, 6);
             string center = m.State == "pre" ? (pre ? MatchViewLayout.Countdown(m.StartUtc, DateTime.UtcNow) : m.StartUtc.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture))
                 : $"{m.HomeScore}  –  {m.AwayScore}";

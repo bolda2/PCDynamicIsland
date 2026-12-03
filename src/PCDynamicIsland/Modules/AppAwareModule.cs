@@ -10,7 +10,7 @@ using PCDynamicIsland.Core;
 namespace PCDynamicIsland.Modules;
 
 /// <summary>The app in front changed: its theme and the resolved accent colour (brand colour, else from the app's icon).</summary>
-public sealed record AppThemeChanged(AppTheme Theme, uint Argb);
+public sealed record AppThemeChanged(AppTheme Theme, uint Argb, string Process = "");
 
 /// <summary>
 /// App-aware look. Listens for foreground-window changes (one WinEvent hook, no polling), waits until the user settles on a window
@@ -34,7 +34,7 @@ public sealed class AppAwareModule : IIslandModule
         {
             _settle = new DispatcherTimer(DispatcherPriority.Background, ctx.Dispatcher) { Interval = TimeSpan.FromMilliseconds(450) };
             _settle.Tick += (_, _) => { _settle!.Stop(); Check(); };
-            _proc = (_, _, _, _, _, _, _) => { if (_ctx.Settings.AppAwareLook) { _settle!.Stop(); _settle.Start(); } };
+            _proc = (_, _, _, _, _, _, _) => { _settle!.Stop(); _settle.Start(); };
             _hook = NativeMethods.SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _proc, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
             if (_hook == IntPtr.Zero) Logger.Info("App-aware look: foreground hook unavailable");
             Check();
@@ -43,7 +43,6 @@ public sealed class AppAwareModule : IIslandModule
 
     private void Check()
     {
-        if (!_ctx.Settings.AppAwareLook) return;
         try
         {
             var hwnd = NativeMethods.GetForegroundWindow();
@@ -56,7 +55,7 @@ public sealed class AppAwareModule : IIslandModule
             _current = name;
             var theme = AppThemes.For(name);
             uint argb = theme.Argb != 0 ? theme.Argb : IconColour(p, name);
-            _ctx.Bus.Publish(new AppThemeChanged(theme, argb));
+            _ctx.Bus.Publish(new AppThemeChanged(theme, argb, name));
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
         catch (Exception ex) { Logger.Error("App-aware look failed", ex); }

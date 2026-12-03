@@ -23,7 +23,7 @@ public static class ProfileLogic
         nameof(AppSettings.OffsetX), nameof(AppSettings.OffsetY), nameof(AppSettings.VlcPasswordProtected), nameof(AppSettings.VlcPassword),
         nameof(AppSettings.VlcPort), nameof(AppSettings.FavoriteColors), nameof(AppSettings.LauncherItems), nameof(AppSettings.UpdateRepo),
         nameof(AppSettings.BraveTokenProtected), nameof(AppSettings.BraveBridgePort), nameof(AppSettings.BraveBridgeEnabled),
-        nameof(AppSettings.DiscordEnabled), nameof(AppSettings.DiscordClientId), nameof(AppSettings.DiscordTokenExpiryUtc),
+        nameof(AppSettings.QuietSize), nameof(AppSettings.MorningShownDay), nameof(AppSettings.DiscordEnabled), nameof(AppSettings.DiscordClientId), nameof(AppSettings.DiscordTokenExpiryUtc),
         nameof(AppSettings.WeatherLocation), nameof(AppSettings.WeatherWidget), nameof(AppSettings.ClipboardPreview),
         nameof(AppSettings.WindowsNotifications), nameof(AppSettings.UpdateCheckOnStart), nameof(AppSettings.UpdateLastCheckUtc), nameof(AppSettings.UpdateCheckIntervalHours), nameof(AppSettings.UpdateIncludePrereleases)
     };

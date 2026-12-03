@@ -20,7 +20,7 @@ public sealed record MatchView(MatchViewKind Kind, League League, FootballMatch?
 /// <summary>Sizes of the match card (pure, testable).</summary>
 public static class MatchViewLayout
 {
-    public const double Width = 440, BoardRowH = 28, BoardHeader = 46, XiLineH = 15.5;
+    public const double Width = 404, BoardRowH = 28, BoardHeader = 46, XiLineH = 15.5;
     public const int BoardCollapsedRows = 3, BoardMaxRows = 10;
 
     public static int BoardRows(MatchView v, bool expanded) => Math.Min(v.Rows.Count, expanded ? BoardMaxRows : BoardCollapsedRows);
@@ -28,10 +28,22 @@ public static class MatchViewLayout
     public static (double W, double H) Size(MatchView v, bool expanded) => v.Kind switch
     {
         MatchViewKind.Goal => (Width, 128),
-        MatchViewKind.Update => (Width, 100),
+        MatchViewKind.Update => (Width, HasTimeline(v) ? 136 : 100),
         MatchViewKind.Prematch => (Width, expanded && HasLineups(v) ? 132 + 30 + XiLineH * 11 : 132),
         _ => (Width, BoardHeader + Math.Max(1, BoardRows(v, expanded)) * BoardRowH + 12),
     };
+
+    /// <summary>Half-time / full-time cards draw the match as a timeline of goals and red cards.</summary>
+    public static bool HasTimeline(MatchView v) => v.Tag is "halftime" or "fulltime" && v.Match is { } m && (m.Goals.Count > 0 || m.RedCards.Count > 0);
+
+    /// <summary>Minute for the timeline: "67'" -> 67, "90'+2'" -> 92, "45+1" -> 46; unknown -> -1.</summary>
+    public static double MinuteOf(string clock)
+    {
+        double total = 0; bool any = false;
+        foreach (var part in clock.Replace("'", "").Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            if (double.TryParse(part, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)) { total += v; any = true; }
+        return any ? total : -1;
+    }
 
     public static bool HasLineups(MatchView v) => v.HomeXI is { XI.Count: > 0 } || v.AwayXI is { XI.Count: > 0 };
 

@@ -54,6 +54,8 @@ public sealed class App : Application
     private ThermalModule _thermal = null!;
     private UsageModule _usage = null!;
     private DiscordVoiceModule _discord = null!;
+    private AutoAssistModule _assist = null!;
+    private bool _onCall;
     private VoiceRoom? _voice;
     private int _fbLeague; private bool _fbTable;
     private List<TableRow>? _fbRows; private string _fbRowsLeague = "";
@@ -87,12 +89,12 @@ public sealed class App : Application
         _clip = new ClipboardModule(); _focus = new FocusTimerModule();
         _sysStats = new SystemStatsModule(); _privacy = new PrivacyModule(); _reminders = new ReminderModule();
         _update = new UpdateModule(); _adaptive = new AdaptiveModule(); _gpu = new GpuStatsModule(); _bright = new BrightnessModule(); _mouse = new MouseBatteryModule(); _headset = new HeadsetBatteryModule();
-        _calendar = new CalendarModule(); _lyrics = new LyricsModule(); _football = new FootballModule(); _thermal = new ThermalModule(); var appAware = new AppAwareModule(); _usage = new UsageModule(); _discord = new DiscordVoiceModule();
+        _calendar = new CalendarModule(); _lyrics = new LyricsModule(); _football = new FootballModule(); _thermal = new ThermalModule(); var appAware = new AppAwareModule(); _usage = new UsageModule(); _discord = new DiscordVoiceModule(); _assist = new AutoAssistModule();
         _arbiter = new MediaArbiter(_bus);
         _arbiter.Register(SpotifyModule.ProviderId, spotify);
         _arbiter.Register(VlcModule.ProviderId, vlc);
         _arbiter.Register(BraveBridgeModule.ProviderId, brave);
-        _modules = new IIslandModule[] { spotify, vlc, brave, volume, toast, _battery, _network, _weather, _clip, _focus, _sysStats, _privacy, _reminders, _adaptive, _update, _gpu, _bright, _mouse, _headset, _calendar, _lyrics, _football, _thermal, appAware, _usage, _discord };
+        _modules = new IIslandModule[] { spotify, vlc, brave, volume, toast, _battery, _network, _weather, _clip, _focus, _sysStats, _privacy, _reminders, _adaptive, _update, _gpu, _bright, _mouse, _headset, _calendar, _lyrics, _football, _thermal, appAware, _usage, _discord, _assist };
 
         _island = new IslandWindow(_s, _arbiter) { PeakProvider = volume.GetPeak, AppPeakProvider = volume.GetPeakFor };
         _mgr = new SmartExpansionManager(_s, _island);
@@ -101,6 +103,7 @@ public sealed class App : Application
         _island.ActiveWidgetChanged += k => _bus.Publish(new WidgetVisibility(k));
         _island.PageScroll += CyclePage;
         _island.FocusHotkey += () => { if (_s.FocusTimer) _focus.Toggle(); };
+        _island.QuickInputHotkey += OpenQuickInput;
         _island.FileDragEnter += () => { if (!_island.IsShowingWidget(IslandKind.Shelf)) _mgr.Show(ShelfCard(true), true); };
         _island.FilesDropped += OnFilesDropped;
         _island.DragOutProvider = k => k == IslandKind.Shelf && _shelf.Count > 0 ? new DataObject(DataFormats.FileDrop, _shelf.Items.ToArray()) : null;
@@ -149,9 +152,13 @@ public sealed class App : Application
         }));
         _bus.Subscribe<FootballAlert>(a => UI(() => OnFootballAlert(a.Change)));
         _bus.Subscribe<FootballPrematch>(p => UI(() => OnPrematch(p)));
-        _bus.Subscribe<AppThemeChanged>(a => UI(() => _island.SetAppTheme(a.Theme, a.Argb)));
+        _bus.Subscribe<AppThemeChanged>(a => UI(() => { _island.SetAppTheme(a.Theme, a.Argb); GuardFocus(a); }));
         _bus.Subscribe<SummaryDue>(d => UI(() => _mgr.Submit(SummaryCard(d.Summary))));
         _bus.Subscribe<DiscordVoiceChanged>(d => UI(() => OnVoice(d)));
+        _bus.Subscribe<BreakDue>(b => UI(() => _mgr.Submit(BreakCard(b.Streak))));
+        _bus.Subscribe<MorningDue>(_ => UI(() => _mgr.Submit(MorningCard())));
+        _bus.Subscribe<DownloadFinished>(d => UI(() => OnDownload(d)));
+        _mgr.Gate = r => !_onCall || !_s.AutoQuietOnCall || CallQuiet.Allows(r);
         _bus.Subscribe<FootballUpdated>(_ => UI(() =>
         {
             if (_island.IsShowingWidget(IslandKind.Football) && !_fbTable) _island.RefreshWidget(FootballCard());
@@ -256,6 +263,7 @@ public sealed class App : Application
         bool rose = (p.MicInUse && !_privMic) || (p.CameraInUse && !_privCam);
         _privMic = p.MicInUse; _privCam = p.CameraInUse;
         _island.SetPrivacy(_s.PrivacyIndicator && p.MicInUse, _s.PrivacyIndicator && p.CameraInUse, p.MicApp, p.CameraApp);
+        if (_onCall != p.MicInUse) { _onCall = p.MicInUse; UpdateBadge(); }
         if (rose && _s.PrivacyIndicator) _mgr.Submit(WidgetCards.Privacy(p));
     }
 
@@ -264,6 +272,7 @@ public sealed class App : Application
     private void OnFocusTick(FocusTick f)
     {
         var snap = f.Snapshot;
+        _focusSnap = snap;
         bool show = _s.FocusTimer && snap.Run != FocusRun.Idle;
         _focusBadge = show ? Formatters.Clock(snap.Remaining) : null; _focusDim = snap.Run == FocusRun.Paused;
         UpdateBadge();
@@ -350,6 +359,8 @@ public sealed class App : Application
             case "fx-demo": FxDemo(); break;
             case "summary": _mgr.Show(BuildCard(IslandKind.Summary), false); break;
             case "discord": _mgr.Show(BuildCard(IslandKind.Discord), true); break;
+            case "note": OpenQuickInput(); break;
+            case "notes": OpenNotes(); break;
             case "look-next": _lookBump++; UpdateLook(true); break;
             case var c when c.StartsWith("timer-", StringComparison.Ordinal):
                 if (QuickTimerState.TryParse(c.Substring(6), out var len)) StartTimer(len);
@@ -490,6 +501,7 @@ public sealed class App : Application
     {
         var acts = new List<LiveActivity?>();
         var now = DateTime.UtcNow;
+        if (_onCall && _s.AutoQuietOnCall) acts.Add(new LiveActivity("call", "On call", -1, 0xFFFF453A, Glyph: "🎙", Pulse: true, Opens: IslandKind.Discord));
         if (_focusBadge != null) acts.Add(new LiveActivity("focus", _focusBadge, -1, 0xFF5AC8FA, Glyph: "🎯", Opens: IslandKind.Focus));
         if (_timer.Running) acts.Add(new LiveActivity("timer", Formatters.Clock(_timer.Remaining(now)), 1 - _timer.Fraction(now), 0xFFFF9F0A, Glyph: "⏱", Opens: IslandKind.Timer));
         if (_s.FootballEnabled && LiveBadgeMatch() is { } lm)
@@ -538,6 +550,89 @@ public sealed class App : Application
     }
 
     // ------------------------------------------------------------------ Discord voice and the evening recap
+    // ------------------------------------------------------------------ quick input (Ctrl+Alt+N) and the focus guard
+    private FocusSnapshot? _focusSnap;
+    private readonly Dictionary<string, DateTime> _guardNudges = new();
+    private QuickInputWindow? _quick;
+    private static string NotesPath => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PCDynamicIsland", "notes.txt");
+
+    /// <summary>A small box above the island: "10m stretch" / "18:30 call mum" becomes a reminder, anything else a note.</summary>
+    private void OpenQuickInput()
+    {
+        if (!_s.QuickInput) return;
+        if (_quick != null) { _quick.Activate(); return; }
+        _quick = new QuickInputWindow(_island.PillScreenRect(), IslandPlacement.IsBottom(_s.Position));
+        _quick.Submitted += text =>
+        {
+            if (ReminderParser.TryParse(text, DateTime.Now, out _)) { _reminders.Add(text); return; }
+            try
+            {
+                System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(NotesPath)!);
+                System.IO.File.AppendAllText(NotesPath, $"{DateTime.Now:yyyy-MM-dd HH:mm}  {text}{Environment.NewLine}");
+                _mgr.Submit(new IslandRequest(IslandKind.Notification, 2, "note:" + DateTime.Now.Ticks, 4, "Note saved", Formatters.Truncate(text, 60), Glyph: ""));
+            }
+            catch (Exception ex) { Logger.Error("Saving note failed", ex); }
+        };
+        _quick.Closed += (_, _) => _quick = null;
+        _quick.Show();
+    }
+
+    /// <summary>Notes typed with Ctrl+Alt+N (tray > Widgets > Notes opens them).</summary>
+    private void OpenNotes()
+    {
+        try
+        {
+            if (!System.IO.File.Exists(NotesPath)) { System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(NotesPath)!); System.IO.File.WriteAllText(NotesPath, ""); }
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(NotesPath) { UseShellExecute = true });
+        }
+        catch (Exception ex) { Logger.Error("Opening notes failed", ex); }
+    }
+
+    /// <summary>One gentle nudge when a chat / social / game app comes to the front during a focus session.</summary>
+    private void GuardFocus(AppThemeChanged a)
+    {
+        bool running = _s.FocusGuardEnabled && _s.FocusTimer && _focusSnap is { Run: FocusRun.Running, Phase: FocusPhase.Work };
+        if (!FocusGuard.ShouldNudge(a.Process, running, DateTime.UtcNow, _guardNudges)) return;
+        _mgr.Submit(new IslandRequest(IslandKind.Notification, 2, "guard:" + a.Process, 5, $"Still focusing? {Formatters.Clock(_focusSnap!.Remaining)} left",
+            $"{a.Theme.Name} can wait - you're doing great", Glyph: ""));
+    }
+
+    // ------------------------------------------------------------------ things the island does by itself
+    private IslandRequest BreakCard(TimeSpan streak) => new(IslandKind.Timer, 2, "break:" + DateTime.Now.ToString("HHmm"), 12,
+        "Time for a short break", $"{Formatters.Duration(streak)} without a pause - stand up, look far away, drink water",
+        Glyph: "", Action1: "5 min break", OnAction1: () => { StartTimer(TimeSpan.FromMinutes(5)); _mgr.Show(null, false); _island.Collapse(); },
+        Action2: "Later", OnAction2: () => { _assist.SnoozeBreak(TimeSpan.FromMinutes(15)); _mgr.Show(null, false); _island.Collapse(); });
+
+    private IslandRequest MorningCard()
+    {
+        var local = DateTime.Now;
+        var meetings = _calendar.Configured ? _calendar.Upcoming(8).Where(o => o.Start.Date == local.Date).Select(o => (o.Start, o.Summary)).ToList() : new List<(DateTime, string)>();
+        var mine = _s.FootballEnabled ? AllMatches().Where(m => m.State == "pre" && m.StartUtc.ToLocalTime().Date == local.Date
+            && (Football.IsFollowed(m, _s.FootballTeams) || string.IsNullOrWhiteSpace(_s.FootballTeams))).OrderBy(m => m.StartUtc).ToList() : new List<FootballMatch>();
+        int rem = _reminders.Pending.Count(r => r.Due.Date == local.Date);
+        var lines = MorningBrief.Lines(_weather.Latest, meetings, mine, rem, local);
+        return new IslandRequest(IslandKind.Weather, 2, "morning:" + local.ToString("yyyyMMdd"), 14, MorningBrief.Greeting(local), lines[0],
+            Glyph: "☀", EmojiGlyph: true, Body: string.Join("\n", lines.Skip(1)), Expandable: lines.Count > 3,
+            Fx: new FxSpec(local.Hour < 8 ? FxKind.Sun : FxKind.Cloud));
+    }
+
+    private void OnDownload(DownloadFinished d)
+    {
+        if (!_s.DownloadCards) return;
+        string name = System.IO.Path.GetFileName(d.Path);
+        if (_s.ShelfEnabled) _shelf.Add(new[] { d.Path });          // ready to drag straight out of the island
+        _mgr.Submit(new IslandRequest(IslandKind.Shelf, 2, "dl:" + d.Path, 9, Formatters.Truncate(name, 38),
+            $"{Downloads.Kind(d.Path)} · {Formatters.Size(d.Size)} · downloaded" + (_s.ShelfEnabled ? " · drag it from the icon" : ""), Glyph: "",
+            Action1: "Open", OnAction1: () => Launch(d.Path, null),
+            Action2: "Show", OnAction2: () => Launch("explorer.exe", $"/select,\"{d.Path}\"")));
+    }
+
+    private static void Launch(string file, string? args)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file) { UseShellExecute = true, Arguments = args ?? "" }); }
+        catch (Exception ex) { Logger.Error("Launch failed", ex); }
+    }
+
     private IslandRequest VoiceCard()
     {
         if (_voice == null)
@@ -676,6 +771,10 @@ public sealed class App : Application
             (MoreCards.Goal(m with { LeagueId = "fifa.world", Home = "Egypt", HomeTag = "EGY", HomeArgb = 0xFFCE1126, HomeId = "" }, new GoalInfo("Mohamed Salah", "90'+2'", true, false, true)), 6),
             (MoreCards.MatchUpdate(new MatchChange(ft, "fulltime")), 4),
             (MoreCards.Scoreboard(Leagues.Find("eng.1"), rows, true, "", () => { }, false), 4.5),
+            (MorningCard(), 4.5),
+            (BreakCard(TimeSpan.FromMinutes(52)), 4),
+            (new IslandRequest(IslandKind.Shelf, 2, "dl:demo", 4, "PCDynamicIsland-win-x64-v0.6.0.zip", "Archive · 73.5 MB · downloaded · drag it from the icon", Glyph: "",
+                Action1: "Open", Action2: "Show"), 4),
             (DemoVoice(0), 5.5),
             (SummaryCard(new DaySummary(DateTime.Today, new[]
             {

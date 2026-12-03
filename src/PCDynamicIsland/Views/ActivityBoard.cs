@@ -14,7 +14,7 @@ namespace PCDynamicIsland.Views;
 /// </summary>
 public sealed class ActivityBoard : FrameworkElement
 {
-    public const double Width0 = 440;
+    public const double Width0 = 404;
     private VoiceRoom? _voice;
     private DaySummary? _day;
     private string _key = "";

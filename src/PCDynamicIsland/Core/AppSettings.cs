@@ -23,7 +23,9 @@ public sealed class AppSettings
     public int MonitorIndex { get; set; } = -1;          // -1 = primary
     public double OffsetX { get; set; }
     public double OffsetY { get; set; }
-    public double IslandScale { get; set; } = 1.0;
+    public double IslandScale { get; set; } = DefaultScale;
+    public const double DefaultScale = 0.88;              // a little smaller than the first versions: present, never in the way
+    public bool QuietSize { get; set; } = true;           // migration marker: the 1.0 default of older versions was moved to DefaultScale once
     public bool AllowDrag { get; set; }
     // Appearance
     public bool DynamicThemes { get; set; } = true;
@@ -42,6 +44,13 @@ public sealed class AppSettings
     public int LookIndex { get; set; }                    // the look used in Fixed mode (index into Looks.All)
     public int CompactStyleMode { get; set; } = -1;       // resting pill style: -1 = rotate every 20 min, else a CompactStyle index
     public bool AppAwareLook { get; set; } = true;
+    public bool AutoQuietOnCall { get; set; } = true;     // while the microphone is in use: only meetings, timers, reminders and warnings pop up
+    public int BreakMinutes { get; set; } = 50;           // suggest a short break after this long without a pause (0 = never)
+    public bool MorningBriefEnabled { get; set; } = true; // first use of the PC each morning: weather, meetings, matches, reminders
+    public string MorningShownDay { get; set; } = "";
+    public bool DownloadCards { get; set; } = true;       // a card when a download finishes (open / show / drag it out)
+    public bool QuickInput { get; set; } = true;          // Ctrl+Alt+N: quick reminder / note box above the island
+    public bool FocusGuardEnabled { get; set; } = true;   // gentle nudge when a chat / game app opens during a focus session
     public bool Ambience { get; set; } = true;            // time-of-day glow along the island's top edge (gold morning, blue night)
     public bool LiveBubble { get; set; } = true;          // second live activity as a bubble beside the island
     public bool UsageSummary { get; set; } = true;        // count time per app (stays on this PC) for the evening recap
@@ -195,6 +204,8 @@ public sealed class AppSettings
                 s.FilePath = path;
                 // settings from before corner placement: a dragged offset was relative to the top centre, so it is dropped
                 if (!json.Contains("\"Position\"", StringComparison.Ordinal)) { s.OffsetX = 0; s.OffsetY = 0; }
+                // older versions defaulted to 1.0; move that default (only an untouched default) to the calmer size once
+                if (!json.Contains("\"QuietSize\"", StringComparison.Ordinal) && Math.Abs(s.IslandScale - 1.0) < 0.001) s.IslandScale = DefaultScale;
                 // settings from before automatic updates: point them at the app's repository and turn automatic checks on
                 if (!json.Contains("\"UpdateAutoInstall\"", StringComparison.Ordinal))
                 {

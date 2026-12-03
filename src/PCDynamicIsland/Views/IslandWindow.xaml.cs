@@ -84,6 +84,8 @@ public partial class IslandWindow : Window, IIslandPresenter
     public event Action<int>? PageScroll;
     /// <summary>Global hotkey Ctrl+Alt+F (raised on the UI thread).</summary>
     public event Action? FocusHotkey;
+    /// <summary>Global hotkey Ctrl+Alt+N (quick reminder / note).</summary>
+    public event Action? QuickInputHotkey;
 
     public Func<float>? PeakProvider { get; set; }
     /// <summary>Per-app audio level for a media source (see AppSettings.PerAppVisualizer); null result = use PeakProvider.</summary>
@@ -442,6 +444,7 @@ public partial class IslandWindow : Window, IIslandPresenter
                 case 2: Fire(_media.NextAsync); break;
                 case 3: Fire(_media.PreviousAsync); break;
                 case 4: FocusHotkey?.Invoke(); break;
+                case 5: QuickInputHotkey?.Invoke(); break;
             }
         }
         return IntPtr.Zero;
@@ -450,7 +453,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void RegisterHotkeys()
     {
         if (_hwnd == IntPtr.Zero) return;
-        for (int i = 1; i <= 4; i++) NativeMethods.UnregisterHotKey(_hwnd, i);
+        for (int i = 1; i <= 5; i++) NativeMethods.UnregisterHotKey(_hwnd, i);
         uint mods = NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT | NativeMethods.MOD_NOREPEAT;
         if (_s.MediaHotkeys)
         {
@@ -461,11 +464,13 @@ public partial class IslandWindow : Window, IIslandPresenter
         }
         // Ctrl+Alt+F: focus timer start / pause
         if (_s.FocusTimer && _s.FocusHotkey && !NativeMethods.RegisterHotKey(_hwnd, 4, mods, 0x46)) Logger.Info("Hotkey Ctrl+Alt+F unavailable");
+        // Ctrl+Alt+N: quick reminder / note
+        if (_s.QuickInput && !NativeMethods.RegisterHotKey(_hwnd, 5, mods, 0x4E)) Logger.Info("Hotkey Ctrl+Alt+N unavailable");
     }
 
     protected override void OnClosed(EventArgs e)
     {
-        if (_hwnd != IntPtr.Zero) for (int i = 1; i <= 4; i++) NativeMethods.UnregisterHotKey(_hwnd, i);
+        if (_hwnd != IntPtr.Zero) for (int i = 1; i <= 5; i++) NativeMethods.UnregisterHotKey(_hwnd, i);
         _progressTimer.Stop(); _vizTimer.Stop(); _styleTimer.Stop();
         if (_vizOnFrame) { _vizOnFrame = false; CompositionTarget.Rendering -= VizFrame; }
         StopChromeMotion();
@@ -926,7 +931,16 @@ public partial class IslandWindow : Window, IIslandPresenter
         string key = $"{v.Kind}|{v.Tag}|{m.Id}|{m.HomeScore}-{m.AwayScore}|{v.League.Id}|{v.Rows.Count}|{v.Goal?.Scorer}|{m.HomeId}|{m.AwayId}";
         if (key == _imgKey) return;
         _imgKey = key;
-        if (v.Kind == MatchViewKind.Board) return;
+        if (v.Kind == MatchViewKind.Board)
+        {
+            foreach (var id in v.Rows.Take(MatchViewLayout.BoardMaxRows).SelectMany(r => new[] { r.HomeId, r.AwayId }).Distinct())
+            {
+                if (id.Length == 0 || Board.HasTeamLogo(id)) continue;
+                string tid = id;
+                Apply(FootballImages.LogoAsync(tid), b => Board.SetTeamLogo(tid, b));
+            }
+            return;
+        }
         async void Apply(System.Threading.Tasks.Task<BitmapSource?> t, Action<BitmapSource> set)
         {
             try { var b = await t; if (b != null && key == _imgKey) set(b); }
@@ -1029,6 +1043,17 @@ public partial class IslandWindow : Window, IIslandPresenter
             return br;
         }
         catch (Exception ex) { Logger.Error("Ambient artwork failed", ex); return null; }
+    }
+
+    /// <summary>Where the pill is on screen, in device-independent units (for the quick input box).</summary>
+    public Rect PillScreenRect()
+    {
+        var src = PresentationSource.FromVisual(Pill);
+        if (src?.CompositionTarget == null) return new Rect(SystemParameters.WorkArea.Right - 200, SystemParameters.WorkArea.Bottom - 50, 180, 34);
+        var m = src.CompositionTarget.TransformFromDevice;
+        var a = m.Transform(Pill.PointToScreen(new Point(0, 0)));
+        var b = m.Transform(Pill.PointToScreen(new Point(Pill.ActualWidth, Pill.ActualHeight)));
+        return new Rect(a, b);
     }
 
     /// <summary>The window keeps one fixed canvas size (see <see cref="CanvasW"/>); only the pill inside it changes shape.</summary>

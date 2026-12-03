@@ -78,9 +78,13 @@ public sealed class SmartExpansionManager
         while (_queue.Count > 4) _queue.RemoveAt(0);
     }
 
+    /// <summary>Optional filter (e.g. quiet while on a call); false = the request is dropped.</summary>
+    public Func<IslandRequest, bool>? Gate { get; set; }
+
     public void Submit(IslandRequest r)
     {
         if (!_s.SmartExpansion) return;
+        if (Gate != null && !Gate(r)) return;
         if (r.Kind == IslandKind.Volume && !_s.VolumeNotifications) return;
         if (r.Kind == IslandKind.Device && !_s.DeviceNotifications) return;
 

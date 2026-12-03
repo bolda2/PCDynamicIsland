@@ -119,3 +119,16 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Your day**: at 22:00 (adjustable) a recap of screen time per app (bars in each app's colour) and focus sessions. Counted only on this PC.
 - **Weather** finds Egyptian spellings by itself ("fayoum" -> "El Fayoum").
 - Profiles never export any encrypted setting (tokens, links, secrets).
+
+## v0.6 — calmer size, bigger crests, things that happen by themselves
+
+- **Smaller and calmer**: the island is ~12% smaller by default (an untouched old size moves once; a size you chose stays), narrower cards.
+- **Team crests up front**: big crests in the score bug and the pre-match card, the scorer's club badge on their photo, a crest on every scoreboard row.
+- **Full-time timeline**: goals (with the scorer) and red cards placed along 0'–90' in the team colours.
+- **By itself**:
+  - *Quiet during calls*: while the microphone is in use, only meetings, timers, reminders and warnings pop up ("On call" shows in the island).
+  - *Break coach*: after 50 minutes without a pause, a suggestion with a one-click 5-minute timer (never during calls or focus sessions).
+  - *Morning brief*: first use each morning – weather, today's meetings and matches, reminders.
+  - *Finished downloads*: open, show in folder, or drag the file straight out of the island.
+  - *Focus guard*: one gentle nudge when a chat / game app opens during a focus session.
+- **Ctrl+Alt+N**: a small box above the island – "10m stretch" / "18:30 call mum" becomes a reminder, anything else a note (tray > My notes).
