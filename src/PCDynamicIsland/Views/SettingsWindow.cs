@@ -385,6 +385,8 @@ public sealed class SettingsWindow : Window
         Combo("Resting pill style (glass, neon ring, capsules, aurora, minimal)", styleItems, Math.Clamp(_s.CompactStyleMode + 1, 0, styleItems.Count - 1),
             i => _s.CompactStyleMode = i - 1);
         Toggle("App-aware look (the island takes the colour and style of the app you are using)", () => _s.AppAwareLook, v => _s.AppAwareLook = v);
+        Toggle("Time-of-day light (a soft glow on the island: gold morning, warm afternoon, violet dusk, blue night)", () => _s.Ambience, v => _s.Ambience = v);
+        Toggle("Live Activities (a second thing going on - match, timer, call - splits off as a bubble beside the island)", () => _s.LiveBubble, v => _s.LiveBubble = v);
         Toggle("Calm look (soft border, dimmed island while idle or paused, smoother visualizer)", () => _s.CalmLook, v => _s.CalmLook = v);
         Slider("Animation speed", 0.5, 2.0, 0.1, () => _s.AnimationSpeed, v => _s.AnimationSpeed = v, "{0:0.0}×");
         Group("Colour");
@@ -485,6 +487,14 @@ public sealed class SettingsWindow : Window
         }
         Note("The Egyptian Premier League is not in the free feed; Al Ahly and Zamalek appear in the CAF competitions. Goals celebrate in the competition's colour: confetti for leagues, stars for European and African club nights, fireworks for international tournaments. Tray > Widgets > Preview all effects shows them.");
 
+        // ---------------- Discord
+        Section("Discord", "", "See who is talking in your voice channel, mute and deafen from the island.");
+        Toggle("Discord voice card", () => _s.DiscordEnabled, v => _s.DiscordEnabled = v);
+        Note("Discord only lets apps see voice channels through an application you own. One-time setup (2 minutes): open discord.com/developers/applications > New Application (any name) > OAuth2: copy the Client ID, press \"Reset Secret\" and copy the secret, and under Redirects add http://localhost and save. Paste both below, then approve the window Discord shows. The secret and the tokens stay encrypted on this PC and are only sent to Discord.");
+        TextField("Client ID (Application ID)", () => _s.DiscordClientId, v => _s.DiscordClientId = new string(v.Where(char.IsDigit).ToArray()), false);
+        TextField("Client secret", () => _s.DiscordSecret, v => _s.DiscordSecret = v.Trim(), true);
+        Button("Connect / authorize again", () => _bus.Publish(new PCDynamicIsland.Modules.DiscordConnectRequested()), false);
+
         // ---------------- Widgets
         Section("Widgets", "", "Cards you can open with the mouse wheel over the island or from the tray menu.");
         Toggle("Weather (from open-meteo.com, animated rain, snow, storms, sun and stars)", () => _s.WeatherWidget, v => _s.WeatherWidget = v, "");
@@ -559,6 +569,8 @@ public sealed class SettingsWindow : Window
 
         // ---------------- Smart features
         Section("Smart features", "", "When the island opens by itself, notifications and battery-friendly behaviour.");
+        Toggle("Evening recap (time per app and focus sessions; counted only on this PC)", () => _s.UsageSummary, v => _s.UsageSummary = v);
+        Slider("Recap time", 17, 23, 1, () => _s.SummaryHour, v => _s.SummaryHour = (int)Math.Round(v), "{0:00}:00");
         Toggle("Smart expansion (open by itself for new songs, notifications and alerts)", () => _s.SmartExpansion, v => _s.SmartExpansion = v);
         Slider("Auto-collapse after", 2, 15, 1, () => _s.AutoCollapseSeconds, v => _s.AutoCollapseSeconds = v, "{0:0} s");
         Toggle("Volume notifications", () => _s.VolumeNotifications, v => _s.VolumeNotifications = v);

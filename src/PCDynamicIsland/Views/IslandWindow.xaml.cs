@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -50,6 +51,8 @@ public partial class IslandWindow : Window, IIslandPresenter
     private readonly SolidColorBrush _barBrush = new(Color.FromRgb(0x5A, 0xC8, 0xFA));
     private CompactStyle _cstyle = (CompactStyle)(-1);
     private AppTheme? _appTheme; private Color? _appColor; private Color? _chromeColor;
+    private bool _privMic, _privCam;
+    private LiveActivity? _bubble; private Action? _bubbleClick; private bool _bubbleShown; private double _bubbleBaseX;
     private readonly DispatcherTimer _styleTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     private RotateTransform? _neonRot;
     private LinearGradientBrush? _auroraBrush;
@@ -125,7 +128,10 @@ public partial class IslandWindow : Window, IIslandPresenter
         WidgetBtn2.Click += (_, _) => Action2Click();
         MatchBtn1.Click += (_, _) => Action1Click();
         MatchBtn2.Click += (_, _) => Action2Click();
-        _styleTimer.Tick += (_, _) => ApplyCompactStyle();
+        _styleTimer.Tick += (_, _) => { ApplyCompactStyle(); ApplyAmbience(); };
+        Pill.SizeChanged += (_, _) => PlaceBubble();
+        Bubble.SizeChanged += (_, _) => PlaceBubble();
+        Bubble.MouseLeftButtonUp += (_, e) => { e.Handled = true; try { _bubbleClick?.Invoke(); } catch (Exception ex) { Logger.Error("Bubble action failed", ex); } };
         WidgetBarFill.Background = _barBrush;
         StatusText.TextTrimming = TextTrimming.CharacterEllipsis;
 
@@ -540,6 +546,12 @@ public partial class IslandWindow : Window, IIslandPresenter
         Pill.HorizontalAlignment = hz < 0 ? HorizontalAlignment.Left : hz > 0 ? HorizontalAlignment.Right : HorizontalAlignment.Center;
         Pill.VerticalAlignment = bottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
         Pill.Margin = new Thickness(hz < 0 ? 4 : 0, bottom ? 0 : Docked ? 0 : 4, hz > 0 ? 4 : 0, bottom ? 4 : 0);
+        foreach (var fe in new FrameworkElement[] { Ripple, Bubble })
+        {
+            fe.HorizontalAlignment = Pill.HorizontalAlignment; fe.VerticalAlignment = Pill.VerticalAlignment; fe.Margin = Pill.Margin;
+        }
+        Pill.RenderTransformOrigin = new Point(hz < 0 ? 0 : hz > 0 ? 1 : 0.5, bottom ? 1 : 0);
+        ApplyAmbience();
         _cstyle = (CompactStyle)(-1);
         ApplyCompactStyle();
         ApplyPillChrome(_mode == IslandMode.Compact);
@@ -579,11 +591,157 @@ public partial class IslandWindow : Window, IIslandPresenter
             case IslandKind.Timer:
             case IslandKind.Football:
             case IslandKind.Thermal:
+            case IslandKind.Discord:
+            case IslandKind.Summary:
                 if (_mode == IslandMode.Widget && _widgetReq != null && _widgetReq.Key != r.Key && !_effectsReduced) SwapWidget(r);
                 else { _widgetExpanded = false; UpdateWidget(r); Transition(IslandMode.Widget); }
                 break;
             default: Transition(IslandMode.Media); break;
         }
+        PlayOpenEffect(r);
+    }
+
+    // ------------------------------------------------------------------ opening effects, ambience, privacy dots, live bubble
+    /// <summary>Music leaves a ring like a sound wave, notifications give a heartbeat pulse, a goal sends out a double burst
+    /// in the competition colour; everything else just springs open.</summary>
+    private void PlayOpenEffect(IslandRequest r)
+    {
+        if (_effectsReduced || !IsVisible) return;
+        switch (OpenEffects.For(r))
+        {
+            case OpenEffect.Ripple: Ring(r.Kind == IslandKind.Discord ? Color.FromRgb(0x58, 0x65, 0xF2) : _accent.Color, 0); break;
+            case OpenEffect.Burst:
+            {
+                uint lc = r.Match?.League.Argb ?? 0xFFFFFFFF;
+                var c = Color.FromRgb((byte)(lc >> 16), (byte)(lc >> 8), (byte)lc);
+                Ring(c, 0.18); Ring(c, 0.42);
+                break;
+            }
+            case OpenEffect.Pulse:
+            {
+                var st = new ScaleTransform(1, 1);
+                Pill.RenderTransform = st;
+                var a = new DoubleAnimationUsingKeyFrames { BeginTime = TimeSpan.FromMilliseconds(380 / Speed) };
+                a.KeyFrames.Add(new EasingDoubleKeyFrame(1.045, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(130)), new SineEase { EasingMode = EasingMode.EaseOut }));
+                a.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(420)), new ElasticEase { Oscillations = 1, Springiness = 5 }));
+                st.BeginAnimation(ScaleTransform.ScaleXProperty, a); st.BeginAnimation(ScaleTransform.ScaleYProperty, a);
+                break;
+            }
+        }
+    }
+
+    private void Ring(Color c, double delay)
+    {
+        var size = _lastTarget;
+        Ripple.Width = size.Width; Ripple.Height = size.Height;
+        Ripple.CornerRadius = new CornerRadius(Math.Min(size.Height / 2, Math.Max(14, _look.ExpandedCorner)));
+        Ripple.BorderBrush = new SolidColorBrush(Color.FromArgb(0xD0, c.R, c.G, c.B));
+        var begin = TimeSpan.FromMilliseconds(300 / Speed + delay * 1000);
+        var d = TimeSpan.FromMilliseconds(750);
+        var grow = new DoubleAnimation(1, 1.14, d) { BeginTime = begin, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+        RippleScale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
+        RippleScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1, 1 + 0.14 * size.Width / Math.Max(1, size.Height) * 0.35, d) { BeginTime = begin, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        var fade = new DoubleAnimationUsingKeyFrames { BeginTime = begin };
+        fade.KeyFrames.Add(new LinearDoubleKeyFrame(0.85, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        fade.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromTimeSpan(d), new QuadraticEase { EasingMode = EasingMode.EaseIn }));
+        Ripple.BeginAnimation(OpacityProperty, fade);
+    }
+
+    /// <summary>Soft light along the top edge that follows the time of day.</summary>
+    private void ApplyAmbience()
+    {
+        var dur = TimeSpan.FromSeconds(2);
+        if (!_s.Ambience) { AmbienceGlow.BeginAnimation(OpacityProperty, new DoubleAnimation(0, dur)); return; }
+        var t = Ambience.At(DateTime.Now);
+        var c = Color.FromArgb(0x48, (byte)(t.Argb >> 16), (byte)(t.Argb >> 8), (byte)t.Argb);
+        AmbA.BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(c, dur));
+        AmbB.Color = Color.FromArgb(0, c.R, c.G, c.B);
+        AmbienceGlow.BeginAnimation(OpacityProperty, new DoubleAnimation(1, dur));
+    }
+
+    /// <summary>Microphone (orange) / camera (green) in use: dots stay in the pill for as long as the device is used, like the phone.</summary>
+    public void SetPrivacy(bool mic, bool cam, string micApp, string camApp)
+    {
+        if (mic == _privMic && cam == _privCam) return;
+        _privMic = mic; _privCam = cam;
+        MicDot.Visibility = mic ? Visibility.Visible : Visibility.Collapsed;
+        CamDot.Visibility = cam ? Visibility.Visible : Visibility.Collapsed;
+        PrivCap.ToolTip = string.Join("\n", new[] { cam ? "Camera: " + camApp : "", mic ? "Microphone: " + micApp : "" }.Where(x => x.Length > 0));
+        foreach (var dot in new[] { MicDot, CamDot })
+            dot.BeginAnimation(OpacityProperty, _effectsReduced ? null : new DoubleAnimation(1, 0.55, TimeSpan.FromSeconds(1.4)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase() });
+        RefreshChips();
+    }
+
+    /// <summary>Second live activity (match score, timer, Discord speaker...) as a bubble that splits off beside the resting island.</summary>
+    public void SetBubble(LiveActivity? a, ImageSource? image, Action? click)
+    {
+        _bubbleClick = click;
+        bool same = a != null && _bubble != null && a.Id == _bubble.Id;
+        _bubble = a;
+        if (a != null)
+        {
+            var c = Color.FromRgb((byte)(a.Argb >> 16), (byte)(a.Argb >> 8), (byte)a.Argb);
+            BubbleText.Text = a.Text;
+            BubbleGlyph.Text = image == null ? a.Glyph : "";
+            if (image != null) { var ib = new ImageBrush(image) { Stretch = Stretch.UniformToFill }; ib.Freeze(); BubbleDisc.Fill = ib; }
+            else BubbleDisc.Fill = new SolidColorBrush(Color.FromArgb(0x38, c.R, c.G, c.B));
+            BubbleRing.Stroke = new SolidColorBrush(c);
+            BubbleRing.Data = a.Progress >= 0 ? RingGeometry(Math.Clamp(a.Progress, 0, 1)) : null;
+            Bubble.BorderBrush = new SolidColorBrush(Color.FromArgb(0x55, c.R, c.G, c.B));
+            BubbleDisc.BeginAnimation(OpacityProperty, a.Pulse && !_effectsReduced ? new DoubleAnimation(1, 0.6, TimeSpan.FromSeconds(0.9)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever } : null);
+        }
+        if (!same) UpdateBubbleVisibility();
+    }
+
+    private static Geometry RingGeometry(double frac)
+    {
+        var c = new Point(13, 13); double r = 11.8;
+        if (frac >= 0.999) return new EllipseGeometry(c, r, r);
+        double a0 = -Math.PI / 2, a1 = a0 + Math.PI * 2 * frac;
+        var g = new StreamGeometry();
+        using (var ctx = g.Open())
+        {
+            ctx.BeginFigure(new Point(c.X + r * Math.Cos(a0), c.Y + r * Math.Sin(a0)), false, false);
+            ctx.ArcTo(new Point(c.X + r * Math.Cos(a1), c.Y + r * Math.Sin(a1)), new Size(r, r), 0, frac > 0.5, SweepDirection.Clockwise, true, true);
+        }
+        g.Freeze();
+        return g;
+    }
+
+    /// <summary>The bubble only lives beside the resting island; it splits off from the pill's edge and melts back into it.</summary>
+    private void UpdateBubbleVisibility()
+    {
+        bool show = _bubble != null && _s.LiveBubble && _mode == IslandMode.Compact && IsVisible;
+        if (show == _bubbleShown) return;
+        _bubbleShown = show;
+        var d = TimeSpan.FromMilliseconds((show ? 520 : 260) / Speed);
+        if (show)
+        {
+            Bubble.Visibility = Visibility.Visible;
+            Bubble.UpdateLayout(); PlaceBubble();
+            double from = _bubbleBaseX + (_bubbleBaseX < 0 ? 30 : -30);
+            BubbleMove.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(from, _bubbleBaseX, d) { EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.5 } });
+            BubbleScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.35, 1, d) { EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.4 } });
+            BubbleScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.35, 1, d) { EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.4 } });
+            Bubble.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
+        }
+        else
+        {
+            var fade = new DoubleAnimation(0, d);
+            fade.Completed += (_, _) => { if (!_bubbleShown) Bubble.Visibility = Visibility.Collapsed; };
+            BubbleScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.5, d));
+            BubbleScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.5, d));
+            Bubble.BeginAnimation(OpacityProperty, fade);
+        }
+    }
+
+    private void PlaceBubble()
+    {
+        int hz = IslandPlacement.Horizontal(_s.Position);
+        double gap = 8, pw = Pill.ActualWidth > 0 ? Pill.ActualWidth : Pill.Width, bw = Bubble.ActualWidth;
+        _bubbleBaseX = hz > 0 ? -(pw + gap) : hz < 0 ? pw + gap : pw / 2 + gap + bw / 2;
+        if (BubbleMove.HasAnimatedProperties) { BubbleMove.BeginAnimation(TranslateTransform.XProperty, null); }
+        BubbleMove.X = _bubbleBaseX;
     }
 
     /// <summary>One card replaces another: the old content fades out, the island morphs to the new size, the new content fades in.</summary>
@@ -628,6 +786,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         UpdateIdleVisibility();
         UpdateTimers();
         ReportWidget();
+        UpdateBubbleVisibility();
     }
 
     private void ReportWidget()
@@ -652,6 +811,8 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void UpdateWidget(IslandRequest r)
     {
         _widgetReq = r; _widgetKind = r.Kind;
+        if (r.Voice != null || r.Summary != null) { UpdateActivity(r); return; }
+        ActBoard.SetVoice(null, true); ActBoard.Visibility = Visibility.Collapsed;
         if (r.Match != null) { UpdateMatch(r); return; }
         Board.Set(null, false, true);
         Board.Visibility = Visibility.Collapsed; MatchBtns.Visibility = Visibility.Collapsed; WidgetContent.Visibility = Visibility.Visible;
@@ -729,6 +890,34 @@ public partial class IslandWindow : Window, IIslandPresenter
         MatchBtns.Margin = v.Kind == MatchViewKind.Prematch ? new Thickness(0, 96, 0, 0) : new Thickness(0, 10, 14, 0);
     }
 
+    /// <summary>Discord voice room / evening recap: drawn board plus real buttons (Mute / Deafen).</summary>
+    private void UpdateActivity(IslandRequest r)
+    {
+        WidgetContent.Visibility = Visibility.Collapsed;
+        Board.Set(null, false, true); Board.Visibility = Visibility.Collapsed;
+        var (w, h) = ActivityBoard.SizeFor(r.Voice, r.Summary);
+        _widgetW = w; _widgetH = h;
+        WidgetPanel.Width = w; WidgetPanel.Height = h;
+        ActBoard.Width = w; ActBoard.Height = h;
+        CardFxBack.Set(null, true); TileFx.Set(null, true);
+        if (r.Voice != null)
+        {
+            ActBoard.SetVoice(r.Voice, _effectsReduced);
+            foreach (var m in r.Voice.Members)
+            {
+                if (ActBoard.HasAvatar(m.Id) || m.AvatarUrl.Length == 0) continue;
+                var id = m.Id;
+                async void Load() { try { if (await FootballImages.ImageAsync(m.AvatarUrl, 64) is { } img) ActBoard.SetAvatar(id, img); } catch { } }
+                Load();
+            }
+        }
+        else ActBoard.SetSummary(r.Summary, _effectsReduced);
+        MatchBtn1.Content = r.Action1; MatchBtn1.Visibility = string.IsNullOrEmpty(r.Action1) ? Visibility.Collapsed : Visibility.Visible;
+        MatchBtn2.Content = r.Action2; MatchBtn2.Visibility = string.IsNullOrEmpty(r.Action2) ? Visibility.Collapsed : Visibility.Visible;
+        MatchBtns.Visibility = MatchBtn1.Visibility == Visibility.Visible || MatchBtn2.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        MatchBtns.HorizontalAlignment = HorizontalAlignment.Right; MatchBtns.Margin = new Thickness(0, 10, 14, 0);
+    }
+
     /// <summary>Crests and the scorer's photo arrive asynchronously; a newer card cancels older results.</summary>
     private void LoadMatchImages(MatchView v)
     {
@@ -800,7 +989,9 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// <summary>Show / hide the chips, re-measure the row and let the pill animate to the new width (only when the width really changed).</summary>
     private void RefreshChips()
     {
-        bool b = _badge != null, bat = _batChip != null, net = _netChip != null, any = b || bat || net;
+        bool priv = _privMic || _privCam;
+        bool b = _badge != null, bat = _batChip != null, net = _netChip != null, any = b || bat || net || priv;
+        PrivCap.Visibility = priv ? Visibility.Visible : Visibility.Collapsed;
         BadgeCap.Visibility = b ? Visibility.Visible : Visibility.Collapsed;
         BatCap.Visibility = bat ? Visibility.Visible : Visibility.Collapsed;
         NetCap.Visibility = net ? Visibility.Visible : Visibility.Collapsed;
@@ -822,6 +1013,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         double ir = Math.Max(0, r - 1);
         ShimmerBorder.CornerRadius = Docked ? new CornerRadius(0, 0, ir, ir) : new CornerRadius(ir);
         CardFxBack.Corner = ir;
+        AmbienceGlow.RadiusX = AmbienceGlow.RadiusY = ir;
         Backdrop.RadiusX = Backdrop.RadiusY = AmbientArt.RadiusX = AmbientArt.RadiusY = AmbientShade.RadiusX = AmbientShade.RadiusY = ir;
     }
 

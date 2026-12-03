@@ -51,7 +51,7 @@ public static class PhotoLookup
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme != Uri.UriSchemeHttps) return false;
         string h = u.Host.ToLowerInvariant();
-        return h.EndsWith(".wikimedia.org", StringComparison.Ordinal) || h == "a.espncdn.com" || h == "stitcher.espn.com";
+        return h.EndsWith(".wikimedia.org", StringComparison.Ordinal) || h == "a.espncdn.com" || h == "stitcher.espn.com" || h == "cdn.discordapp.com";
     }
 
     private static bool Digits(string s) => s.Length > 0 && s.All(char.IsDigit);

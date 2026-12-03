@@ -3,7 +3,7 @@ using System.Windows.Media;
 
 namespace PCDynamicIsland.Core;
 
-public enum IslandKind { Track, Volume, Notification, Device, Battery, Network, Weather, Clipboard, Focus, SystemStats, History, MouseBattery, HeadsetBattery, GpuStats, Brightness, Launcher, Update, Calendar, Shelf, Timer, Football, Thermal }
+public enum IslandKind { Track, Volume, Notification, Device, Battery, Network, Weather, Clipboard, Focus, SystemStats, History, MouseBattery, HeadsetBattery, GpuStats, Brightness, Launcher, Update, Calendar, Shelf, Timer, Football, Thermal, Discord, Summary }
 
 public enum MediaSource { Spotify, YouTubeMusic, Vlc, Chrome, Brave, Other }
 
@@ -18,7 +18,7 @@ public sealed record IslandRequest(
     string Title = "", string Subtitle = "", double Level = 0, bool Muted = false, string Glyph = "",
     string Body = "", double Progress = -1, string Action1 = "", string Action2 = "",
     Action? OnAction1 = null, Action? OnAction2 = null, bool Expandable = false,
-    bool EmojiGlyph = false, Color? Tint = null, string IconKey = "", SpeedPair? Speeds = null, FxSpec? Fx = null, MatchView? Match = null);
+    bool EmojiGlyph = false, Color? Tint = null, string IconKey = "", SpeedPair? Speeds = null, FxSpec? Fx = null, MatchView? Match = null, VoiceRoom? Voice = null, DaySummary? Summary = null);
 
 public enum FxKind { Rain, Snow, Storm, Sun, Night, Cloud, Fog, Charge, Thermal, Football, Goal }
 

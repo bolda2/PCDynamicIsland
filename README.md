@@ -107,3 +107,15 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
   (Classic, Glass, Neon ring, Capsules, Aurora, Minimal). Settings > Appearance.
 - **Smoother**: the window keeps a fixed transparent canvas (no more one-frame jump between shapes), panels and cards cross-fade,
   every animation runs on the render clock capped at 60 fps (also on 144-260 Hz monitors).
+
+## v0.5 — Live Activities, Discord voice, your day
+
+- **Live Activities**: when two things are going on (timer + match, focus + call…), the second one splits off as a bubble beside the island.
+- **Discord voice**: who is in your channel, a green ring breathing around whoever talks, muted badges, Mute / Deafen buttons.
+  Needs your own Discord application (Settings > Discord explains the 2-minute setup; the secret stays encrypted on this PC).
+- **Mic / camera dots**: orange / green dots stay in the island while an app uses the microphone / camera.
+- **Time-of-day light**: a soft glow on the island drifts from gold mornings to violet dusk and blue nights.
+- **Opening effects per event**: music leaves a sound-wave ring, notifications a heartbeat pulse, goals a double burst in the league colour.
+- **Your day**: at 22:00 (adjustable) a recap of screen time per app (bars in each app's colour) and focus sessions. Counted only on this PC.
+- **Weather** finds Egyptian spellings by itself ("fayoum" -> "El Fayoum").
+- Profiles never export any encrypted setting (tokens, links, secrets).

@@ -40,7 +40,7 @@ public sealed class FootballModule : IIslandModule
     private static HttpClient CreateClient()
     {
         var c = new HttpClient { Timeout = TimeSpan.FromSeconds(12), BaseAddress = new Uri("https://site.api.espn.com/") };
-        c.DefaultRequestHeaders.UserAgent.ParseAdd("PCDynamicIsland/0.4");
+        c.DefaultRequestHeaders.UserAgent.ParseAdd("PCDynamicIsland/0.5");
         return c;
     }
 

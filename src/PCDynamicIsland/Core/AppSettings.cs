@@ -41,7 +41,13 @@ public sealed class AppSettings
     public LookRotationMode LookMode { get; set; } = LookRotationMode.EveryTrack;   // the island changes its look: every song / hour / day, or a fixed one
     public int LookIndex { get; set; }                    // the look used in Fixed mode (index into Looks.All)
     public int CompactStyleMode { get; set; } = -1;       // resting pill style: -1 = rotate every 20 min, else a CompactStyle index
-    public bool AppAwareLook { get; set; } = true;        // the pill takes the colour and style of the app in front (brand colour or icon colour)
+    public bool AppAwareLook { get; set; } = true;
+    public bool Ambience { get; set; } = true;            // time-of-day glow along the island's top edge (gold morning, blue night)
+    public bool LiveBubble { get; set; } = true;          // second live activity as a bubble beside the island
+    public bool UsageSummary { get; set; } = true;        // count time per app (stays on this PC) for the evening recap
+    public int SummaryHour { get; set; } = 22;            // hour of the evening recap card (0 = never)
+    public bool DiscordEnabled { get; set; }              // Discord voice card (needs your own Discord application, see Settings)
+    public string DiscordClientId { get; set; } = "";        // the pill takes the colour and style of the app in front (brand colour or icon colour)
     // Calendar ("next meeting" from an iCal link; opt-in)
     [JsonIgnore] public string CalendarUrl { get => SecretProtector.Unprotect(CalendarUrlProtected); set => CalendarUrlProtected = SecretProtector.Protect(value); }
     public string CalendarUrlProtected { get; set; } = "";   // the secret iCal address, encrypted (DPAPI, current user)
@@ -139,6 +145,14 @@ public sealed class AppSettings
     /// <summary>Read-only GitHub token for a private repository (fine-grained, Contents: read). Stored encrypted (DPAPI).</summary>
     [JsonIgnore] public string UpdateToken { get => SecretProtector.Unprotect(UpdateTokenProtected); set => UpdateTokenProtected = SecretProtector.Protect(value); }
     public string UpdateTokenProtected { get; set; } = "";
+    // Discord voice: your own Discord application (secret typed by you in Settings) and the tokens Discord issues after you approve it
+    [JsonIgnore] public string DiscordSecret { get => SecretProtector.Unprotect(DiscordSecretProtected); set => DiscordSecretProtected = SecretProtector.Protect(value); }
+    public string DiscordSecretProtected { get; set; } = "";
+    [JsonIgnore] public string DiscordAccessToken { get => SecretProtector.Unprotect(DiscordAccessTokenProtected); set => DiscordAccessTokenProtected = SecretProtector.Protect(value); }
+    public string DiscordAccessTokenProtected { get; set; } = "";
+    [JsonIgnore] public string DiscordRefreshToken { get => SecretProtector.Unprotect(DiscordRefreshTokenProtected); set => DiscordRefreshTokenProtected = SecretProtector.Protect(value); }
+    public string DiscordRefreshTokenProtected { get; set; } = "";
+    public DateTime DiscordTokenExpiryUtc { get; set; }
     public bool UpdateCheckOnStart { get; set; } = true;   // automatic checks (on start and every UpdateCheckIntervalHours)
     public DateTime? UpdateLastCheckUtc { get; set; }
     public int UpdateCheckIntervalHours { get; set; } = 2;

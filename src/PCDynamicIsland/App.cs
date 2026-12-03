@@ -52,6 +52,9 @@ public sealed class App : Application
     private CalendarModule _calendar = null!;
     private FootballModule _football = null!;
     private ThermalModule _thermal = null!;
+    private UsageModule _usage = null!;
+    private DiscordVoiceModule _discord = null!;
+    private VoiceRoom? _voice;
     private int _fbLeague; private bool _fbTable;
     private List<TableRow>? _fbRows; private string _fbRowsLeague = "";
     private LyricsModule _lyrics = null!;
@@ -84,12 +87,12 @@ public sealed class App : Application
         _clip = new ClipboardModule(); _focus = new FocusTimerModule();
         _sysStats = new SystemStatsModule(); _privacy = new PrivacyModule(); _reminders = new ReminderModule();
         _update = new UpdateModule(); _adaptive = new AdaptiveModule(); _gpu = new GpuStatsModule(); _bright = new BrightnessModule(); _mouse = new MouseBatteryModule(); _headset = new HeadsetBatteryModule();
-        _calendar = new CalendarModule(); _lyrics = new LyricsModule(); _football = new FootballModule(); _thermal = new ThermalModule(); var appAware = new AppAwareModule();
+        _calendar = new CalendarModule(); _lyrics = new LyricsModule(); _football = new FootballModule(); _thermal = new ThermalModule(); var appAware = new AppAwareModule(); _usage = new UsageModule(); _discord = new DiscordVoiceModule();
         _arbiter = new MediaArbiter(_bus);
         _arbiter.Register(SpotifyModule.ProviderId, spotify);
         _arbiter.Register(VlcModule.ProviderId, vlc);
         _arbiter.Register(BraveBridgeModule.ProviderId, brave);
-        _modules = new IIslandModule[] { spotify, vlc, brave, volume, toast, _battery, _network, _weather, _clip, _focus, _sysStats, _privacy, _reminders, _adaptive, _update, _gpu, _bright, _mouse, _headset, _calendar, _lyrics, _football, _thermal, appAware };
+        _modules = new IIslandModule[] { spotify, vlc, brave, volume, toast, _battery, _network, _weather, _clip, _focus, _sysStats, _privacy, _reminders, _adaptive, _update, _gpu, _bright, _mouse, _headset, _calendar, _lyrics, _football, _thermal, appAware, _usage, _discord };
 
         _island = new IslandWindow(_s, _arbiter) { PeakProvider = volume.GetPeak, AppPeakProvider = volume.GetPeakFor };
         _mgr = new SmartExpansionManager(_s, _island);
@@ -147,6 +150,8 @@ public sealed class App : Application
         _bus.Subscribe<FootballAlert>(a => UI(() => OnFootballAlert(a.Change)));
         _bus.Subscribe<FootballPrematch>(p => UI(() => OnPrematch(p)));
         _bus.Subscribe<AppThemeChanged>(a => UI(() => _island.SetAppTheme(a.Theme, a.Argb)));
+        _bus.Subscribe<SummaryDue>(d => UI(() => _mgr.Submit(SummaryCard(d.Summary))));
+        _bus.Subscribe<DiscordVoiceChanged>(d => UI(() => OnVoice(d)));
         _bus.Subscribe<FootballUpdated>(_ => UI(() =>
         {
             if (_island.IsShowingWidget(IslandKind.Football) && !_fbTable) _island.RefreshWidget(FootballCard());
@@ -250,6 +255,7 @@ public sealed class App : Application
     {
         bool rose = (p.MicInUse && !_privMic) || (p.CameraInUse && !_privCam);
         _privMic = p.MicInUse; _privCam = p.CameraInUse;
+        _island.SetPrivacy(_s.PrivacyIndicator && p.MicInUse, _s.PrivacyIndicator && p.CameraInUse, p.MicApp, p.CameraApp);
         if (rose && _s.PrivacyIndicator) _mgr.Submit(WidgetCards.Privacy(p));
     }
 
@@ -311,6 +317,8 @@ public sealed class App : Application
                 if (!_s.FootballEnabled || _s.FootballLeagues.Count == 0) return WidgetCards.Disabled(k, "Live football");
                 _fbTable = false; _football.Poke(); return FootballCard();
             case IslandKind.Thermal: return _s.ThermalWidget ? MoreCards.Thermal(_thermal.Latest) : WidgetCards.Disabled(k, "Temperatures");
+            case IslandKind.Summary: return SummaryCard(_usage.Today());
+            case IslandKind.Discord: return VoiceCard();
         }
         return null;
     }
@@ -340,6 +348,8 @@ public sealed class App : Application
             case "football": _mgr.Show(BuildCard(IslandKind.Football), true); break;
             case "thermal": _mgr.Show(BuildCard(IslandKind.Thermal), false); break;
             case "fx-demo": FxDemo(); break;
+            case "summary": _mgr.Show(BuildCard(IslandKind.Summary), false); break;
+            case "discord": _mgr.Show(BuildCard(IslandKind.Discord), true); break;
             case "look-next": _lookBump++; UpdateLook(true); break;
             case var c when c.StartsWith("timer-", StringComparison.Ordinal):
                 if (QuickTimerState.TryParse(c.Substring(6), out var len)) StartTimer(len);
@@ -360,6 +370,7 @@ public sealed class App : Application
         if (_s.QuickTimerEnabled) pages.Add(IslandKind.Timer);
         if (_s.FootballEnabled && _s.FootballLeagues.Count > 0) pages.Add(IslandKind.Football);
         if (_s.ThermalWidget) pages.Add(IslandKind.Thermal);
+        if (_voice != null) pages.Add(IslandKind.Discord);
         if (_calendar.Configured) pages.Add(IslandKind.Calendar);
         if (_s.ShelfEnabled && _shelf.Count > 0) pages.Add(IslandKind.Shelf);
         if (_s.ClipboardPreview) pages.Add(IslandKind.Clipboard);
@@ -473,26 +484,82 @@ public sealed class App : Application
         UpdateBadge();
     }
 
-    /// <summary>One small text in the compact island: focus timer, else quick timer, else a meeting starting within 15 minutes.</summary>
+    /// <summary>Live Activities in priority order: focus, quick timer, my live match, a kick-off countdown, a meeting about to start,
+    /// the Discord call. The first one is the badge inside the island, the second splits off as a bubble beside it.</summary>
     private void UpdateBadge()
     {
-        string? text = _focusBadge; bool dim = _focusDim;
-        if (text == null && _timer.Running) { text = "⏱ " + Formatters.Clock(_timer.Remaining(DateTime.UtcNow)); dim = false; }
-        if (text == null && _s.FootballEnabled && LiveBadgeMatch() is { } lm) text = $"\u26BD {lm.HomeTag} {lm.HomeScore}-{lm.AwayScore} {lm.AwayTag}";
-        if (text == null && _s.FootballEnabled && _s.FootballPrematch && PrematchBadgeMatch() is { } pm)
-            text = $"\u26BD {pm.HomeTag}\u2013{pm.AwayTag} {Math.Max(1, Math.Ceiling((pm.StartUtc - DateTime.UtcNow).TotalMinutes))}m";
-        if (text == null && _calendar.Configured)
+        var acts = new List<LiveActivity?>();
+        var now = DateTime.UtcNow;
+        if (_focusBadge != null) acts.Add(new LiveActivity("focus", _focusBadge, -1, 0xFF5AC8FA, Glyph: "🎯", Opens: IslandKind.Focus));
+        if (_timer.Running) acts.Add(new LiveActivity("timer", Formatters.Clock(_timer.Remaining(now)), 1 - _timer.Fraction(now), 0xFFFF9F0A, Glyph: "⏱", Opens: IslandKind.Timer));
+        if (_s.FootballEnabled && LiveBadgeMatch() is { } lm)
+            acts.Add(new LiveActivity("match:" + lm.Id, $"{lm.HomeTag} {lm.HomeScore}-{lm.AwayScore} {lm.AwayTag}", -1, lm.HomeArgb, Glyph: "⚽", Pulse: true, Opens: IslandKind.Football));
+        if (_s.FootballEnabled && _s.FootballPrematch && PrematchBadgeMatch() is { } pm)
+        {
+            double mins = (pm.StartUtc - now).TotalMinutes, win = Math.Clamp(_s.FootballPrematchMinutes, 1, 120);
+            acts.Add(new LiveActivity("pre:" + pm.Id, $"{pm.HomeTag}\u2013{pm.AwayTag} {Math.Max(1, Math.Ceiling(mins))}m", Math.Clamp(1 - mins / win, 0, 1), Leagues.Find(pm.LeagueId).Argb, Glyph: "⚽", Opens: IslandKind.Football));
+        }
+        bool meetingDim = false;
+        if (_calendar.Configured)
         {
             var n = _calendar.Upcoming(1);
             if (n.Count > 0)
             {
                 double mins = (n[0].Start - DateTime.Now).TotalMinutes;
-                if (mins is > 0 and <= 15) text = $"📅 {Math.Ceiling(mins)}m";
-                else if (mins <= 0 && n[0].End > DateTime.Now) { text = "📅 now"; dim = true; }
+                if (mins is > 0 and <= 15) acts.Add(new LiveActivity("meet", $"{Math.Ceiling(mins)}m", 1 - mins / 15, 0xFFFF375F, Glyph: "📅", Opens: IslandKind.Calendar));
+                else if (mins <= 0 && n[0].End > DateTime.Now) { acts.Add(new LiveActivity("meet", "now", -1, 0xFFFF375F, Glyph: "📅", Opens: IslandKind.Calendar)); meetingDim = true; }
             }
         }
-        _island.SetCompactBadge(text, dim);
+        if (_voice != null)
+        {
+            var talk = _voice.Speakers.FirstOrDefault();
+            acts.Add(new LiveActivity("discord", talk?.Name ?? $"{_voice.Members.Count} in call", -1, 0xFF5865F2, talk?.AvatarUrl ?? "", talk != null, IslandKind.Discord, "🎧"));
+        }
+        var (badge, bubble) = LiveActivities.Split(acts);
+        bool dim = badge?.Id == "focus" ? _focusDim : badge?.Id == "meet" && meetingDim;
+        _island.SetCompactBadge(badge == null ? null : (badge.Glyph.Length > 0 && badge.Id != "focus" ? badge.Glyph + " " : "") + badge.Text, dim);
+        SetBubble(bubble);
     }
+
+    private string _bubbleImg = "";
+    private void SetBubble(LiveActivity? a)
+    {
+        Action? click = a == null ? null : () => _mgr.Show(BuildCard(a.Opens), true);
+        _island.SetBubble(a, null, click);
+        if (a == null || a.ImageKey.Length == 0) { _bubbleImg = ""; return; }
+        string key = a.ImageKey;
+        _bubbleImg = key;
+        async void Load()
+        {
+            try { if (await FootballImages.ImageAsync(key, 48) is { } img && _bubbleImg == key) _island.SetBubble(a, img, click); }
+            catch (Exception ex) { Logger.Info("Bubble image failed: " + ex.GetType().Name); }
+        }
+        Load();
+    }
+
+    // ------------------------------------------------------------------ Discord voice and the evening recap
+    private IslandRequest VoiceCard()
+    {
+        if (_voice == null)
+            return new IslandRequest(IslandKind.Discord, 2, "discord:none", 8, "Discord voice",
+                _s.DiscordEnabled ? _discord.Status : "Turn it on in Settings > Discord (needs your own Discord app)", Glyph: "\uE720");
+        return new IslandRequest(IslandKind.Discord, 2, "discord:" + _voice.ChannelId, 10, _voice.Name, $"{_voice.Members.Count} in the call",
+            Action1: _voice.SelfMuted ? "Unmute" : "Mute", OnAction1: () => _ = _discord.MuteAsync(),
+            Action2: _voice.SelfDeafened ? "Undeafen" : "Deafen", OnAction2: () => _ = _discord.DeafenAsync(), Voice: _voice);
+    }
+
+    private void OnVoice(DiscordVoiceChanged d)
+    {
+        bool joined = _voice == null && d.Room != null;
+        _voice = _s.DiscordEnabled ? d.Room : null;
+        if (joined) _mgr.Submit(VoiceCard() with { Priority = 3 });
+        else if (_island.IsShowingWidget(IslandKind.Discord)) _island.RefreshWidget(VoiceCard());
+        UpdateBadge();
+    }
+
+    private static IslandRequest SummaryCard(DaySummary d) =>
+        new(IslandKind.Summary, 2, "summary:" + d.Date.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture) + ":" + Math.Round(d.ActiveMinutes), 14,
+            "Your day", d.Headline, Glyph: "\uE9D9", Summary: d);
 
     // ------------------------------------------------------------------ football
     private IEnumerable<FootballMatch> AllMatches() => _football.ByLeague.Values.SelectMany(x => x);
@@ -609,18 +676,57 @@ public sealed class App : Application
             (MoreCards.Goal(m with { LeagueId = "fifa.world", Home = "Egypt", HomeTag = "EGY", HomeArgb = 0xFFCE1126, HomeId = "" }, new GoalInfo("Mohamed Salah", "90'+2'", true, false, true)), 6),
             (MoreCards.MatchUpdate(new MatchChange(ft, "fulltime")), 4),
             (MoreCards.Scoreboard(Leagues.Find("eng.1"), rows, true, "", () => { }, false), 4.5),
+            (DemoVoice(0), 5.5),
+            (SummaryCard(new DaySummary(DateTime.Today, new[]
+            {
+                new AppUsage("chrome", "Chrome", 154, 0xFF4285F4), new AppUsage("code", "VS Code", 96, 0xFF007ACC), new AppUsage("discord", "Discord", 51, 0xFF5865F2),
+                new AppUsage("spotify", "Spotify", 38, 0xFF1DB954), new AppUsage("valorant-win64-shipping", "VALORANT", 27, 0xFFFF4655)
+            }, 366, 3, 75, "6h 06m on screen · mostly Chrome")), 5),
         };
         int i = 0;
         var t = new DispatcherTimer();
         void Next()
         {
-            if (i >= cards.Count) { t.Stop(); _mgr.Show(null, false); _island.Collapse(); return; }
+            if (i >= cards.Count) { t.Stop(); _mgr.Show(null, false); _island.Collapse(); DemoCompact(); return; }
             var (c, secs) = cards[i++];
             t.Interval = TimeSpan.FromSeconds(secs + 0.1);
             _mgr.Show(c with { Seconds = secs }, false);
+            if (c.Kind == IslandKind.Discord) DemoSpeaking();
         }
         t.Tick += (_, _) => Next();
         Next(); t.Start();
+    }
+
+    private static VoiceRoom DemoRoom(int talker) => new("demo", "Late-night ranked", new[]
+    {
+        new VoiceMember("1", "Bolda", DiscordRpc.AvatarUrl("80351110224678912", ""), talker == 0, false, false),
+        new VoiceMember("2", "Omar", DiscordRpc.AvatarUrl("80351110224678913", ""), talker == 1, false, false),
+        new VoiceMember("3", "Sara", DiscordRpc.AvatarUrl("80351110224678914", ""), talker == 2, true, false),
+        new VoiceMember("4", "Youssef", DiscordRpc.AvatarUrl("80351110224678915", ""), talker == 3, false, false),
+        new VoiceMember("5", "Mido", DiscordRpc.AvatarUrl("80351110224678916", ""), false, true, true),
+    }, false, false);
+
+    private IslandRequest DemoVoice(int talker) => new(IslandKind.Discord, 2, "discord:demo", 6, "Late-night ranked", "5 in the call",
+        Action1: "Mute", Action2: "Deafen", Voice: DemoRoom(talker));
+
+    /// <summary>Demo: the green ring moves from speaker to speaker.</summary>
+    private void DemoSpeaking()
+    {
+        int n = 0;
+        var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1100) };
+        t.Tick += (_, _) => { if (!_island.IsShowingWidget(IslandKind.Discord) || ++n > 4) { t.Stop(); return; } _island.RefreshWidget(DemoVoice(n % 4)); };
+        t.Start();
+    }
+
+    /// <summary>Demo: the resting island with a Live Activity bubble and the mic / camera dots, then back to normal.</summary>
+    private void DemoCompact()
+    {
+        _island.SetCompactBadge("⏱ 4:32", false);
+        _island.SetBubble(new LiveActivity("demo-match", "LIV 2-1 EVE", -1, 0xFFC8102E, Glyph: "⚽", Pulse: true), null, null);
+        _island.SetPrivacy(true, true, "Discord", "Camera");
+        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(7) };
+        t.Tick += (_, _) => { t.Stop(); _island.SetPrivacy(_privMic && _s.PrivacyIndicator, _privCam && _s.PrivacyIndicator, "", ""); UpdateBadge(); };
+        t.Start();
     }
 
     /// <summary>Picks the look for now (per song / hour / day / fixed) and applies it when it changes; <paramref name="showOff"/> opens the player to show it.</summary>

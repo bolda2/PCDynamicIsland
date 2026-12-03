@@ -64,10 +64,39 @@
             <ScaleTransform x:Name="RootScale" ScaleX="1" ScaleY="1"/>
         </Grid.LayoutTransform>
 
+        <!-- opening effect: a ring that leaves the island like a sound wave (music) or a double burst (goal) -->
+        <Border x:Name="Ripple" BorderThickness="2" IsHitTestVisible="False" Opacity="0" RenderTransformOrigin="0.5,0.5">
+            <Border.RenderTransform><ScaleTransform x:Name="RippleScale"/></Border.RenderTransform>
+        </Border>
+        <!-- Live Activity: a second thing going on, split off beside the island -->
+        <Border x:Name="Bubble" Height="34" MinWidth="34" CornerRadius="17" Background="#FF000000" BorderThickness="1" BorderBrush="#26FFFFFF"
+                Visibility="Collapsed" Cursor="Hand" Padding="4,0,10,0" RenderTransformOrigin="0.5,0.5">
+            <Border.RenderTransform>
+                <TransformGroup><ScaleTransform x:Name="BubbleScale"/><TranslateTransform x:Name="BubbleMove"/></TransformGroup>
+            </Border.RenderTransform>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Grid Width="26" Height="26" VerticalAlignment="Center">
+                    <Ellipse x:Name="BubbleDisc" Fill="#33FFFFFF"/>
+                    <Path x:Name="BubbleRing" StrokeThickness="2.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                    <TextBlock x:Name="BubbleGlyph" FontFamily="Segoe UI Emoji" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Grid>
+                <TextBlock x:Name="BubbleText" Foreground="White" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="12.5" FontWeight="SemiBold"
+                           Typography.NumeralAlignment="Tabular" Margin="7,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+        </Border>
         <Border x:Name="Pill" Background="#FF000000" BorderThickness="1" CornerRadius="17"
                 HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,4,0,0"
                 Width="104" Height="32" ClipToBounds="True" AllowDrop="True">
             <Grid>
+                <!-- time-of-day light along the top edge (gold morning, warm afternoon, violet dusk, blue night) -->
+                <Rectangle x:Name="AmbienceGlow" IsHitTestVisible="False" Opacity="0">
+                    <Rectangle.Fill>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop x:Name="AmbA" Color="#00FFFFFF" Offset="0"/>
+                            <GradientStop x:Name="AmbB" Color="#00FFFFFF" Offset="0.6"/>
+                        </LinearGradientBrush>
+                    </Rectangle.Fill>
+                </Rectangle>
                 <!-- COMPACT -->
                 <Grid x:Name="CompactPanel">
                     <Border x:Name="CompactArt" Width="22" Height="22" CornerRadius="6" HorizontalAlignment="Left"
@@ -76,6 +105,12 @@
                     <!-- chips row: focus badge, battery, live network speed. Centered; the pill width is measured from this row, so nothing overlaps the art / visualizer. -->
                     <StackPanel x:Name="CompactChips" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"
                                 Visibility="Collapsed">
+                        <Border x:Name="PrivCap" CornerRadius="10" Padding="5,1" Margin="2,0" VerticalAlignment="Center" Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Ellipse x:Name="CamDot" Width="7" Height="7" Fill="#30D158" Margin="0,0,4,0" Visibility="Collapsed"/>
+                                <Ellipse x:Name="MicDot" Width="7" Height="7" Fill="#FF9F0A" Visibility="Collapsed"/>
+                            </StackPanel>
+                        </Border>
                         <Border x:Name="BadgeCap" CornerRadius="10" Padding="5,1" Margin="2,0" VerticalAlignment="Center" Visibility="Collapsed">
                             <TextBlock x:Name="CompactBadge" Foreground="White" FontSize="13" FontWeight="SemiBold"
                                        FontFamily="Segoe UI Variable Display, Segoe UI" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center"/>
@@ -192,6 +227,7 @@
                     <v:CardFx x:Name="CardFxBack" Visibility="Collapsed"/>
                     <!-- broadcast-style match card (goal / update / pre-match / scoreboard); replaces the standard content below -->
                     <v:MatchBoard x:Name="Board" Visibility="Collapsed"/>
+                    <v:ActivityBoard x:Name="ActBoard" Visibility="Collapsed"/>
                     <StackPanel x:Name="WidgetContent" Margin="16,12,16,10">
                         <Grid>
                             <Grid.ColumnDefinitions>

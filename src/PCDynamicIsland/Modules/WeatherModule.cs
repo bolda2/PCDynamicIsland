@@ -69,13 +69,20 @@ public sealed class WeatherModule : IIslandModule
 
         if (city.Length > 0)
         {
-            var url = $"https://geocoding-api.open-meteo.com/v1/search?name={Uri.EscapeDataString(city)}&count=1&language=en&format=json";
-            using var doc = JsonDocument.Parse(await Http.GetStringAsync(url));
-            if (!doc.RootElement.TryGetProperty("results", out var res) || res.GetArrayLength() == 0)
-            { Fail($"Location \"{city}\" not found"); return null; }
-            var r = res[0];
-            string place = r.TryGetProperty("name", out var n) ? n.GetString() ?? city : city;
-            _geo = (r.GetProperty("latitude").GetDouble(), r.GetProperty("longitude").GetDouble(), place);
+            // the geocoder only knows one spelling of many places ("fayoum" fails, "El Fayoum" works): try the common variants
+            (double, double, string)? hit = null;
+            foreach (var name in GeoNames.Variants(city))
+            {
+                var url = $"https://geocoding-api.open-meteo.com/v1/search?name={Uri.EscapeDataString(name)}&count=1&language=en&format=json";
+                using var doc = JsonDocument.Parse(await Http.GetStringAsync(url));
+                if (!doc.RootElement.TryGetProperty("results", out var res) || res.GetArrayLength() == 0) continue;
+                var r = res[0];
+                hit = (r.GetProperty("latitude").GetDouble(), r.GetProperty("longitude").GetDouble(), CultureInfo.CurrentCulture.TextInfo.ToTitleCase(city.Split(',')[0].Trim()));
+                if (!string.Equals(name, city, StringComparison.OrdinalIgnoreCase)) Logger.Info($"Weather: \"{city}\" found as \"{name}\"");
+                break;
+            }
+            if (hit == null) { Fail($"Location \"{city}\" not found - try the English spelling, e.g. \"El Fayoum\""); return null; }
+            _geo = hit;
         }
         else
         {

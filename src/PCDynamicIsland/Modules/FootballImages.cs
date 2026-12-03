@@ -38,6 +38,10 @@ public static class FootballImages
         return url.Length == 0 ? Task.FromResult<BitmapSource?>(null) : Mem.GetOrAdd("l:" + teamId, _ => Fetch(url, 64));
     }
 
+    /// <summary>Any trusted picture (Discord avatars, crests, photos), cached like the others.</summary>
+    public static Task<BitmapSource?> ImageAsync(string url, int decodeWidth) =>
+        url.Length == 0 ? Task.FromResult<BitmapSource?>(null) : Mem.GetOrAdd("u:" + url, _ => Fetch(url, decodeWidth));
+
     private static async Task<BitmapSource?> LoadPlayer(GoalInfo g, FootballMatch m)
     {
         try

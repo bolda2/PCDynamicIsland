@@ -49,5 +49,9 @@ public static class Formatters
         return num + " " + unit[i];
     }
 
+    /// <summary>"5h 12m", "42m", "&lt;1m".</summary>
+    public static string Duration(TimeSpan t) =>
+        t.TotalMinutes < 1 ? "<1m" : t.TotalHours >= 1 ? $"{(int)t.TotalHours}h {t.Minutes:00}m" : $"{(int)t.TotalMinutes}m";
+
     public static string Truncate(string s, int max) => s.Length <= max ? s : s.Substring(0, Math.Max(0, max - 1)) + "\u2026";
 }
