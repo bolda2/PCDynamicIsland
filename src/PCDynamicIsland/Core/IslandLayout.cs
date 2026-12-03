@@ -1,0 +1,70 @@
+using System;
+
+namespace PCDynamicIsland.Core;
+
+/// <summary>Where the island rests. Bottom positions sit just above the taskbar and expand upward.</summary>
+public enum IslandPosition { BottomRight, BottomLeft, BottomCenter, TopRight, TopLeft, TopCenter }
+
+/// <summary>Pure placement maths (pixels): anchors the window to a corner / edge of the monitor's work area.</summary>
+public static class IslandPlacement
+{
+    public const double EdgeMargin = 12, BottomGap = 10, TopGap = 6;
+
+    public static bool IsBottom(IslandPosition p) => p is IslandPosition.BottomRight or IslandPosition.BottomLeft or IslandPosition.BottomCenter;
+    /// <summary>-1 left, 0 centre, +1 right.</summary>
+    public static int Horizontal(IslandPosition p) => p switch
+    {
+        IslandPosition.BottomRight or IslandPosition.TopRight => 1,
+        IslandPosition.BottomLeft or IslandPosition.TopLeft => -1,
+        _ => 0
+    };
+
+    /// <summary>Top-left pixel of a <paramref name="w"/> x <paramref name="h"/> window for the position (offsets in DIPs, scaled by <paramref name="ms"/>).</summary>
+    public static (int X, int Y) Place(IslandPosition p, int bL, int bT, int bR, int bB, int wL, int wT, int wR, int wB,
+        int w, int h, double ms, bool dockTop, double offX, double offY)
+    {
+        int hz = Horizontal(p);
+        double x = hz < 0 ? wL + EdgeMargin * ms : hz > 0 ? wR - EdgeMargin * ms - w : (bL + bR) / 2.0 - w / 2.0;
+        double y = IsBottom(p) ? wB - BottomGap * ms - h : (dockTop && hz == 0 ? bT : Math.Max(bT, wT) + TopGap * ms);
+        return ((int)Math.Round(x + offX * ms), (int)Math.Round(y + offY * ms));
+    }
+}
+
+/// <summary>
+/// Size rules of the adaptive island. Compact width follows what is actually shown (media art + visualizer, focus badge, battery chip, network chip)
+/// so several activities sit side by side without overlapping; widget cards get a width from their content instead of one fixed size.
+/// The compact width is derived from the MEASURED width of the chip row (done by the window); the widget width is an estimate (text may
+/// ellipsize slightly if the estimate is low). Pure maths, no WPF.
+/// </summary>
+public static class IslandLayout
+{
+    public const double IdleWidth = 104, IdleHeight = 32, ActiveHeight = 34, MaxCompactWidth = 340;
+    /// <summary>Space taken by the album art (margin + art) on the left and the visualizer on the right of the compact pill.</summary>
+    public const double MediaSides = 33 + 34, SidePad = 14, ChipGap = 8;
+    public const double WidgetMinWidth = 320, WidgetMaxWidth = 460, MediaWidth = 420;
+
+    /// <summary>Compact pill size. <paramref name="chipsWidth"/> = measured width of the visible chips (0 = none).</summary>
+    public static (double Width, double Height) Compact(bool hasMedia, double chipsWidth)
+    {
+        bool chips = chipsWidth > 0.5;
+        if (!hasMedia && !chips) return (IdleWidth, IdleHeight);
+        double w = hasMedia
+            ? Math.Max(160, MediaSides + (chips ? chipsWidth + 2 * ChipGap : 0))
+            : Math.Max(120, chipsWidth + 2 * SidePad);
+        return (Math.Min(Math.Ceiling(w), MaxCompactWidth), ActiveHeight);
+    }
+
+    /// <summary>Estimated width of a text of <paramref name="chars"/> characters at <paramref name="fontSize"/> (average glyph ~0.56 em, slightly generous).</summary>
+    public static double TextWidth(int chars, double fontSize) => chars * fontSize * 0.58;
+
+    /// <summary>Widget card width from its content: icon column + the wider of title/subtitle + action buttons (or the two speed readouts).</summary>
+    public static double WidgetWidth(string title, string subtitle, string action1, string action2, bool hasSpeeds)
+    {
+        double text = Math.Max(hasSpeeds ? 250 : TextWidth(title?.Length ?? 0, 16), TextWidth(subtitle?.Length ?? 0, 12));
+        double buttons = 0;
+        foreach (var a in new[] { action1, action2 })
+            if (!string.IsNullOrEmpty(a)) buttons += TextWidth(a.Length, 12) + 30 + 6;
+        double w = 36 + 54 + text + (buttons > 0 ? buttons + 8 : 0);
+        return Math.Clamp(Math.Ceiling(w), WidgetMinWidth, WidgetMaxWidth);
+    }
+}

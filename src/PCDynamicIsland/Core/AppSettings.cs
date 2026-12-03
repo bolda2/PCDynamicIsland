@@ -1,0 +1,217 @@
+using System;
+using System.IO;
+using System.Collections.Generic;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace PCDynamicIsland.Core;
+
+/// <summary>An entry of the App Launcher (only user-configured items can ever be launched).</summary>
+public sealed class LauncherItem
+{
+    public string Name { get; set; } = "";
+    public string Path { get; set; } = "";
+    public string Arguments { get; set; } = "";
+}
+
+public sealed class AppSettings
+{
+    // General
+    public bool StartWithWindows { get; set; } = true;
+    public bool AlwaysOnTop { get; set; } = true;
+    public bool ShowTrayIcon { get; set; } = true;
+    public int MonitorIndex { get; set; } = -1;          // -1 = primary
+    public double OffsetX { get; set; }
+    public double OffsetY { get; set; }
+    public double IslandScale { get; set; } = 1.0;
+    public bool AllowDrag { get; set; }
+    // Appearance
+    public bool DynamicThemes { get; set; } = true;
+    public string ThemeName { get; set; } = "Aurora";      // preset name or "Custom"
+    public string CustomAccentHex { get; set; } = "#5AC8FA";  // used when ThemeName == "Custom"
+    public bool ClickThrough { get; set; }                // the island ignores the mouse completely (clicks / hover pass through to the windows below)
+    public bool HideWhenIdle { get; set; }               // fade the compact pill out when no media session exists
+    public double AnimationSpeed { get; set; } = 1.0;
+    public int AnimationFrameRate { get; set; }          // 0 = WPF default (60); 30..240 = DesiredFrameRate override (needs restart; costs CPU/GPU)
+    public bool HoverExpand { get; set; } = true;
+    public int HoverDelayMs { get; set; } = 350;          // the cursor must rest on the island this long before it expands (no accidental pop-ups)
+    public bool CalmLook { get; set; } = true;            // subtle look: neutral hairline border, dimmed idle pill, smoother compact visualizer
+    public IslandPosition Position { get; set; } = IslandPosition.BottomRight;   // quiet corner above the taskbar clock by default
+    public bool DockToTop { get; set; }                   // attach the island to the top edge of the screen (notch style)
+    public LookRotationMode LookMode { get; set; } = LookRotationMode.EveryTrack;   // the island changes its look: every song / hour / day, or a fixed one
+    public int LookIndex { get; set; }                    // the look used in Fixed mode (index into Looks.All)
+    // Calendar ("next meeting" from an iCal link; opt-in)
+    [JsonIgnore] public string CalendarUrl { get => SecretProtector.Unprotect(CalendarUrlProtected); set => CalendarUrlProtected = SecretProtector.Protect(value); }
+    public string CalendarUrlProtected { get; set; } = "";   // the secret iCal address, encrypted (DPAPI, current user)
+    public int CalendarAlertMinutes { get; set; } = 5;
+    // Lyrics, file shelf, quick timer
+    public bool LyricsEnabled { get; set; } = true;       // synced lyrics line under the song (sends title / artist / length to lrclib.net)
+    public bool ShelfEnabled { get; set; } = true;        // drop files on the island to keep them, drag them out anywhere
+    public bool QuickTimerEnabled { get; set; } = true;
+    // Live football (ESPN public feed)
+    public bool FootballEnabled { get; set; } = true;
+    public List<string> FootballLeagues { get; set; } = new() { "eng.1", "esp.1", "uefa.champions", "caf.champions" };
+    public string FootballTeams { get; set; } = "";       // comma separated, e.g. "Liverpool, Real Madrid, Al Ahly"
+    public bool FootballAlertAll { get; set; } = true;    // goals / kick-off / full-time of every match in the followed leagues (off = only my teams)
+    // Temperatures (Argus Monitor data API)
+    public bool ThermalWidget { get; set; } = true;
+    public int ThermalAlertC { get; set; } = 88;
+    // Media
+    // Media sources (legacy "SpotifyOnly" was replaced by per-source switches; GSMTC for all except the VLC web fallback)
+    public bool SrcSpotify { get; set; } = true;
+    public bool SrcYouTubeMusic { get; set; } = true;
+    public bool SrcChrome { get; set; } = true;
+    public bool SrcBrave { get; set; } = true;
+    public bool SrcVlc { get; set; } = true;
+    public bool SrcOther { get; set; }                   // any other app that publishes media controls (Edge, Firefox, ...)
+    public bool VlcWebEnabled { get; set; } = true;      // poll VLC's HTTP interface when vlc.exe runs and GSMTC doesn't expose it
+    public int VlcPort { get; set; } = 8080;
+    /// <summary>VLC's "Lua HTTP" password (use this). Stored encrypted (Windows DPAPI, current user) in <see cref="VlcPasswordProtected"/>.</summary>
+    [JsonIgnore] public string VlcSecret { get => SecretProtector.Unprotect(VlcPasswordProtected); set => VlcPasswordProtected = SecretProtector.Protect(value); }
+    public string VlcPasswordProtected { get; set; } = "";
+    /// <summary>Plain-text password written by versions before DPAPI; read once, migrated and removed on load.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? VlcPassword { get; set; }
+    public bool ShowArtwork { get; set; } = true;
+    public bool ShowVisualizer { get; set; } = true;
+    public bool MediaHotkeys { get; set; } = true;
+    // Smart features
+    public bool SmartExpansion { get; set; } = true;
+    public double AutoCollapseSeconds { get; set; } = 5;
+    public bool VolumeNotifications { get; set; } = true;
+    public bool DeviceNotifications { get; set; } = true;
+    public bool WindowsNotifications { get; set; }       // experimental, off by default
+    public double NotificationSeconds { get; set; } = 4;
+    // Widgets (all optional)
+    public bool BatteryWidget { get; set; } = true;
+    public bool BatteryNotifications { get; set; } = true;
+    public int BatteryLowPercent { get; set; } = 20;
+    public bool NetworkWidget { get; set; } = true;
+    public bool NetworkLiveChip { get; set; }             // live download/upload speed in the compact island (samples once per second while on)
+    public bool AlwaysShowBattery { get; set; }          // battery icon + percentage always visible in the compact island (hidden on PCs without a battery)
+    public bool NetworkNotifications { get; set; } = true;
+    public bool WeatherWidget { get; set; }              // opt-in: makes HTTPS requests to open-meteo.com
+    public string WeatherLocation { get; set; } = "";    // empty = use Windows location (if permitted)
+    public bool WeatherFahrenheit { get; set; }
+    public int WeatherIntervalMinutes { get; set; } = 30;
+    public bool ClipboardPreview { get; set; }           // opt-in: reads copied text; memory only, never persisted
+    public bool SystemWidget { get; set; } = true;        // CPU / RAM card; sampled once per second only while shown
+    public bool NotificationHistoryEnabled { get; set; } = true; // last 20 notifications, memory only
+    public bool PrivacyIndicator { get; set; } = true;    // "microphone / camera in use" card (reads Windows' own privacy registry keys)
+    public bool PerAppVisualizer { get; set; } = true;    // visualizer follows the playing app's own audio level (falls back to master level)
+    public bool AdaptiveEffects { get; set; } = true;     // drop visualizer / shorten animations on battery below the threshold
+    public int AdaptiveLowBatteryPercent { get; set; } = 30;
+    public bool FocusHotkey { get; set; } = true;         // Ctrl+Alt+F start / pause the focus timer
+    public bool FocusTimer { get; set; } = true;
+    public int FocusWorkMinutes { get; set; } = 25;
+    public int FocusBreakMinutes { get; set; } = 5;
+    public int FocusLongBreakMinutes { get; set; } = 15;
+    public int FocusSessionsBeforeLong { get; set; } = 4;
+    public bool FocusAutoStartNext { get; set; }
+    public bool FocusSound { get; set; } = true;
+    // Wireless device batteries. Sources are tried in order and merged; nothing is ever estimated.
+    public bool MouseBatteryWidget { get; set; } = true;
+    public bool MouseBatteryNotifications { get; set; } = true;
+    public int MouseLowPercent { get; set; } = 15;
+    public bool MouseUseHidpp { get; set; } = true;       // read Logitech HID++ directly from the LIGHTSPEED receiver (e.g. G305)
+    public bool MouseUseGHub { get; set; } = true;        // ask a running Logitech G HUB over its local websocket
+    public bool MouseUseBluetooth { get; set; } = true;   // Windows Bluetooth / HID battery property
+    public bool HeadsetBatteryWidget { get; set; } = true;
+    public bool HeadsetBatteryNotifications { get; set; } = true;
+    public int HeadsetLowPercent { get; set; } = 20;
+    // More widgets
+    public bool GpuWidget { get; set; } = true;           // GPU load + VRAM via Windows performance counters, sampled only while shown
+    public bool BrightnessWidget { get; set; } = true;    // external monitors via DDC/CI (dxva2), changed only on request
+    public int BrightnessStep { get; set; } = 10;
+    public bool LauncherEnabled { get; set; } = true;
+    public List<LauncherItem> LauncherItems { get; set; } = new();
+    // Profiles
+    public string ActiveProfile { get; set; } = "";
+    public bool AutoProfileSwitch { get; set; }          // fullscreen game -> "Gaming", low battery -> "Battery saver", restored afterwards
+    // Updates (opt-in: contacts api.github.com only when a repository is configured)
+    public string UpdateRepo { get; set; } = DefaultUpdateRepo;   // "owner/repo"; empty = update checks disabled
+    public const string DefaultUpdateRepo = "bolda2/PCDynamicIsland";
+    public bool UpdateAutoInstall { get; set; } = true;   // a newer release is downloaded, verified and installed by itself (the island restarts)
+    /// <summary>Read-only GitHub token for a private repository (fine-grained, Contents: read). Stored encrypted (DPAPI).</summary>
+    [JsonIgnore] public string UpdateToken { get => SecretProtector.Unprotect(UpdateTokenProtected); set => UpdateTokenProtected = SecretProtector.Protect(value); }
+    public string UpdateTokenProtected { get; set; } = "";
+    public bool UpdateCheckOnStart { get; set; } = true;   // automatic checks (on start and every UpdateCheckIntervalHours)
+    public DateTime? UpdateLastCheckUtc { get; set; }
+    public int UpdateCheckIntervalHours { get; set; } = 2;
+    public bool UpdateIncludePrereleases { get; set; }
+    // Brave extension bridge (loopback only, token protected, off by default)
+    public bool BraveBridgeEnabled { get; set; }
+    public int BraveBridgePort { get; set; } = 47831;
+    [JsonIgnore] public string BraveToken { get => SecretProtector.Unprotect(BraveTokenProtected); set => BraveTokenProtected = SecretProtector.Protect(value); }
+    public string BraveTokenProtected { get; set; } = "";
+    // Adaptive behaviour beyond the low-battery rule
+    public bool AdaptiveBatterySaver { get; set; } = true;   // Windows Battery Saver on -> reduced effects
+    public bool AdaptiveIdleReduce { get; set; } = true;     // no keyboard/mouse input for N minutes -> reduced effects
+    public int AdaptiveIdleMinutes { get; set; } = 5;
+    public bool AdaptiveNightDim { get; set; } = true;       // dim the island at night
+    public int AdaptiveNightStartHour { get; set; } = 23;
+    public int AdaptiveNightEndHour { get; set; } = 7;
+    // Icons
+    public bool ColoredWeatherIcons { get; set; } = true;
+    public bool ColoredTrayIcon { get; set; } = true;
+    public List<string> FavoriteColors { get; set; } = new();   // "#RRGGBB", max 12
+    // Gaming
+    public bool HideInFullscreen { get; set; } = true;
+
+    public event Action? Changed;
+
+    [JsonIgnore] public string? FilePath { get; set; }   // null = default %AppData% location (tests inject a temp path)
+    private string PathFile => FilePath ?? DefaultPath;
+    private static string DefaultPath => Path.Combine(Logger.Dir, "settings.json");
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+
+    public static AppSettings Load(string? path = null)
+    {
+        var file = path ?? DefaultPath;
+        try
+        {
+            if (File.Exists(file))
+            {
+                string json = File.ReadAllText(file);
+                var s = JsonSerializer.Deserialize<AppSettings>(json) ?? new AppSettings();
+                s.FilePath = path;
+                // settings from before corner placement: a dragged offset was relative to the top centre, so it is dropped
+                if (!json.Contains("\"Position\"", StringComparison.Ordinal)) { s.OffsetX = 0; s.OffsetY = 0; }
+                // settings from before automatic updates: point them at the app's repository and turn automatic checks on
+                if (!json.Contains("\"UpdateAutoInstall\"", StringComparison.Ordinal))
+                {
+                    if (string.IsNullOrWhiteSpace(s.UpdateRepo)) s.UpdateRepo = DefaultUpdateRepo;
+                    s.UpdateCheckOnStart = true; s.UpdateCheckIntervalHours = Math.Min(s.UpdateCheckIntervalHours, 2);
+                }
+                s.FavoriteColors ??= new List<string>();   // a hand-edited "FavoriteColors": null must not crash the colour picker
+                s.LauncherItems ??= new List<LauncherItem>();
+                s.FootballLeagues ??= new List<string>();
+                if (!string.IsNullOrEmpty(s.VlcPassword))
+                {
+                    if (string.IsNullOrEmpty(s.VlcPasswordProtected)) s.VlcSecret = s.VlcPassword;   // migrate plain text -> encrypted
+                    s.VlcPassword = null;
+                    s.Save();
+                }
+                return s;
+            }
+        }
+        catch (Exception ex) { Logger.Error("Failed to load settings; using defaults", ex); }
+        return new AppSettings { FilePath = path };
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(PathFile)!);
+            var tmp = PathFile + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(this, Json));
+            File.Move(tmp, PathFile, true);
+        }
+        catch (Exception ex) { Logger.Error("Failed to save settings", ex); }
+    }
+
+    /// <summary>Persist and notify listeners (call after any edit).</summary>
+    public void Commit() { Save(); Changed?.Invoke(); }
+    /// <summary>Notify listeners without writing to disk (live previews).</summary>
+    public void Notify() => Changed?.Invoke();
+}

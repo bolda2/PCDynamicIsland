@@ -1,0 +1,66 @@
+name: Release (auto-update feed)
+
+# Every push to main builds, tests and publishes a GitHub Release v0.4.<run>.
+# The installed app checks this repo's latest release and updates itself (Settings > General & updates).
+on:
+  push:
+    branches: [ main ]
+    paths-ignore: [ '**.md', 'docs/**', '.superdesign/**' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Version
+        id: v
+        shell: pwsh
+        run: "\"ver=0.4.${{ github.run_number }}\" | Out-File -Append $env:GITHUB_OUTPUT"
+
+      - name: Test
+        shell: pwsh
+        run: |
+          dotnet test tests/PCDynamicIsland.Tests/PCDynamicIsland.Tests.csproj -c Release
+          exit $LASTEXITCODE
+
+      - name: Publish self-contained win-x64
+        shell: pwsh
+        run: |
+          $v = '${{ steps.v.outputs.ver }}'
+          dotnet publish src/PCDynamicIsland/PCDynamicIsland.csproj -c Release -r win-x64 --self-contained true `
+            -p:Version=$v -p:AssemblyVersion=$v.0 -p:FileVersion=$v.0 -p:InformationalVersion=$v -p:DebugType=embedded -o out/app
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path out/app/PCDynamicIsland.exe)) { throw 'PCDynamicIsland.exe missing' }
+          $zip = "PCDynamicIsland-win-x64-v$v.zip"
+          Compress-Archive -Path out/app/* -DestinationPath $zip -Force
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $zip" | Out-File -Encoding ascii "$zip.sha256"
+          "Built $zip ($([math]::Round((Get-Item $zip).Length/1MB,1)) MB) sha256 $hash" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+
+      - name: Create release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = '${{ steps.v.outputs.ver }}'
+          $zip = "PCDynamicIsland-win-x64-v$v.zip"
+          $notes = git log -1 --pretty=format:"%s%n%n%b"
+          gh release create "v$v" $zip "$zip.sha256" --title "PC Dynamic Island $v" --notes "$notes" --target $env:GITHUB_SHA
+          exit $LASTEXITCODE

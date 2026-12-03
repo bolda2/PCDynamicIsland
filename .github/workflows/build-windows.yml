@@ -1,0 +1,149 @@
+name: Build and test (Windows x64)
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 'true'
+
+jobs:
+  # Fast, independent signal: compiles the WPF-free logic layer and runs its tests on Linux (no Windows needed).
+  logic-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Run logic-check harness (not a substitute for the Windows job)
+        run: dotnet run --project tools/logic-check -c Release
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Show SDK info
+        run: dotnet --info
+
+      # Logs go to ci-logs (NOT artifacts/): Build-And-Package.ps1 deletes artifacts/ at start.
+      - name: Prepare log folder
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force -Path ci-logs | Out-Null
+
+      - name: Restore (app + tests)
+        shell: pwsh
+        run: |
+          dotnet restore tests/PCDynamicIsland.Tests/PCDynamicIsland.Tests.csproj 2>&1 | Tee-Object -FilePath ci-logs/restore.log
+          exit $LASTEXITCODE
+
+      - name: Build app + tests (Release)
+        shell: pwsh
+        run: |
+          dotnet build tests/PCDynamicIsland.Tests/PCDynamicIsland.Tests.csproj -c Release --no-restore "-bl:ci-logs/build.binlog" 2>&1 | Tee-Object -FilePath ci-logs/build.log
+          $code = $LASTEXITCODE
+          "### Build $(if ($code -eq 0) {'succeeded'} else {'FAILED'})" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          $errs = Select-String -Path ci-logs/build.log -Pattern ': error ' | ForEach-Object { $_.Line.Trim() } | Sort-Object -Unique
+          if ($errs) { '```' | Out-File -Append $env:GITHUB_STEP_SUMMARY; $errs | Select-Object -First 80 | Out-File -Append $env:GITHUB_STEP_SUMMARY; '```' | Out-File -Append $env:GITHUB_STEP_SUMMARY }
+          exit $code
+
+      - name: Run unit tests
+        shell: pwsh
+        run: |
+          dotnet test tests/PCDynamicIsland.Tests/PCDynamicIsland.Tests.csproj -c Release --no-build --logger "trx;LogFileName=test-results.trx" --logger "console;verbosity=normal" --results-directory ci-logs/test-results 2>&1 | Tee-Object -FilePath ci-logs/test.log
+          $code = $LASTEXITCODE
+          "### Tests $(if ($code -eq 0) {'passed'} else {'FAILED'})" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          $fails = Select-String -Path ci-logs/test.log -Pattern '^\s+Failed ' | ForEach-Object { $_.Line.Trim() }
+          if ($fails) { '```' | Out-File -Append $env:GITHUB_STEP_SUMMARY; $fails | Select-Object -First 80 | Out-File -Append $env:GITHUB_STEP_SUMMARY; '```' | Out-File -Append $env:GITHUB_STEP_SUMMARY }
+          exit $code
+
+      # Packaging runs even if tests fail so a build problem and a test problem are reported separately.
+      - name: Publish self-contained win-x64 and create ZIPs
+        if: always()
+        shell: pwsh
+        run: ./Build-And-Package.ps1 -Version "0.2.${{ github.run_number }}"
+
+      - name: Smoke check published output
+        if: always()
+        shell: pwsh
+        run: |
+          $exe = 'artifacts/publish/PCDynamicIsland.exe'
+          if (-not (Test-Path $exe)) { throw 'PCDynamicIsland.exe missing from publish output' }
+          $i = Get-Item $exe
+          "Published exe: $([math]::Round($i.Length/1MB,1)) MB, version $($i.VersionInfo.FileVersion)" | Tee-Object -FilePath ci-logs/smoke.log
+          # Only verifies the file exists and has metadata. The app is NOT launched (needs an interactive desktop).
+
+      - name: Build installer (unsigned, optional)
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { choco install innosetup -y --no-progress }
+          ./Build-Installer.ps1 -Version "0.2.${{ github.run_number }}" 2>&1 | Tee-Object -FilePath ci-logs/installer.log
+          exit $LASTEXITCODE
+
+      - name: Build MSIX (unsigned, optional, validates manifest + packing only)
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          ./Build-Msix.ps1 -Version "0.2.${{ github.run_number }}.0" 2>&1 | Tee-Object -FilePath ci-logs/msix.log
+          exit $LASTEXITCODE
+
+      - name: Upload logs and test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-logs
+          path: |
+            ci-logs/
+            artifacts/logs/
+          if-no-files-found: ignore
+
+      - name: Upload app ZIP
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PCDynamicIsland-win-x64
+          path: artifacts/PCDynamicIsland-win-x64-*.zip
+          if-no-files-found: ignore
+
+      - name: Upload source ZIP
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PCDynamicIsland-source
+          path: artifacts/PCDynamicIsland-source-*.zip
+          if-no-files-found: ignore
+
+      - name: Upload installer (unsigned)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PCDynamicIsland-installer-unsigned
+          path: artifacts/PCDynamicIsland-Setup-*.exe
+          if-no-files-found: ignore
+
+      - name: Upload MSIX (unsigned)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PCDynamicIsland-msix-unsigned
+          path: artifacts/*.msix
+          if-no-files-found: ignore

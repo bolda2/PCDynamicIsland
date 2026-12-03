@@ -1,0 +1,84 @@
+# PC Dynamic Island (Windows 11)
+
+A floating, always-on-top "Dynamic Island" for Windows 11: Spotify now-playing with controls, album-colour theming, a mini visualizer, system-volume and audio-device popups, custom notifications, fullscreen-game hiding, tray icon and start-with-Windows.
+
+> **Status: source code complete for Phases 1-6, NOT yet compiled or run on Windows.** See `PROJECT_HANDOFF.md` for exact status and `docs/TESTING_CHECKLIST.md` for the tests you need to run.
+
+## Install / build (no coding needed)
+1. Install the .NET 8 SDK: `winget install Microsoft.DotNet.SDK.8`
+2. Double-click **`Build.bat`**. It restores packages, publishes a self-contained win-x64 build and creates `artifacts\PCDynamicIsland-win-x64-v0.1.0.zip` (+ source zip + logs).
+3. Unzip the app ZIP somewhere permanent (e.g. `C:\Apps\PCDynamicIsland`) and run `PCDynamicIsland.exe`. The island registers itself to start with Windows (toggle in Settings or tray).
+
+**No Windows PC handy?** Push this folder to GitHub: the workflow `.github/workflows/build-windows.yml` builds on a Windows runner and uploads the ZIP as an artifact (Actions tab -> run -> Artifacts).
+
+## Using it
+* Click the pill to pin the expanded player; hover expands temporarily (optional). Click again to collapse.
+* Tray icon: Settings, hide island, start with Windows, fullscreen hiding, logs, exit. Launching the exe again opens Settings.
+* Hotkeys (toggle in Settings): **Ctrl+Alt+Space** play/pause, **Ctrl+Alt+Right** next, **Ctrl+Alt+Left** previous.
+* Custom notification from any script: `PCDynamicIsland.exe --notify "Title" "Message"`.
+* Optional drag-to-move: enable *Allow drag* in Settings.
+
+## How it works
+| Feature | API |
+|---|---|
+| Spotify info/controls | Windows GSMTC (`Windows.Media.Control`) - no Spotify login or API keys |
+| Volume, mute, device changes, visualizer levels | Core Audio via NAudio (`AudioEndpointVolume`, `IMMNotificationClient`, master peak meter). Audio is never recorded or sent anywhere |
+| Fullscreen detection | `SHQueryUserNotificationState` + borderless-window check, triggered by WinEvent hooks (no tight polling) |
+| Startup | `HKCU\...\Run` (no admin needed) |
+| Windows toast mirroring | **Experimental** `UserNotificationListener`; requires package identity on most systems - see Limitations |
+
+## Limitations (honest list)
+* Visualizer shows the **system master output peak**, not Spotify-only audio. If the meter cannot be read it falls back to a simulated animation.
+* Mirroring other apps' Windows toasts is unreliable for unpackaged apps; it is off by default and logs why when denied. `--notify` works everywhere.
+* Fullscreen *video* (e.g. F11 in a browser) is treated as fullscreen and hides the island while the option is on.
+* The exe is unsigned (SmartScreen warning). Multi-monitor/mixed-DPI placement needs real-hardware testing.
+
+## Extending
+Implement `IIslandModule` (`Core/IIslandModule.cs`), publish events on the `EventBus`, subscribe in `App.WireEvents`. The media sources (Spotify, YouTube Music, Chrome, Brave, VLC) and the widgets (battery, network speed, weather, clipboard, focus timer) are all written as code, but **the WPF/WinRT/NAudio parts have never been compiled or run** (see PROJECT_HANDOFF.md for the honest status).
+
+## Layout
+`src/PCDynamicIsland/{Core,Modules,Views}` source - `Build.bat`, `Build-And-Package.ps1` - `.github/workflows` - `docs/`.
+
+
+## What's new in v0.2 (all code written, **not yet compiled or run** - see PROJECT_HANDOFF.md)
+* **Media sources** (Settings > Media): Spotify, YouTube Music (app/PWA), Chrome, Brave, VLC, other apps. The island follows the source that starts playing and sends controls only to it. VLC 3.x needs its web interface enabled (see docs/TROUBLESHOOTING.md).
+* **Widgets** (tray > Widgets or mouse wheel over the island): battery, network speed, weather (opt-in, Open-Meteo), clipboard preview (opt-in, memory only), focus timer (Pomodoro, countdown in the compact pill).
+* **Colour picker** with RGB/HEX, presets, favourites; **hide when idle**; notification queue.
+* **Packaging:** app icon + metadata, Inno Setup installer (`Build-Installer.ps1`), MSIX (`Build-Msix.ps1`), signing guide in `docs/PACKAGING_AND_SIGNING.md` (no certificate is bundled or faked).
+* **Tests:** `dotnet test tests/PCDynamicIsland.Tests` (xunit; written, never run).
+
+
+## Continuous integration
+`.github/workflows/build-windows.yml` builds, tests and packages on `windows-latest` (plus a Linux logic-check job). `Run-CI.ps1 -Repo owner/name` pushes the repo with GitHub CLI, runs the workflow and downloads the logs. These have never been executed yet.
+
+## Newer widgets and shortcuts (written, not yet run on Windows)
+* **System (CPU / RAM)** card, **notification history** card and a **microphone / camera in-use** alert - toggle them in Settings > Widgets; open the cards from the tray menu > Widgets or by scrolling the mouse wheel over the island.
+* **Ctrl+Alt+F** starts / pauses the focus timer (Settings > Focus timer).
+
+## Reminders, adaptive effects, per-app visualizer (written, not yet run on Windows)
+* **Reminders:** Settings > Reminders, or `PCDynamicIsland.exe --remind 10m "stretch"` / `--remind 14:30 stand-up`. Pending reminders survive restarts.
+* **Low-battery mode:** on battery at or below the chosen percentage the visualizer is hidden and animations are shortened (Settings > Smart features).
+* **Visualizer** follows the playing app's own volume level (Settings > Media).
+* The VLC web-interface password is now stored encrypted for your Windows account.
+
+## Wireless device batteries (written in conversation 8, not yet run on Windows)
+Tray > Widgets > Mouse battery / Headphones battery (also reachable by mouse-wheel paging). Mouse: Logitech G HUB, direct HID++ to a LIGHTSPEED receiver (e.g. G305) and Windows Bluetooth. Headphones: the single battery value Windows exposes for paired Bluetooth devices. Low-battery and connect/disconnect notifications are configurable in Settings > Wireless devices. A level a source does not report is shown as "not reported" - never estimated. See docs/TESTING_CHECKLIST.md for the hardware checks.
+
+## GPU and brightness (conversation 9, not yet run on Windows)
+Tray > Widgets > GPU shows load and video memory from Windows performance counters (sampled only while the card is visible). Tray > Widgets > Brightness changes external-monitor brightness through DDC/CI (monitors without DDC/CI are reported as unsupported). Performance diagnostics and the remaining backlog are listed in PROJECT_HANDOFF.md section Q.
+
+## Conversation 10 additions (written, not yet run on Windows)
+App launcher (tray / island / `--launch`), profiles with optional automatic switching (`--profile`), opt-in GitHub updater (`--check-update`), Brave MV3 bridge (folder `extension\brave`, setup in its README), coloured weather and tray icons, adaptive engine (Battery Saver, idle, night dim), and performance diagnostics (`--perf`, report in the log folder). CLI summary: `--notify`, `--remind`, `--launch`, `--profile`, `--widget <name>`, `--check-update`, `--perf`.
+
+## Conversation 11: network chip, always-visible battery, adaptive width (not yet run on Windows)
+Settings > Widgets: "Show live network speed in the compact island" and "Always show battery percentage". The compact pill now widens to fit the badge / battery / network chips plus media art and visualizer; widget cards size to their content. The network card shows coloured down/up arrows with automatic units.
+
+## v0.3: calm look, rotating looks, calendar, lyrics, file shelf, quick timer (built and run on Windows)
+* **Install as a program:** run `Install.ps1` (PowerShell). It builds a self-contained copy into `%LOCALAPPDATA%\Programs\PCDynamicIsland`, adds Start menu + Desktop shortcuts and starts it. Run it again to update; `Install.ps1 -Uninstall` removes it.
+* **Calm look** (Settings > Appearance): soft hairline border, the pill dims while idle / paused, hover waits ~0.35 s before expanding, softer album colours.
+* **Rotating looks:** 10 looks (visualizer shape, player background, opening animation, edge shimmer, corner shape) that change with every song, every hour or every day, or stay fixed. Tray > "New look" tries the next one.
+* **Next meeting:** paste the secret iCal link of Google Calendar / Outlook in Settings > Calendar. Alert before each meeting with a Join button for Teams / Zoom / Meet links; countdown in the compact island in the last 15 minutes.
+* **Synced lyrics:** the current line under the song (from lrclib.net; turn off in Settings > Media).
+* **File shelf:** drop files on the island, drag them out of the card's icon into any app, or Copy and paste them in a folder.
+* **Quick timer:** tray > Timer, mouse-wheel page, or `PCDynamicIsland.exe --timer 10m`.
+* Fix: the island no longer hides when Windows reports "busy" while a normal maximized window is in front.

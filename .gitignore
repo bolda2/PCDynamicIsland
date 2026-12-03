@@ -1,0 +1,12 @@
+bin/
+obj/
+artifacts/
+.vs/
+*.user
+*.binlog
+
+# local
+.claude/settings.local.json
+ci-logs/
+out/
+*.zip

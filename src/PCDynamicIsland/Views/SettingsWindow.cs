@@ -1,0 +1,645 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using PCDynamicIsland.Core;
+using PCDynamicIsland.Modules;
+
+namespace PCDynamicIsland.Views;
+
+/// <summary>
+/// Settings window, built in code with a premium dark design: a sidebar of pages with icons and search, a live mini island, and settings
+/// grouped in cards (title + description on the left, switch / slider / menu on the right). Every change is saved immediately and applied live.
+/// </summary>
+public sealed class SettingsWindow : Window
+{
+    private static readonly Brush WindowBg = Frozen(new SolidColorBrush(Color.FromRgb(0x0B, 0x0B, 0x0D)));
+    private static readonly Brush SidebarBg = Frozen(new SolidColorBrush(Color.FromRgb(0x10, 0x10, 0x13)));
+    private static readonly Brush CardBg = Frozen(new SolidColorBrush(Color.FromArgb(0x0B, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush CardBorder = Frozen(new SolidColorBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush Divider = Frozen(new SolidColorBrush(Color.FromArgb(0x0F, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush Muted = Frozen(new SolidColorBrush(Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush Faint = Frozen(new SolidColorBrush(Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF)));
+    private static readonly FontFamily Icons = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+    private static T Frozen<T>(T f) where T : Freezable { f.Freeze(); return f; }
+
+    private sealed class Page
+    {
+        public required string Title;
+        public required RadioButton Nav;
+        public required StackPanel Panel;
+        public readonly List<(FrameworkElement Row, Border Card, string Text)> Rows = new();
+        public readonly List<Border> Cards = new();
+    }
+
+    private readonly AppSettings _s;
+    private readonly EventBus _bus;
+    private readonly List<Page> _pages = new();
+    private readonly StackPanel _nav = new();
+    private readonly StackPanel _content = new() { Margin = new Thickness(40, 28, 40, 40), MaxWidth = 860 };
+    private readonly ScrollViewer _scroll;
+    private readonly TextBox _search = new() { Margin = new Thickness(0, 0, 0, 14) };
+    private Page _page = null!;
+    private Border _card = null!;
+    private StackPanel _section = null!;
+    private Color _accent;
+
+    public SettingsWindow(AppSettings s, EventBus bus)
+    {
+        _s = s; _bus = bus;
+        Title = "PC Dynamic Island";
+        Width = 1060; Height = 760; MinWidth = 860; MinHeight = 560;
+        Background = WindowBg; Foreground = Brushes.White;
+        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"); FontSize = 13;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
+        Resources.MergedDictionaries.Add(SettingsTheme.Create());
+        _accent = ThemeService.Get(_s.ThemeName, _s.CustomAccentHex);
+        ApplyAccentResources();
+        SourceInitialized += (_, _) => DarkTitleBar();
+
+        _scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _content };
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(252) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        var sidebar = BuildSidebar();
+        grid.Children.Add(sidebar);
+        Grid.SetColumn(_scroll, 1);
+        grid.Children.Add(_scroll);
+        Content = grid;
+
+        Build();
+        Select(_pages[0]);
+    }
+
+    // ------------------------------------------------------------------ shell
+    private void ApplyAccentResources()
+    {
+        Resources["Accent"] = new SolidColorBrush(_accent);
+        Resources["AccentSoft"] = new SolidColorBrush(Color.FromArgb(0x26, _accent.R, _accent.G, _accent.B));
+    }
+
+    private Border BuildSidebar()
+    {
+        var dock = new DockPanel { Margin = new Thickness(14, 16, 14, 14) };
+
+        // brand
+        var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 0, 0, 18) };
+        brand.Children.Add(new Border
+        {
+            Width = 30, Height = 14, CornerRadius = new CornerRadius(7), Background = Brushes.Black, BorderBrush = CardBorder, BorderThickness = new Thickness(1),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new Ellipse(5, new SolidColorBrush(_accent)) { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 4, 0) }.Shape
+        });
+        brand.Children.Add(new TextBlock { Text = "PC Dynamic Island", FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        DockPanel.SetDock(brand, Dock.Top);
+        dock.Children.Add(brand);
+
+        // search
+        var searchHost = new Grid();
+        searchHost.Children.Add(_search);
+        var hint = new TextBlock { Text = "   Search settings", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe UI Variable Text, Segoe UI"), Foreground = Faint,
+            Margin = new Thickness(12, 0, 0, 14), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        searchHost.Children.Add(hint);
+        _search.TextChanged += (_, _) => { hint.Visibility = _search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; ApplySearch(); };
+        DockPanel.SetDock(searchHost, Dock.Top);
+        dock.Children.Add(searchHost);
+
+        // live mini island + version at the bottom
+        var foot = new StackPanel { Margin = new Thickness(4, 12, 4, 0) };
+        foot.Children.Add(MiniIsland());
+        foot.Children.Add(new TextBlock { Text = $"v{UpdateModule.CurrentVersion}", Foreground = Faint, FontSize = 11.5, Margin = new Thickness(2, 10, 0, 0) });
+        DockPanel.SetDock(foot, Dock.Bottom);
+        dock.Children.Add(foot);
+
+        dock.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _nav });
+        return new Border { Background = SidebarBg, BorderBrush = Divider, BorderThickness = new Thickness(0, 0, 1, 0), Child = dock };
+    }
+
+    /// <summary>A tiny version of the island with a breathing accent dot and moving bars, so the window feels alive.</summary>
+    private FrameworkElement MiniIsland()
+    {
+        var accent = new SolidColorBrush(_accent);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 0) };
+        var dot = new System.Windows.Shapes.Ellipse { Width = 16, Height = 16, Fill = new LinearGradientBrush(_accent, Color.FromRgb(0xBF, 0x5A, 0xF2), 45) };
+        row.Children.Add(dot);
+        row.Children.Add(new TextBlock { Text = "Now playing", Foreground = Muted, FontSize = 11.5, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Width = 96 });
+        var bars = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var rnd = new Random(3);
+        for (int i = 0; i < 4; i++)
+        {
+            var b = new Border { Width = 3, Height = 12, CornerRadius = new CornerRadius(1.5), Background = accent, Margin = new Thickness(1.5, 0, 1.5, 0), VerticalAlignment = VerticalAlignment.Center };
+            b.BeginAnimation(HeightProperty, new DoubleAnimation(4, 14, TimeSpan.FromMilliseconds(380 + rnd.Next(320)))
+                { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase() });
+            bars.Children.Add(b);
+        }
+        row.Children.Add(bars);
+        dot.BeginAnimation(OpacityProperty, new DoubleAnimation(0.55, 1, TimeSpan.FromSeconds(1.6)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
+        return new Border { Height = 36, CornerRadius = new CornerRadius(18), Background = Brushes.Black, BorderBrush = CardBorder, BorderThickness = new Thickness(1), Child = row };
+    }
+
+    private void DarkTitleBar()
+    {
+        try
+        {
+            var h = new WindowInteropHelper(this).Handle;
+            int on = 1; DwmSetWindowAttribute(h, 20, ref on, 4);                              // immersive dark mode
+            int caption = 0x000D0B0B; DwmSetWindowAttribute(h, 35, ref caption, 4);           // caption colour = window background
+            int corner = 2; DwmSetWindowAttribute(h, 33, ref corner, 4);                       // rounded corners
+        }
+        catch { /* older Windows: default title bar */ }
+    }
+
+    [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+    private void Select(Page p)
+    {
+        if (_search.Text.Length > 0) _search.Text = "";
+        foreach (var x in _pages) x.Panel.Visibility = x == p ? Visibility.Visible : Visibility.Collapsed;
+        p.Nav.IsChecked = true;
+        _scroll.ScrollToTop();
+        p.Panel.Opacity = 0;
+        p.Panel.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(220)));
+        var tr = new TranslateTransform(0, 8); p.Panel.RenderTransform = tr;
+        tr.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(260)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+    }
+
+    /// <summary>Search: every page is shown with only the matching rows; empty cards and pages are hidden.</summary>
+    private void ApplySearch()
+    {
+        string q = _search.Text.Trim();
+        if (q.Length == 0) { foreach (var p in _pages) foreach (var r in p.Rows) r.Row.Visibility = Visibility.Visible; foreach (var p in _pages) foreach (var c in p.Cards) c.Visibility = Visibility.Visible; Select(_pages.First(p => p.Nav.IsChecked == true)); return; }
+        foreach (var p in _pages)
+        {
+            bool any = false;
+            foreach (var c in p.Cards) c.Visibility = Visibility.Collapsed;
+            foreach (var (row, card, text) in p.Rows)
+            {
+                bool hit = text.Contains(q, StringComparison.OrdinalIgnoreCase) || p.Title.Contains(q, StringComparison.OrdinalIgnoreCase);
+                row.Visibility = hit ? Visibility.Visible : Visibility.Collapsed;
+                if (hit) { card.Visibility = Visibility.Visible; any = true; }
+            }
+            p.Panel.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+            p.Panel.BeginAnimation(OpacityProperty, null); p.Panel.Opacity = 1;
+        }
+    }
+
+    // ------------------------------------------------------------------ builders
+    /// <summary>Starts a page (sidebar entry + title) and its first card.</summary>
+    private void Section(string title, string icon, string description)
+    {
+        var panel = new StackPanel { Visibility = Visibility.Collapsed };
+        panel.Children.Add(new TextBlock { Text = title, FontSize = 28, FontWeight = FontWeights.SemiBold, FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI") });
+        panel.Children.Add(new TextBlock { Text = description, Foreground = Muted, FontSize = 13, Margin = new Thickness(0, 4, 0, 18), TextWrapping = TextWrapping.Wrap });
+        _content.Children.Add(panel);
+
+        var navContent = new StackPanel { Orientation = Orientation.Horizontal };
+        navContent.Children.Add(new TextBlock { Text = icon, FontFamily = Icons, FontSize = 15, Width = 22, VerticalAlignment = VerticalAlignment.Center });
+        navContent.Children.Add(new TextBlock { Text = title, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        var nav = new RadioButton { Content = navContent, GroupName = "nav", Style = (Style)Resources["Nav"] };
+        var page = new Page { Title = title, Nav = nav, Panel = panel };
+        nav.Checked += (_, _) => { if (_search.Text.Length == 0 && page.Panel.Visibility != Visibility.Visible) Select(page); };
+        _nav.Children.Add(nav);
+        _pages.Add(page);
+        _page = page;
+        Group(null);
+    }
+
+    /// <summary>Starts a new card on the current page, with an optional small heading above it.</summary>
+    private void Group(string? heading)
+    {
+        if (heading != null)
+            _page.Panel.Children.Add(new TextBlock { Text = heading, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Muted, Margin = new Thickness(4, 14, 0, 8) });
+        _section = new StackPanel();
+        _card = new Border { Background = CardBg, BorderBrush = CardBorder, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(20, 2, 20, 2), Margin = new Thickness(0, 0, 0, 14), Child = _section };
+        _page.Panel.Children.Add(_card);
+        _page.Cards.Add(_card);
+    }
+
+    /// <summary>"Weather widget (downloads from ...)" becomes the title "Weather widget" and the description "Downloads from ...".</summary>
+    private static (string Title, string Desc) Split(string label)
+    {
+        int p = label.IndexOf(" (", StringComparison.Ordinal);
+        if (p > 0 && label.EndsWith(")"))
+        {
+            string d = label.Substring(p + 2, label.Length - p - 3);
+            return (label[..p], d.Length > 0 ? char.ToUpperInvariant(d[0]) + d[1..] : d);
+        }
+        int c = label.IndexOf(": ", StringComparison.Ordinal);
+        if (c > 0 && c < 48 && label.Length > 60) return (label[..c], char.ToUpperInvariant(label[c + 2]) + label[(c + 3)..]);
+        return (label, "");
+    }
+
+    /// <summary>Adds a setting row: title + description on the left, the control on the right (or below, for wide controls).</summary>
+    private Grid Row(string label, FrameworkElement? control, bool below = false, string? icon = null, Brush? iconBrush = null)
+    {
+        var (title, desc) = Split(label);
+        var g = new Grid { Margin = new Thickness(0, 14, 0, 14) };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition());
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        if (icon != null)
+        {
+            var ic = new TextBlock { Text = icon, FontFamily = icon.Length == 1 && icon[0] >= '' ? Icons : new FontFamily("Segoe UI Emoji"), FontSize = 16, Width = 30,
+                Foreground = iconBrush ?? Muted, VerticalAlignment = VerticalAlignment.Center };
+            g.Children.Add(ic);
+        }
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 24, 0) };
+        text.Children.Add(new TextBlock { Text = title, FontSize = 14, TextWrapping = TextWrapping.Wrap });
+        if (desc.Length > 0) text.Children.Add(new TextBlock { Text = desc, Foreground = Muted, FontSize = 12, Margin = new Thickness(0, 3, 0, 0), TextWrapping = TextWrapping.Wrap });
+        Grid.SetColumn(text, 1);
+        g.Children.Add(text);
+        if (control != null)
+        {
+            if (below)
+            {
+                g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                control.Margin = new Thickness(0, 10, 0, 0);
+                Grid.SetRow(control, 1); Grid.SetColumn(control, 1); Grid.SetColumnSpan(control, 2);
+            }
+            else { control.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(control, 2); }
+            g.Children.Add(control);
+        }
+        AddRow(g, label);
+        return g;
+    }
+
+    private void AddRow(FrameworkElement row, string searchText)
+    {
+        if (_section.Children.Count > 0)
+            _section.Children.Add(new Border { Height = 1, Background = Divider });
+        _section.Children.Add(row);
+        _page.Rows.Add((row, _card, searchText));
+    }
+
+    /// <summary>Adds any element as its own row of the current card.</summary>
+    private void Raw(FrameworkElement e, string searchText = "")
+    {
+        if (e.Margin == default) e.Margin = new Thickness(0, 12, 0, 12);
+        AddRow(e, searchText);
+    }
+
+    private CheckBox Toggle(string label, Func<bool> get, Action<bool> set, string? icon = null, Brush? iconBrush = null)
+    {
+        var cb = new CheckBox { IsChecked = get(), Style = (Style)Resources["Switch"] };
+        cb.Click += (_, _) => { set(cb.IsChecked == true); _s.Commit(); };
+        var row = Row(label, cb, icon: icon, iconBrush: iconBrush);
+        row.Cursor = Cursors.Hand;
+        row.MouseLeftButtonUp += (_, e) => { if (e.OriginalSource is not CheckBox && !IsInside(e.OriginalSource, cb)) { cb.IsChecked = !cb.IsChecked; set(cb.IsChecked == true); _s.Commit(); } };
+        return cb;
+    }
+
+    private static bool IsInside(object src, DependencyObject parent)
+    {
+        for (var d = src as DependencyObject; d != null; d = VisualTreeHelper.GetParent(d)) if (d == parent) return true;
+        return false;
+    }
+
+    private void Slider(string label, double min, double max, double step, Func<double> get, Action<double> set, string fmt)
+    {
+        var val = new TextBlock { Text = string.Format(fmt, get()), FontSize = 12, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center };
+        var chip = new Border { Background = Resources["Field"] as Brush, BorderBrush = Resources["FieldBorder"] as Brush, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(7), Padding = new Thickness(8, 4, 8, 4), MinWidth = 64, Margin = new Thickness(12, 0, 0, 0), Child = val };
+        var sl = new System.Windows.Controls.Slider { Minimum = min, Maximum = max, Value = get(), TickFrequency = step, IsSnapToTickEnabled = true, Width = 220,
+            VerticalAlignment = VerticalAlignment.Center };
+        sl.ValueChanged += (_, _) => { set(sl.Value); val.Text = string.Format(fmt, sl.Value); };
+        sl.PreviewMouseLeftButtonUp += (_, _) => _s.Commit();
+        sl.LostMouseCapture += (_, _) => _s.Commit();
+        var host = new StackPanel { Orientation = Orientation.Horizontal };
+        host.Children.Add(sl); host.Children.Add(chip);
+        Row(label, host);
+    }
+
+    private ComboBox Combo(string label, List<string> items, int selected, Action<int> set)
+    {
+        var cb = new ComboBox { ItemsSource = items, SelectedIndex = selected, Width = 300 };
+        cb.SelectionChanged += (_, _) => { if (cb.SelectedIndex >= 0) { set(cb.SelectedIndex); _s.Commit(); } };
+        Row(label, cb);
+        return cb;
+    }
+
+    private void Note(string text)
+    {
+        var tb = new TextBlock { Text = text, Foreground = Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap, LineHeight = 18 };
+        var row = new DockPanel { Margin = new Thickness(0, 14, 0, 14) };
+        var ic = new TextBlock { Text = "", FontFamily = Icons, FontSize = 14, Foreground = Faint, Width = 26, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 1, 0, 0) };
+        DockPanel.SetDock(ic, Dock.Left);
+        row.Children.Add(ic); row.Children.Add(tb);
+        AddRow(row, text);
+    }
+
+    private void TextField(string label, Func<string> get, Action<string> set, bool password)
+    {
+        Control box;
+        Func<string> read;
+        if (password) { var pb = new PasswordBox { Password = get(), Width = 320 }; box = pb; read = () => pb.Password; }
+        else { var tb = new TextBox { Text = get(), Width = 320 }; box = tb; read = () => tb.Text; }
+        void Save() { set(read()); _s.Commit(); }
+        box.LostFocus += (_, _) => Save();
+        box.KeyDown += (_, e) => { if (e.Key == Key.Enter) Save(); };
+        Row(label, box);
+    }
+
+    private TextBox AddBox(string label)
+    {
+        var tb = new TextBox { Width = 320 };
+        Row(label, tb);
+        return tb;
+    }
+
+    private void Button(string text, Action click, bool save = true)
+    {
+        var b = new System.Windows.Controls.Button { Content = text, Style = (Style)Resources["Pill"], HorizontalAlignment = HorizontalAlignment.Left };
+        b.Click += (_, _) => { click(); if (save) _s.Commit(); };
+        Raw(b, text);
+    }
+
+    // ------------------------------------------------------------------ pages
+    private void Build()
+    {
+        // ---------------- Appearance
+        Section("Appearance", "", "How the island looks, moves and changes over time.");
+        var lookItems = new List<string> { "A new look with every song", "A new look every hour", "A new look every day" };
+        lookItems.AddRange(Looks.Names.Select(n => "Always: " + n));
+        int lookSel = _s.LookMode switch
+        {
+            LookRotationMode.EveryTrack => 0, LookRotationMode.Hourly => 1, LookRotationMode.Daily => 2,
+            _ => 3 + Math.Clamp(_s.LookIndex, 0, Looks.All.Length - 1)
+        };
+        Combo("Island look (visualizer shape, player background, opening animation; tray > \"New look\" tries the next one)", lookItems, lookSel, i =>
+        {
+            if (i <= 2) _s.LookMode = i == 0 ? LookRotationMode.EveryTrack : i == 1 ? LookRotationMode.Hourly : LookRotationMode.Daily;
+            else { _s.LookMode = LookRotationMode.Fixed; _s.LookIndex = i - 3; }
+        });
+        Toggle("Calm look (soft border, dimmed island while idle or paused, smoother visualizer)", () => _s.CalmLook, v => _s.CalmLook = v);
+        Slider("Animation speed", 0.5, 2.0, 0.1, () => _s.AnimationSpeed, v => _s.AnimationSpeed = v, "{0:0.0}×");
+        Group("Colour");
+        Toggle("Match the album artwork (colours from the playing song's cover)", () => _s.DynamicThemes, v => _s.DynamicThemes = v);
+        var themeNames = ThemeService.Themes.Keys.Append(ThemeService.CustomName).ToList();
+        var themeCombo = Combo("Accent theme (used when the artwork colour is off or there is no artwork)", themeNames,
+            Math.Max(0, themeNames.IndexOf(_s.ThemeName)), i => _s.ThemeName = themeNames[i]);
+        ThemeService.TryParseHex(_s.CustomAccentHex, out var startColor);
+        var picker = new ColorPickerControl(_s, startColor);
+        picker.Committed += c =>
+        {
+            _s.CustomAccentHex = ThemeService.ToHex(c);
+            _s.ThemeName = ThemeService.CustomName;
+            int idx = themeNames.IndexOf(ThemeService.CustomName);
+            if (themeCombo.SelectedIndex != idx) themeCombo.SelectedIndex = idx;
+            _accent = c; ApplyAccentResources();
+            _s.Commit();
+        };
+        Raw(picker, "custom accent colour picker");
+
+        // ---------------- Island & position
+        Section("Island & position", "", "Where the island rests on your screen and how it reacts to the mouse.");
+        var posNames = new List<string> { "Bottom right, above the clock (quiet)", "Bottom left, above the taskbar", "Bottom centre, above the taskbar", "Top right", "Top left", "Top centre" };
+        Combo("Where the island rests (bottom positions open upward)", posNames, (int)_s.Position, i =>
+        {
+            if ((int)_s.Position != i) { _s.Position = (IslandPosition)i; _s.OffsetX = _s.OffsetY = 0; }   // a dragged offset belongs to the old corner
+        });
+        var screens = System.Windows.Forms.Screen.AllScreens;
+        var names = new List<string> { "Primary monitor" };
+        names.AddRange(screens.Select((sc, i) => $"Monitor {i + 1} ({sc.Bounds.Width}×{sc.Bounds.Height})"));
+        Combo("Monitor", names, Math.Clamp(_s.MonitorIndex + 1, 0, names.Count - 1), i => _s.MonitorIndex = i - 1);
+        Slider("Island size", 0.7, 1.6, 0.05, () => _s.IslandScale, v => _s.IslandScale = v, "{0:0.00}×");
+        Toggle("Notch style (top centre only: attach the island to the top edge of the screen)", () => _s.DockToTop, v => _s.DockToTop = v);
+        Toggle("Allow drag to reposition (drag the island)", () => _s.AllowDrag, v => _s.AllowDrag = v);
+        Button("Reset position", () => { _s.OffsetX = 0; _s.OffsetY = 0; });
+        Group("Mouse");
+        Toggle("Expand when hovering", () => _s.HoverExpand, v => _s.HoverExpand = v);
+        Slider("Hover delay before expanding", 0, 1000, 50, () => _s.HoverDelayMs, v => _s.HoverDelayMs = (int)Math.Round(v), "{0:0} ms");
+        Toggle("Click-through (the island ignores the mouse; hotkeys and the command line still work)", () => _s.ClickThrough, v => _s.ClickThrough = v);
+        Group("Visibility");
+        Toggle("Always on top", () => _s.AlwaysOnTop, v => _s.AlwaysOnTop = v);
+        Toggle("Hide while nothing is playing (notifications still appear)", () => _s.HideWhenIdle, v => _s.HideWhenIdle = v);
+        Toggle("Hide during fullscreen games and videos", () => _s.HideInFullscreen, v => _s.HideInFullscreen = v);
+
+        // ---------------- Media & lyrics
+        Section("Media & lyrics", "", "Which players the island follows, lyrics, artwork and the visualizer.");
+        Toggle("Synced lyrics (the line being sung, from lrclib.net; only the title, artist and length are sent)", () => _s.LyricsEnabled, v => _s.LyricsEnabled = v, "");
+        Toggle("Show album artwork", () => _s.ShowArtwork, v => _s.ShowArtwork = v, "");
+        Toggle("Mini audio visualizer", () => _s.ShowVisualizer, v => _s.ShowVisualizer = v, "");
+        Toggle("Visualizer follows the playing app (falls back to the system level)", () => _s.PerAppVisualizer, v => _s.PerAppVisualizer = v);
+        Toggle("Global media hotkeys (Ctrl+Alt+Space / Left / Right)", () => _s.MediaHotkeys, v => _s.MediaHotkeys = v, "");
+        Group("Sources");
+        Note("The island follows whichever enabled source starts playing, keeps it while it plays, and sends Play / Pause / Next / Previous only to that source.");
+        Toggle("Spotify", () => _s.SrcSpotify, v => _s.SrcSpotify = v);
+        Toggle("YouTube Music (desktop app / installed web app; the browser tab is covered by Chrome / Brave)", () => _s.SrcYouTubeMusic, v => _s.SrcYouTubeMusic = v);
+        Toggle("Google Chrome (tabs that publish media controls)", () => _s.SrcChrome, v => _s.SrcChrome = v);
+        Toggle("Brave (tabs that publish media controls)", () => _s.SrcBrave, v => _s.SrcBrave = v);
+        Toggle("VLC media player", () => _s.SrcVlc, v => _s.SrcVlc = v);
+        Toggle("Other apps (Edge, Firefox and anything that publishes Windows media controls)", () => _s.SrcOther, v => _s.SrcOther = v);
+        Group("VLC and Brave");
+        Toggle("VLC web interface (needed for VLC 3.x)", () => _s.VlcWebEnabled, v => _s.VlcWebEnabled = v);
+        Note("VLC > Tools > Preferences > Show settings: All > Interface > Main interfaces: tick \"Web\"; then Main interfaces > Lua: set a \"Lua HTTP\" password and enter it here. The password is stored encrypted (Windows DPAPI) for your user account.");
+        TextField("VLC web interface port", () => _s.VlcPort.ToString(), v => { if (int.TryParse(v, out var p) && p is > 0 and < 65536) _s.VlcPort = p; }, false);
+        TextField("VLC web interface password", () => _s.VlcSecret, v => _s.VlcSecret = v, true);
+        Toggle("Brave extension bridge (richer than Windows media controls; 127.0.0.1 only, token protected)", () => _s.BraveBridgeEnabled, v => _s.BraveBridgeEnabled = v);
+        TextField("Bridge port", () => _s.BraveBridgePort.ToString(), v => { if (int.TryParse(v, out var p) && p is >= 1024 and < 65536) _s.BraveBridgePort = p; }, false);
+        Button("Copy bridge token", () => { if (string.IsNullOrEmpty(_s.BraveToken)) _s.BraveToken = BraveBridgeLogic.NewToken(); try { Clipboard.SetText(_s.BraveToken); } catch { } });
+        Button("Generate a new bridge token (the extension must be updated)", () => _s.BraveToken = BraveBridgeLogic.NewToken());
+        Button("Open extension folder", () =>
+        {
+            try
+            {
+                string dir = System.IO.Path.Combine(AppContext.BaseDirectory, "extension", "brave");
+                if (System.IO.Directory.Exists(dir)) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(dir) { UseShellExecute = true })?.Dispose();
+            }
+            catch { }
+        }, false);
+
+        // ---------------- Football
+        Section("Football", "", "Live scores, goal scorers and tables of the competitions you follow.");
+        Toggle("Live football (scores from ESPN's public feed)", () => _s.FootballEnabled, v => _s.FootballEnabled = v, "⚽");
+        Toggle("Alert for every match in my competitions (off = only my teams below)", () => _s.FootballAlertAll, v => _s.FootballAlertAll = v);
+        TextField("My teams (comma separated, e.g. Liverpool, Real Madrid, Al Ahly)", () => _s.FootballTeams, v => _s.FootballTeams = v.Trim(), false);
+        Group("Competitions I follow");
+        foreach (var lg in Leagues.All)
+        {
+            var id = lg.Id;
+            var dot = new SolidColorBrush(Color.FromRgb((byte)(lg.Argb >> 16), (byte)(lg.Argb >> 8), (byte)lg.Argb));
+            Toggle(lg.Name, () => _s.FootballLeagues.Contains(id), v =>
+            {
+                var set = new HashSet<string>(_s.FootballLeagues);
+                if (v) set.Add(id); else set.Remove(id);
+                _s.FootballLeagues = Leagues.All.Select(l => l.Id).Where(set.Contains).ToList();   // keep a stable order
+            }, "●", dot);
+        }
+        Note("The Egyptian Premier League is not in the free feed; Al Ahly and Zamalek appear in the CAF competitions. Goals celebrate in the competition's colour: confetti for leagues, stars for European and African club nights, fireworks for international tournaments. Tray > Widgets > Preview all effects shows them.");
+
+        // ---------------- Widgets
+        Section("Widgets", "", "Cards you can open with the mouse wheel over the island or from the tray menu.");
+        Toggle("Weather (from open-meteo.com, animated rain, snow, storms, sun and stars)", () => _s.WeatherWidget, v => _s.WeatherWidget = v, "");
+        TextField("Weather city (empty = Windows location, if allowed)", () => _s.WeatherLocation, v => _s.WeatherLocation = v.Trim(), false);
+        Toggle("Show °F instead of °C", () => _s.WeatherFahrenheit, v => _s.WeatherFahrenheit = v);
+        Slider("Weather refresh every", 10, 180, 10, () => _s.WeatherIntervalMinutes, v => _s.WeatherIntervalMinutes = (int)v, "{0:0} min");
+        Toggle("Coloured weather icons", () => _s.ColoredWeatherIcons, v => _s.ColoredWeatherIcons = v);
+        Group("PC");
+        Toggle("Temperatures (CPU / GPU from Argus Monitor: Settings > enable the Data API)", () => _s.ThermalWidget, v => _s.ThermalWidget = v, "");
+        Slider("Warn when CPU or GPU stays above", 60, 105, 1, () => _s.ThermalAlertC, v => _s.ThermalAlertC = (int)v, "{0:0} °C");
+        Toggle("System (CPU / RAM; sampled only while shown)", () => _s.SystemWidget, v => _s.SystemWidget = v, "");
+        Toggle("GPU (load and video memory; sampled only while shown)", () => _s.GpuWidget, v => _s.GpuWidget = v);
+        Toggle("Brightness (external monitors via DDC/CI)", () => _s.BrightnessWidget, v => _s.BrightnessWidget = v, "");
+        Slider("Brightness step", 5, 25, 5, () => _s.BrightnessStep, v => _s.BrightnessStep = (int)v, "{0:0} %");
+        Toggle("Network speed", () => _s.NetworkWidget, v => _s.NetworkWidget = v, "");
+        Toggle("Live network speed in the compact island (samples once per second while on)", () => _s.NetworkLiveChip, v => _s.NetworkLiveChip = v);
+        Toggle("Network connect / disconnect notifications", () => _s.NetworkNotifications, v => _s.NetworkNotifications = v);
+        Group("Battery");
+        Toggle("Battery (with a charging animation when you plug in)", () => _s.BatteryWidget, v => _s.BatteryWidget = v, "");
+        Toggle("Battery notifications (plugged / unplugged / low)", () => _s.BatteryNotifications, v => _s.BatteryNotifications = v);
+        Toggle("Always show the battery percentage (hidden on PCs without a battery)", () => _s.AlwaysShowBattery, v => _s.AlwaysShowBattery = v);
+        Slider("Low battery warning at", 5, 50, 5, () => _s.BatteryLowPercent, v => _s.BatteryLowPercent = (int)v, "{0:0} %");
+        Group("Handy");
+        Toggle("File shelf (drop files on the island, drag them out anywhere; nothing is copied or moved)", () => _s.ShelfEnabled, v => _s.ShelfEnabled = v, "");
+        Toggle("Quick timer (tray > Timer, or PCDynamicIsland.exe --timer 10m)", () => _s.QuickTimerEnabled, v => _s.QuickTimerEnabled = v, "");
+        Toggle("Clipboard preview (text only; memory only; passwords and tokens are hidden)", () => _s.ClipboardPreview, v => _s.ClipboardPreview = v, "");
+        Toggle("Notification history (last 20, memory only)", () => _s.NotificationHistoryEnabled, v => _s.NotificationHistoryEnabled = v, "");
+        Toggle("Microphone / camera in-use indicator", () => _s.PrivacyIndicator, v => _s.PrivacyIndicator = v, "");
+        Toggle("Coloured tray icon (cyan normal, green playing, orange low, red critical, grey hidden)", () => _s.ColoredTrayIcon, v => _s.ColoredTrayIcon = v);
+
+        // ---------------- Calendar
+        Section("Calendar", "", "Your next meeting with a countdown and a Join button.");
+        Note("Google Calendar: Settings > your calendar > \"Secret address in iCal format\". Outlook: Settings > Calendar > Shared calendars > Publish > ICS link. The link is stored encrypted for your Windows account and only that address is contacted (every 10 minutes). Leave it empty to turn the calendar off.");
+        TextField("iCal link", () => _s.CalendarUrl, v => _s.CalendarUrl = v.Trim(), true);
+        Slider("Alert before a meeting", 0, 30, 1, () => _s.CalendarAlertMinutes, v => _s.CalendarAlertMinutes = (int)v, "{0:0} min");
+
+        // ---------------- Focus & reminders
+        Section("Focus & reminders", "", "Pomodoro focus sessions and quick reminders.");
+        Toggle("Focus timer", () => _s.FocusTimer, v => _s.FocusTimer = v);
+        Toggle("Focus hotkey Ctrl+Alt+F (start / pause)", () => _s.FocusHotkey, v => _s.FocusHotkey = v);
+        Slider("Work session", 1, 120, 1, () => _s.FocusWorkMinutes, v => _s.FocusWorkMinutes = (int)v, "{0:0} min");
+        Slider("Short break", 1, 30, 1, () => _s.FocusBreakMinutes, v => _s.FocusBreakMinutes = (int)v, "{0:0} min");
+        Slider("Long break", 5, 60, 5, () => _s.FocusLongBreakMinutes, v => _s.FocusLongBreakMinutes = (int)v, "{0:0} min");
+        Slider("Long break after", 2, 8, 1, () => _s.FocusSessionsBeforeLong, v => _s.FocusSessionsBeforeLong = (int)v, "{0:0} sessions");
+        Toggle("Start the next phase automatically", () => _s.FocusAutoStartNext, v => _s.FocusAutoStartNext = v);
+        Toggle("Play a sound when a phase ends", () => _s.FocusSound, v => _s.FocusSound = v);
+        Group("Reminders");
+        Note("Type e.g. \"10m stretch\", \"1h30m call mum\" or \"14:30 stand-up\" (a bare number means minutes; up to 7 days ahead). From a terminal: PCDynamicIsland.exe --remind 10m \"stretch\".");
+        var reminderBox = AddBox("New reminder");
+        void AddReminder()
+        {
+            if (string.IsNullOrWhiteSpace(reminderBox.Text)) return;
+            _bus.Publish(new ReminderRequested(reminderBox.Text.Trim()));
+            reminderBox.Clear();
+        }
+        reminderBox.KeyDown += (_, e) => { if (e.Key == Key.Enter) AddReminder(); };
+        Button("Add reminder", AddReminder, false);
+
+        // ---------------- Devices
+        Section("Devices", "", "Battery of your wireless mouse and headphones.");
+        Note("Mouse: Logitech G HUB and direct HID++ (G305 on its LIGHTSPEED receiver) plus Bluetooth. Headphones: the battery value Windows exposes for paired Bluetooth devices. Nothing is estimated: if a level is not reported, the card says so.");
+        Toggle("Mouse battery", () => _s.MouseBatteryWidget, v => _s.MouseBatteryWidget = v, "");
+        Toggle("Mouse notifications (low battery, connect / disconnect)", () => _s.MouseBatteryNotifications, v => _s.MouseBatteryNotifications = v);
+        Slider("Mouse low battery at", 5, 50, 5, () => _s.MouseLowPercent, v => _s.MouseLowPercent = (int)v, "{0:0} %");
+        Toggle("Source: Logitech HID++ (direct, receiver)", () => _s.MouseUseHidpp, v => _s.MouseUseHidpp = v);
+        Toggle("Source: Logitech G HUB (if running)", () => _s.MouseUseGHub, v => _s.MouseUseGHub = v);
+        Toggle("Source: Windows Bluetooth", () => _s.MouseUseBluetooth, v => _s.MouseUseBluetooth = v);
+        Group("Headphones");
+        Toggle("Headphones battery", () => _s.HeadsetBatteryWidget, v => _s.HeadsetBatteryWidget = v, "");
+        Toggle("Headphones notifications (low battery, connect / disconnect)", () => _s.HeadsetBatteryNotifications, v => _s.HeadsetBatteryNotifications = v);
+        Slider("Headphones low battery at", 5, 50, 5, () => _s.HeadsetLowPercent, v => _s.HeadsetLowPercent = (int)v, "{0:0} %");
+
+        // ---------------- Smart features
+        Section("Smart features", "", "When the island opens by itself, notifications and battery-friendly behaviour.");
+        Toggle("Smart expansion (open by itself for new songs, notifications and alerts)", () => _s.SmartExpansion, v => _s.SmartExpansion = v);
+        Slider("Auto-collapse after", 2, 15, 1, () => _s.AutoCollapseSeconds, v => _s.AutoCollapseSeconds = v, "{0:0} s");
+        Toggle("Volume notifications", () => _s.VolumeNotifications, v => _s.VolumeNotifications = v);
+        Toggle("Audio device notifications", () => _s.DeviceNotifications, v => _s.DeviceNotifications = v);
+        Toggle("Windows notifications (experimental; may need the MSIX package)", () => _s.WindowsNotifications, v => _s.WindowsNotifications = v);
+        Slider("Notification duration", 2, 12, 1, () => _s.NotificationSeconds, v => _s.NotificationSeconds = v, "{0:0} s");
+        Button("Send test notification", () =>
+            _bus.Publish(new NotificationPosted("Test notification", "Sent from the settings window", "settings", _s.NotificationSeconds)), save: false);
+        Group("Adaptive");
+        Toggle("On battery: hide the visualizer and shorten animations", () => _s.AdaptiveEffects, v => _s.AdaptiveEffects = v);
+        Slider("...when the battery is at or below", 10, 60, 5, () => _s.AdaptiveLowBatteryPercent, v => _s.AdaptiveLowBatteryPercent = (int)v, "{0:0} %");
+        Toggle("Reduce effects while Windows Battery Saver is on", () => _s.AdaptiveBatterySaver, v => _s.AdaptiveBatterySaver = v);
+        Toggle("Reduce effects after a period without keyboard / mouse input", () => _s.AdaptiveIdleReduce, v => _s.AdaptiveIdleReduce = v);
+        Slider("...idle minutes", 1, 60, 1, () => _s.AdaptiveIdleMinutes, v => _s.AdaptiveIdleMinutes = (int)v, "{0:0} min");
+        Toggle("Dim the island at night", () => _s.AdaptiveNightDim, v => _s.AdaptiveNightDim = v);
+        Slider("...night starts at", 0, 23, 1, () => _s.AdaptiveNightStartHour, v => _s.AdaptiveNightStartHour = (int)v, "{0:0}:00");
+        Slider("...night ends at", 0, 23, 1, () => _s.AdaptiveNightEndHour, v => _s.AdaptiveNightEndHour = (int)v, "{0:0}:00");
+        Group("Performance");
+        Note("Animations are time-based (durations stay constant under load; frames may drop). \"Run performance diagnostics\" measures real frame times, CPU and memory for about 20 seconds and saves a report in the log folder.");
+        TextField("Animation frame-rate cap (0 = default 60; 30-240; restart required)", () => _s.AnimationFrameRate.ToString(), v => { if (int.TryParse(v, out var f) && (f == 0 || f is >= 30 and <= 240)) _s.AnimationFrameRate = f; }, false);
+        Button("Run performance diagnostics", () => _bus.Publish(new PerfRequested()), false);
+
+        // ---------------- Launcher & profiles
+        Section("Launcher & profiles", "", "Start your apps from the island and switch whole setups at once.");
+        Toggle("App launcher (tray > Launcher, island page, --launch \"Name\")", () => _s.LauncherEnabled, v => _s.LauncherEnabled = v);
+        Note("Only the apps you add here can ever be started. Add the full path of the .exe (or a shortcut) and optional arguments.");
+        var launchList = new TextBlock { Foreground = Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap };
+        var launchRemove = new ComboBox { Width = 300 };
+        void RefreshLaunch()
+        {
+            launchList.Text = _s.LauncherItems.Count == 0 ? "No apps added yet." : string.Join("\n", _s.LauncherItems.Select(i => $"• {i.Name}  →  {i.Path}"));
+            launchRemove.ItemsSource = _s.LauncherItems.Select(i => i.Name).ToList();
+        }
+        Raw(launchList, "launcher apps");
+        var lName = AddBox("Name"); var lPath = AddBox("Path to .exe / shortcut"); var lArgs = AddBox("Arguments (optional)");
+        var launchMsg = new TextBlock { Foreground = Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap };
+        Button("Add app", () =>
+        {
+            string? err = LauncherLogic.Add(_s.LauncherItems, new LauncherItem { Name = lName.Text, Path = lPath.Text, Arguments = lArgs.Text }, System.IO.File.Exists);
+            launchMsg.Text = err ?? "Added.";
+            if (err == null) { lName.Clear(); lPath.Clear(); lArgs.Clear(); }
+            RefreshLaunch();
+        });
+        Raw(launchMsg);
+        Row("Remove an app", launchRemove);
+        Button("Remove selected app", () => { if (launchRemove.SelectedItem is string n) LauncherLogic.Remove(_s.LauncherItems, n); RefreshLaunch(); });
+        RefreshLaunch();
+        Group("Profiles");
+        Note("A profile stores your widget / animation / notification settings (not your position, paths or tokens). Switch here, from the tray (Profiles) or a terminal: PCDynamicIsland.exe --profile \"Gaming\".");
+        var store = new ProfileStore();
+        var profCombo = new ComboBox { Width = 300 };
+        var profMsg = new TextBlock { Foreground = Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap };
+        void RefreshProfiles() { profCombo.ItemsSource = store.List().ToList(); profCombo.SelectedItem = _s.ActiveProfile; profMsg.Text = _s.ActiveProfile.Length > 0 ? $"Active profile: {_s.ActiveProfile}" : "No profile applied."; }
+        Row("Profile", profCombo);
+        Button("Switch to selected profile", () => { if (profCombo.SelectedItem is string n) store.Switch(n, _s); RefreshProfiles(); }, false);
+        var pName = AddBox("Save the current settings as");
+        Button("Save current settings as profile", () =>
+        {
+            string n = ProfileLogic.SafeName(pName.Text);
+            profMsg.Text = n.Length == 0 ? "Enter a name." : store.Save(n, _s) ? $"Saved \"{n}\"." : "Could not save (built-in names cannot be overwritten).";
+            RefreshProfiles();
+        }, false);
+        Button("Delete selected profile", () => { if (profCombo.SelectedItem is string n) profMsg.Text = store.Delete(n) ? "Deleted." : "Built-in profiles cannot be deleted."; RefreshProfiles(); }, false);
+        Raw(profMsg);
+        Toggle("Automatic switching (fullscreen game -> Gaming, low battery -> Battery saver; restored afterwards)", () => _s.AutoProfileSwitch, v => _s.AutoProfileSwitch = v);
+        RefreshProfiles();
+
+        // ---------------- General & updates
+        Section("General & updates", "", "Startup, tray icon and automatic updates from GitHub.");
+        Toggle("Start with Windows", () => _s.StartWithWindows, v => _s.StartWithWindows = v, "");
+        Toggle("Show the tray icon (relaunch the app to reopen settings if hidden)", () => _s.ShowTrayIcon, v => _s.ShowTrayIcon = v);
+        Group("Updates");
+        Note("New versions are built automatically on GitHub; the island downloads, verifies (SHA-256) and installs them by itself, so you never reinstall by hand.");
+        TextField("GitHub repository (owner/repo)", () => _s.UpdateRepo, v => _s.UpdateRepo = v.Trim(), false);
+        Note("The repository is private, so the island needs a read-only token: github.com > Settings > Developer settings > Fine-grained tokens > Generate new token > Repository access: only PCDynamicIsland > Permissions: Contents = Read-only. Paste it below; it is stored encrypted for your Windows account and only sent to api.github.com.");
+        TextField("GitHub token (read-only)", () => _s.UpdateToken, v => _s.UpdateToken = v.Trim(), true);
+        Toggle("Install updates automatically (the island restarts by itself)", () => _s.UpdateAutoInstall, v => _s.UpdateAutoInstall = v);
+        Toggle("Check for updates automatically", () => _s.UpdateCheckOnStart, v => _s.UpdateCheckOnStart = v);
+        Toggle("Include pre-releases", () => _s.UpdateIncludePrereleases, v => _s.UpdateIncludePrereleases = v);
+        Slider("Check for updates every", 1, 168, 1, () => _s.UpdateCheckIntervalHours, v => _s.UpdateCheckIntervalHours = (int)v, "{0:0} h");
+        Button("Check for updates now", () => _bus.Publish(new UpdateRequested()), false);
+    }
+
+    /// <summary>Tiny helper so a filled circle can be declared inline.</summary>
+    private readonly struct Ellipse
+    {
+        public readonly System.Windows.Shapes.Ellipse Shape;
+        public Ellipse(double size, Brush fill) => Shape = new System.Windows.Shapes.Ellipse { Width = size, Height = size, Fill = fill, VerticalAlignment = VerticalAlignment.Center };
+        public HorizontalAlignment HorizontalAlignment { init => Shape.HorizontalAlignment = value; }
+        public Thickness Margin { init => Shape.Margin = value; }
+    }
+}

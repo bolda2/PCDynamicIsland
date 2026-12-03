@@ -1,0 +1,181 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Windows.Forms;
+
+namespace PCDynamicIsland.Core;
+
+/// <summary>System-tray icon + menu (WinForms NotifyIcon). The icon is drawn at runtime, so no .ico asset is needed.</summary>
+public sealed class TrayManager : IDisposable
+{
+    private readonly NotifyIcon _icon;
+    private readonly ToolStripMenuItem _startItem, _hideItem, _gameItem, _clickItem;
+    private readonly IntPtr _hIcon;
+    private readonly System.Collections.Generic.Dictionary<TrayState, (Icon Icon, IntPtr Handle)> _stateIcons = new();
+    private TrayState _state = TrayState.Normal;
+    private bool _coloured;
+    private readonly Icon? _exeIcon;   // the app icon embedded in the .exe (falls back to the drawn icon)
+
+    public TrayManager(AppSettings s, Action openSettings, Action<bool> setUserHidden, Action exit, Action<string>? widgetCommand = null,
+                       Func<System.Collections.Generic.IReadOnlyList<string>>? listProfiles = null, Func<string>? activeProfile = null, Action<string>? switchProfile = null,
+                       Func<System.Collections.Generic.IReadOnlyList<LauncherItem>>? launcherItems = null, Action<LauncherItem>? launch = null)
+    {
+        using var bmp = new Bitmap(32, 32);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using var path = new GraphicsPath();
+            var r = new Rectangle(2, 10, 28, 12);
+            int d = r.Height;
+            path.AddArc(r.X, r.Y, d, d, 90, 180);
+            path.AddArc(r.Right - d, r.Y, d, d, 270, 180);
+            path.CloseFigure();
+            g.FillPath(Brushes.Black, path);
+            using var pen = new Pen(Color.FromArgb(255, 90, 200, 250), 2);
+            g.DrawPath(pen, path);
+        }
+        _hIcon = bmp.GetHicon();
+        try { var exe = Environment.ProcessPath; if (!string.IsNullOrEmpty(exe)) _exeIcon = Icon.ExtractAssociatedIcon(exe); }
+        catch { _exeIcon = null; }
+
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("Settings…", null, (_, _) => openSettings());
+        _hideItem = new ToolStripMenuItem("Hide island") { CheckOnClick = true };
+        _hideItem.CheckedChanged += (_, _) => setUserHidden(_hideItem.Checked);
+        menu.Items.Add(_hideItem);
+        _startItem = new ToolStripMenuItem("Start with Windows") { Checked = s.StartWithWindows, CheckOnClick = true };
+        _startItem.Click += (_, _) => { s.StartWithWindows = _startItem.Checked; s.Commit(); };
+        menu.Items.Add(_startItem);
+        _gameItem = new ToolStripMenuItem("Hide during fullscreen games") { Checked = s.HideInFullscreen, CheckOnClick = true };
+        _gameItem.Click += (_, _) => { s.HideInFullscreen = _gameItem.Checked; s.Commit(); };
+        menu.Items.Add(_gameItem);
+        _clickItem = new ToolStripMenuItem("Click-through (island not clickable)") { Checked = s.ClickThrough, CheckOnClick = true };
+        _clickItem.Click += (_, _) => { s.ClickThrough = _clickItem.Checked; s.Commit(); };
+        menu.Items.Add(_clickItem);
+        if (widgetCommand != null)
+        {
+            menu.Items.Add(new ToolStripSeparator());
+            var widgets = new ToolStripMenuItem("Widgets");
+            foreach (var (label, cmd) in new[] { ("Battery", "battery"), ("Network speed", "network"), ("Weather", "weather"),
+                                                 ("Clipboard", "clipboard"), ("Focus timer", "focus"),
+                                                 ("System (CPU / RAM)", "system"), ("Notification history", "history"),
+                                                 ("GPU", "gpu"), ("Brightness", "brightness"), ("App launcher", "launcher"), ("Updates", "update"), ("Mouse battery", "mouse"), ("Headphones battery", "headset"),
+                                                 ("Next meeting", "calendar"), ("File shelf", "shelf"), ("Quick timer", "timer"),
+                                                 ("Live football", "football"), ("Temperatures", "thermal"), ("Preview all effects", "fx-demo") })
+                widgets.DropDownItems.Add(label, null, (_, _) => widgetCommand(cmd));
+            widgets.DropDownItems.Add(new ToolStripSeparator());
+            widgets.DropDownItems.Add("Focus: start / pause", null, (_, _) => widgetCommand("focus-toggle"));
+            widgets.DropDownItems.Add("Run performance diagnostics", null, (_, _) => widgetCommand("perf"));
+            widgets.DropDownItems.Add("Focus: reset", null, (_, _) => widgetCommand("focus-reset"));
+            menu.Items.Add(widgets);
+            var timer = new ToolStripMenuItem("Timer");
+            foreach (var m in new[] { 1, 3, 5, 10, 15, 25, 45, 60 })
+                timer.DropDownItems.Add($"{m} min", null, (_, _) => widgetCommand("timer-" + m + "m"));
+            timer.DropDownItems.Add(new ToolStripSeparator());
+            timer.DropDownItems.Add("Stop", null, (_, _) => widgetCommand("timer-stop"));
+            menu.Items.Add(timer);
+            menu.Items.Add("New look ✨", null, (_, _) => widgetCommand("look-next"));
+        }
+        if (listProfiles != null && switchProfile != null)
+        {
+            var profiles = new ToolStripMenuItem("Profiles");
+            profiles.DropDownOpening += (_, _) =>
+            {
+                profiles.DropDownItems.Clear();
+                string active = activeProfile?.Invoke() ?? "";
+                foreach (var name in listProfiles())
+                {
+                    var n = name;
+                    profiles.DropDownItems.Add(new ToolStripMenuItem(n, null, (_, _) => switchProfile(n)) { Checked = string.Equals(n, active, StringComparison.OrdinalIgnoreCase) });
+                }
+            };
+            profiles.DropDownItems.Add("(loading)");
+            menu.Items.Add(profiles);
+        }
+        if (launcherItems != null && launch != null)
+        {
+            var launcher = new ToolStripMenuItem("Launcher");
+            launcher.DropDownOpening += (_, _) =>
+            {
+                launcher.DropDownItems.Clear();
+                var items = launcherItems();
+                if (items.Count == 0) launcher.DropDownItems.Add(new ToolStripMenuItem("No apps configured (Settings > App launcher)") { Enabled = false });
+                foreach (var it in items) { var x = it; launcher.DropDownItems.Add(x.Name, null, (_, _) => launch(x)); }
+            };
+            launcher.DropDownItems.Add("(loading)");
+            menu.Items.Add(launcher);
+        }
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Open log folder", null, (_, _) =>
+        {
+            try { Process.Start(new ProcessStartInfo(Logger.Dir) { UseShellExecute = true }); } catch { }
+        });
+        menu.Items.Add("Exit", null, (_, _) => exit());
+
+        _icon = new NotifyIcon
+        {
+            Icon = _exeIcon ?? Icon.FromHandle(_hIcon),
+            Text = "PC Dynamic Island",
+            ContextMenuStrip = menu,
+            Visible = s.ShowTrayIcon
+        };
+        _icon.DoubleClick += (_, _) => openSettings();
+    }
+
+    /// <summary>Draws the pill icon in the state's accent colour (cached per state). With <paramref name="coloured"/> false the plain app icon is used.</summary>
+    private static (Icon, IntPtr) RenderState(TrayState st)
+    {
+        var c = Color.FromArgb(unchecked((int)TrayStateLogic.Argb(st)));
+        using var bmp = new Bitmap(32, 32);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using var path = new GraphicsPath();
+            var r = new Rectangle(2, 9, 28, 14);
+            int d = r.Height;
+            path.AddArc(r.X, r.Y, d, d, 90, 180);
+            path.AddArc(r.Right - d, r.Y, d, d, 270, 180);
+            path.CloseFigure();
+            g.FillPath(Brushes.Black, path);
+            using var pen = new Pen(c, 2.4f);
+            g.DrawPath(pen, path);
+            using var dot = new SolidBrush(c);
+            g.FillEllipse(dot, 20, 13, 6, 6);          // camera-dot of the island, in the state colour
+        }
+        IntPtr h = bmp.GetHicon();
+        return (Icon.FromHandle(h), h);
+    }
+
+    /// <summary>Applies the resolved tray state (icon colour + tooltip). Does nothing when nothing changed.</summary>
+    public void SetState(TrayState st, bool coloured)
+    {
+        if (st == _state && coloured == _coloured) return;
+        _state = st; _coloured = coloured;
+        if (coloured)
+        {
+            if (!_stateIcons.TryGetValue(st, out var e)) _stateIcons[st] = e = RenderState(st);
+            _icon.Icon = e.Icon;
+        }
+        else _icon.Icon = _exeIcon ?? Icon.FromHandle(_hIcon);
+        _icon.Text = TrayStateLogic.Tooltip(st);
+    }
+
+    public void Sync(AppSettings s)
+    {
+        _icon.Visible = s.ShowTrayIcon;
+        _startItem.Checked = s.StartWithWindows;
+        _gameItem.Checked = s.HideInFullscreen;
+        _clickItem.Checked = s.ClickThrough;
+    }
+
+    public void Dispose()
+    {
+        _icon.Visible = false;
+        _icon.Dispose();
+        _exeIcon?.Dispose();
+        foreach (var e in _stateIcons.Values) NativeMethods.DestroyIcon(e.Handle);
+        _stateIcons.Clear();
+        NativeMethods.DestroyIcon(_hIcon);
+    }
+}

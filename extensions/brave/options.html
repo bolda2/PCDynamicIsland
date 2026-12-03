@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>PC Dynamic Island bridge</title>
+<style>body{font:14px system-ui;max-width:520px;margin:24px auto;padding:0 12px}label{display:block;margin:12px 0 4px}input{width:100%;padding:6px;box-sizing:border-box}button{margin-top:12px;padding:6px 14px}#msg{margin-top:12px}</style>
+<h2>PC Dynamic Island bridge</h2>
+<p>In the app: Settings &gt; Media &gt; Brave extension bridge. Enable it, then copy the port and the token here.</p>
+<label for="port">Port</label><input id="port" type="number" min="1024" max="65535">
+<label for="token">Token</label><input id="token" type="password" autocomplete="off">
+<button id="save">Save</button> <button id="test">Test connection</button>
+<div id="msg"></div>
+<script src="options.js"></script>

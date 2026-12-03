@@ -1,0 +1,742 @@
+using System;
+using System.Linq;
+using System.Collections.Generic;
+using System.Windows.Media;
+using System.Windows;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using PCDynamicIsland.Core;
+using PCDynamicIsland.Modules;
+using PCDynamicIsland.Views;
+
+namespace PCDynamicIsland;
+
+public sealed class App : Application
+{
+    private readonly EventBus _bus = new();
+    private AppSettings _s = null!;
+    private IslandWindow _island = null!;
+    private SmartExpansionManager _mgr = null!;
+    private FullscreenDetector _fs = null!;
+    private TrayManager _tray = null!;
+    private ControlPipe _pipe = null!;
+    private SettingsWindow? _settingsWin;
+    private IIslandModule[] _modules = Array.Empty<IIslandModule>();
+    private bool _userHidden, _playing;
+    private MediaArbiter _arbiter = null!;
+    private BatteryModule _battery = null!;
+    private NetworkModule _network = null!;
+    private WeatherModule _weather = null!;
+    private ClipboardModule _clip = null!;
+    private FocusTimerModule _focus = null!;
+    private SystemStatsModule _sysStats = null!;
+    private ReminderModule _reminders = null!;
+    private GpuStatsModule _gpu = null!;
+    private BrightnessModule _bright = null!;
+    private readonly ProfileStore _profiles = new();
+    private readonly AutoProfileSwitcher _autoProfile = new();
+    private int _launchIdx;
+    private UpdateModule _update = null!;
+    private AdaptiveModule _adaptive = null!;
+    private bool _softwareRendering;
+    private UpdateStatusChanged? _updateStatus;
+    private MouseBatteryModule _mouse = null!;
+    private HeadsetBatteryModule _headset = null!;
+    private BatterySnapshot? _lastBattery;
+    private PrivacyModule _privacy = null!;
+    private readonly NotificationHistory _history = new(20);
+    private bool _privMic, _privCam;
+    private NetworkSpeed? _speed;
+    private int _page;
+    private bool? _startupApplied;
+    private CalendarModule _calendar = null!;
+    private FootballModule _football = null!;
+    private ThermalModule _thermal = null!;
+    private int _fbLeague; private bool _fbTable;
+    private List<TableRow>? _fbRows; private string _fbRowsLeague = "";
+    private LyricsModule _lyrics = null!;
+    private readonly FileShelf _shelf = new();
+    private readonly QuickTimerState _timer = new();
+    private readonly DispatcherTimer _timerTick = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer _minuteTick = new() { Interval = TimeSpan.FromSeconds(30) };
+    private string? _focusBadge; private bool _focusDim;
+    private int _trackCounter, _lookBump, _lookShown = -1;   // last StartWithWindows value pushed to the OS (registry / StartupTask)
+
+    public App() { ShutdownMode = ShutdownMode.OnExplicitShutdown; }
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        Logger.Info("---- PC Dynamic Island starting ----");
+        DispatcherUnhandledException += (_, a) => { Logger.Error("UI exception", a.Exception); a.Handled = true; };
+        AppDomain.CurrentDomain.UnhandledException += (_, a) => Logger.Error("Fatal exception", a.ExceptionObject as Exception);
+
+        _s = AppSettings.Load();
+        ApplyRenderSettings();
+        StartupManager.Set(_s.StartWithWindows); _startupApplied = _s.StartWithWindows;
+
+        var spotify = new SpotifyModule();       // GSMTC: Spotify, YouTube Music, Chrome, Brave, VLC (if published), others
+        var vlc = new VlcModule();
+        var brave = new BraveBridgeModule();    // Brave MV3 extension bridge (loopback, token, off by default)               // VLC web interface fallback
+        var volume = new VolumeModule();
+        var toast = new WindowsToastListener();
+        _battery = new BatteryModule(); _network = new NetworkModule(); _weather = new WeatherModule();
+        _clip = new ClipboardModule(); _focus = new FocusTimerModule();
+        _sysStats = new SystemStatsModule(); _privacy = new PrivacyModule(); _reminders = new ReminderModule();
+        _update = new UpdateModule(); _adaptive = new AdaptiveModule(); _gpu = new GpuStatsModule(); _bright = new BrightnessModule(); _mouse = new MouseBatteryModule(); _headset = new HeadsetBatteryModule();
+        _calendar = new CalendarModule(); _lyrics = new LyricsModule(); _football = new FootballModule(); _thermal = new ThermalModule();
+        _arbiter = new MediaArbiter(_bus);
+        _arbiter.Register(SpotifyModule.ProviderId, spotify);
+        _arbiter.Register(VlcModule.ProviderId, vlc);
+        _arbiter.Register(BraveBridgeModule.ProviderId, brave);
+        _modules = new IIslandModule[] { spotify, vlc, brave, volume, toast, _battery, _network, _weather, _clip, _focus, _sysStats, _privacy, _reminders, _adaptive, _update, _gpu, _bright, _mouse, _headset, _calendar, _lyrics, _football, _thermal };
+
+        _island = new IslandWindow(_s, _arbiter) { PeakProvider = volume.GetPeak, AppPeakProvider = volume.GetPeakFor };
+        _mgr = new SmartExpansionManager(_s, _island);
+        _island.Manager = _mgr;
+        if (_softwareRendering) _island.EffectsReduced = true;   // graceful degradation: no GPU acceleration -> no visualizer, shorter animations
+        _island.ActiveWidgetChanged += k => _bus.Publish(new WidgetVisibility(k));
+        _island.PageScroll += CyclePage;
+        _island.FocusHotkey += () => { if (_s.FocusTimer) _focus.Toggle(); };
+        _island.FileDragEnter += () => { if (!_island.IsShowingWidget(IslandKind.Shelf)) _mgr.Show(ShelfCard(true), true); };
+        _island.FilesDropped += OnFilesDropped;
+        _island.DragOutProvider = k => k == IslandKind.Shelf && _shelf.Count > 0 ? new DataObject(DataFormats.FileDrop, _shelf.Items.ToArray()) : null;
+        _timerTick.Tick += (_, _) => OnTimerTick();
+        _minuteTick.Tick += (_, _) => { UpdateLook(false); UpdateBadge(); };
+        _minuteTick.Start();
+        UpdateLook(false);
+
+        WireEvents();
+
+        _island.Show();
+        _fs = new FullscreenDetector();
+        _fs.Changed += _ => { UpdateVisibility(); UpdateAutoProfile(); };
+        UpdateVisibility();
+
+        var ctx = new IslandContext(_bus, _s, Dispatcher);
+        foreach (var m in _modules)
+        {
+            try { m.Start(ctx); Logger.Info($"Module started: {m.Name}"); }
+            catch (Exception ex) { Logger.Error($"Module {m.Name} failed to start", ex); }
+        }
+
+        _tray = new TrayManager(_s, ShowSettings, h => { _userHidden = h; UpdateVisibility(); }, Quit, c => UI(() => WidgetCommand(c)),
+            () => _profiles.List(), () => _s.ActiveProfile, SwitchProfile,
+            () => _s.LauncherItems.ToArray(), LaunchItem);
+        _pipe = new ControlPipe();
+        _pipe.Received += parts => UI(() => HandleCommand(parts));
+        _pipe.Start();
+
+        _s.Changed += ApplySettings;
+        SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
+        SystemEvents.PowerModeChanged += OnPowerChanged;
+        SystemEvents.SessionSwitch += OnSessionSwitch;
+    }
+
+    private void UI(Action a) => Dispatcher.BeginInvoke(a);
+
+    private void WireEvents()
+    {
+        _bus.Subscribe<MediaUpdated>(m => UI(() => { _island.UpdateMedia(m.Info); _playing = m.Info.HasSession && m.Info.IsPlaying; UpdateTray(); }));
+        _bus.Subscribe<TrackStarted>(t => UI(() =>
+        {
+            _trackCounter++;
+            UpdateLook(false);       // a new song can bring a new look (before the island opens, so it arrives in the new style)
+            _mgr.Submit(new IslandRequest(IslandKind.Track, 1, "track:" + t.Info.Key, _s.AutoCollapseSeconds, t.Info.Title, t.Info.Artist));
+        }));
+        _bus.Subscribe<FootballAlert>(a => UI(() => OnFootballAlert(a.Change)));
+        _bus.Subscribe<FootballUpdated>(_ => UI(() =>
+        {
+            if (_island.IsShowingWidget(IslandKind.Football) && !_fbTable) _island.RefreshWidget(FootballCard());
+            UpdateBadge();
+        }));
+        _bus.Subscribe<ThermalChanged>(t => UI(() => { if (_island.IsShowingWidget(IslandKind.Thermal)) _island.RefreshWidget(MoreCards.Thermal(t.Reading)); }));
+        _bus.Subscribe<ThermalAlert>(t => UI(() =>
+        {
+            _mgr.Submit(MoreCards.Thermal(_thermal.Latest) with { Priority = 3, Key = "therm:hot:" + DateTime.Now.Ticks, Title = $"{t.Part} is running hot \u00B7 {Math.Round(t.Temp)}\u00B0", Seconds = 8 });
+        }));
+        _bus.Subscribe<LyricsLoaded>(l => UI(() => _island.SetLyrics(l.TrackKey, l.Lines)));
+        _bus.Subscribe<CalendarAlert>(a => UI(() =>
+        {
+            _history.Add("Meeting: " + a.Meeting.Summary, IcsCalendar.Relative(a.Meeting, DateTime.Now), "calendar");
+            _mgr.Submit(CalendarCard(true));
+            UpdateBadge();
+        }));
+        _bus.Subscribe<CalendarUpdated>(_ => UI(() => { if (_island.IsShowingWidget(IslandKind.Calendar)) _island.RefreshWidget(CalendarCard(false)); UpdateBadge(); }));
+        _bus.Subscribe<VolumeChanged>(v => UI(() => _mgr.Submit(new IslandRequest(
+            IslandKind.Volume, 3, $"vol:{Math.Round(v.Level * 100)}:{v.Muted}", Math.Min(_s.AutoCollapseSeconds, 3),
+            v.Device, "", v.Level, v.Muted))));
+        _bus.Subscribe<DeviceChanged>(d => UI(() => _mgr.Submit(new IslandRequest(
+            IslandKind.Device, 2, $"dev:{d.Kind}:{d.Device}", 3, d.Device,
+            d.Kind switch { "connected" => "Connected", "disconnected" => "Disconnected", _ => "Now playing audio on this device" },
+            0, false, d.Kind == "disconnected" ? "\uE7F6" : "\uE7F5"))));
+        _bus.Subscribe<NotificationPosted>(n =>
+        {
+            if (_s.NotificationHistoryEnabled) _history.Add(n.Title, n.Message, n.Source);
+            UI(() =>
+            {
+                _mgr.Submit(new IslandRequest(IslandKind.Notification, 2, $"n:{n.Source}|{n.Title}|{n.Message}", n.Seconds, n.Title, n.Message));
+                if (_island.IsShowingWidget(IslandKind.History)) _island.RefreshWidget(HistoryCard());
+            });
+        });
+        _bus.Subscribe<SystemStatsChanged>(s => UI(() => _island.RefreshWidget(WidgetCards.SystemStats(s))));
+        _bus.Subscribe<GpuStatsChanged>(g => UI(() => _island.RefreshWidget(WidgetCards.Gpu(g))));
+        _bus.Subscribe<BrightnessChanged>(b => UI(() => { if (_island.IsShowingWidget(IslandKind.Brightness)) _island.RefreshWidget(BrightnessCard()); }));
+        _bus.Subscribe<UpdateStatusChanged>(u => UI(() =>
+        {
+            _updateStatus = u;
+            if (_island.IsShowingWidget(IslandKind.Update)) _island.RefreshWidget(UpdateCard());
+            else if (u.Available && u.Error.Length == 0) _mgr.Submit(UpdateCard());
+            else if (u.Error.Length > 0) Toast("Updates", u.Error);
+            else Toast("Updates", $"You're up to date ({UpdateModule.CurrentVersion})");
+        }));
+        _bus.Subscribe<AdaptiveChanged>(a => UI(() => { _island.EffectsReduced = a.Decision.ReduceEffects || _softwareRendering; _island.AdaptiveDim = a.Decision.Dim; }));
+        _bus.Subscribe<PerfRequested>(_ => UI(RunPerf));
+        _bus.Subscribe<UpdateRequested>(req => UI(() => { _ = _update.CheckAsync(true); }));
+        _bus.Subscribe<UpdateProgress>(_ => UI(() => { if (_island.IsShowingWidget(IslandKind.Update)) _island.RefreshWidget(UpdateCard()); }));
+        _bus.Subscribe<UpdateInstalling>(_ => UI(Quit));
+        _bus.Subscribe<PrivacyChanged>(p => UI(() => OnPrivacy(p)));
+        _bus.Subscribe<DeviceBatteriesChanged>(d => UI(() =>
+        {
+            if (_island.IsShowingWidget(DeviceCards.WidgetKind(d.Kind))) _island.RefreshWidget(DeviceCard(d.Kind));
+            UpdateTray();
+        }));
+        _bus.Subscribe<DeviceBatteryAlerted>(a => UI(() => _mgr.Submit(DeviceCards.Alert(a.Alert))));
+
+        _bus.Subscribe<BatteryChanged>(b => UI(() =>
+        {
+            _lastBattery = b.Snapshot;
+            UpdateCompactChips();
+            UpdateAutoProfile();
+            UpdateTray();
+            UpdateAdaptive();
+            if (b.Reason != "update") { if (_s.BatteryNotifications) _mgr.Submit(WidgetCards.Battery(b.Snapshot, b.Reason)); }
+            else _island.RefreshWidget(WidgetCards.Battery(b.Snapshot, "update"));
+        }));
+        _bus.Subscribe<NetworkStatusChanged>(n => UI(() => { if (_s.NetworkNotifications) _mgr.Submit(WidgetCards.NetworkStatus(n)); }));
+        _bus.Subscribe<NetworkSpeed>(n => UI(() => { _speed = n; _island.RefreshWidget(WidgetCards.NetSpeed(n)); _island.SetCompactNetwork(CompactChips.Network(n, _s.NetworkLiveChip)); }));
+        _bus.Subscribe<WeatherUpdated>(w => UI(() => _island.RefreshWidget(WidgetCards.Weather(w.Snapshot, w.Error, _s.WeatherFahrenheit, _s.ColoredWeatherIcons))));
+        _bus.Subscribe<ClipboardCopied>(c => UI(() =>
+        {
+            if (_s.ClipboardPreview) _mgr.Submit(WidgetCards.Clipboard(c.Text, () => _clip.CopyAgain(c.Text)));
+        }));
+        _bus.Subscribe<FocusTick>(f => UI(() => OnFocusTick(f)));
+    }
+
+    private IslandRequest DeviceCard(DeviceKind kind)
+    {
+        bool mouse = kind == DeviceKind.Mouse;
+        var module = mouse ? (DeviceBatteryModuleBase)_mouse : _headset;
+        if (!module.HasScanned) return DeviceCards.Checking(kind);
+        return DeviceCards.Card(kind, module.Latest, mouse ? _s.MouseLowPercent : _s.HeadsetLowPercent);
+    }
+
+    private IslandRequest BrightnessCard() =>
+        WidgetCards.Brightness(_bright.LastPercent, "External monitor", _bright.Unsupported,
+            () => _bright.Adjust(-_s.BrightnessStep), () => _bright.Adjust(_s.BrightnessStep));
+
+    private IslandRequest HistoryCard() => WidgetCards.History(_history.Recent(6), _history.Count, ClearHistory);
+
+    private void ClearHistory()
+    {
+        _history.Clear();
+        UI(() => _island.RefreshWidget(HistoryCard()));
+    }
+
+    /// <summary>Shows the in-use card only when a device NEWLY becomes in use (not when it is released).</summary>
+    private void OnPrivacy(PrivacyChanged p)
+    {
+        bool rose = (p.MicInUse && !_privMic) || (p.CameraInUse && !_privCam);
+        _privMic = p.MicInUse; _privCam = p.CameraInUse;
+        if (rose && _s.PrivacyIndicator) _mgr.Submit(WidgetCards.Privacy(p));
+    }
+
+    private IslandRequest FocusCard(FocusSnapshot s) => WidgetCards.Focus(s, _focus.Toggle, _focus.Reset);
+
+    private void OnFocusTick(FocusTick f)
+    {
+        var snap = f.Snapshot;
+        bool show = _s.FocusTimer && snap.Run != FocusRun.Idle;
+        _focusBadge = show ? Formatters.Clock(snap.Remaining) : null; _focusDim = snap.Run == FocusRun.Paused;
+        UpdateBadge();
+        var card = FocusCard(snap);
+        if (_island.IsShowingWidget(IslandKind.Focus)) _island.RefreshWidget(card);
+        else if (f.Reason is "started" or "paused" or "resumed" or "reset") _mgr.Show(card, false);
+    }
+
+    /// <summary>Builds the current card for a widget (used by the tray menu and mouse-wheel paging). Never fabricates data.</summary>
+    private IslandRequest? BuildCard(IslandKind k)
+    {
+        switch (k)
+        {
+            case IslandKind.Battery:
+                return _s.BatteryWidget ? WidgetCards.Battery(_battery.Read(), "update") : WidgetCards.Disabled(k, "Battery widget");
+            case IslandKind.Network:
+                if (!_s.NetworkWidget) return WidgetCards.Disabled(k, "Network widget");
+                return _speed != null ? WidgetCards.NetSpeed(_speed) : WidgetCards.NetworkMeasuring(_network.Online, _network.NetworkKind, _network.NetworkName);
+            case IslandKind.Weather:
+                return _s.WeatherWidget ? WidgetCards.Weather(_weather.Latest, _weather.LastError, _s.WeatherFahrenheit, _s.ColoredWeatherIcons) : WidgetCards.Disabled(k, "Weather widget");
+            case IslandKind.Clipboard:
+                if (!_s.ClipboardPreview) return WidgetCards.Disabled(k, "Clipboard preview");
+                if (_clip.Latest is { } t) return WidgetCards.Clipboard(t, () => _clip.CopyAgain(t));
+                return new IslandRequest(IslandKind.Clipboard, 1, "clip:none", 4, "Nothing copied yet", "Copy some text to preview it", Glyph: "\uE8C8");
+            case IslandKind.Focus:
+                return _s.FocusTimer ? FocusCard(_focus.Snapshot) : WidgetCards.Disabled(k, "Focus timer");
+            case IslandKind.SystemStats:
+                if (!_s.SystemWidget) return WidgetCards.Disabled(k, "System widget");
+                return _sysStats.Fresh is { } st ? WidgetCards.SystemStats(st) : WidgetCards.SystemMeasuring();
+            case IslandKind.Update:
+                return UpdateCard();
+            case IslandKind.Launcher:
+                return _s.LauncherEnabled ? LauncherCard() : WidgetCards.Disabled(k, "App launcher");
+            case IslandKind.Brightness:
+                if (!_s.BrightnessWidget) return WidgetCards.Disabled(k, "Brightness widget");
+                _bright.Refresh();
+                return BrightnessCard();
+            case IslandKind.GpuStats:
+                if (!_s.GpuWidget) return WidgetCards.Disabled(k, "GPU widget");
+                return _gpu.Fresh is { } gs ? WidgetCards.Gpu(gs) : WidgetCards.GpuMeasuring(_gpu.Unavailable);
+            case IslandKind.MouseBattery:
+                return _s.MouseBatteryWidget ? DeviceCard(DeviceKind.Mouse) : WidgetCards.Disabled(k, "Mouse battery widget");
+            case IslandKind.HeadsetBattery:
+                return _s.HeadsetBatteryWidget ? DeviceCard(DeviceKind.Headset) : WidgetCards.Disabled(k, "Headphones battery widget");
+            case IslandKind.History:
+                return _s.NotificationHistoryEnabled ? HistoryCard() : WidgetCards.Disabled(k, "Notification history");
+            case IslandKind.Calendar: return CalendarCard(false);
+            case IslandKind.Shelf: return _s.ShelfEnabled ? ShelfCard(false) : WidgetCards.Disabled(k, "File shelf");
+            case IslandKind.Timer: return _s.QuickTimerEnabled ? TimerCard() : WidgetCards.Disabled(k, "Quick timer");
+            case IslandKind.Football:
+                if (!_s.FootballEnabled || _s.FootballLeagues.Count == 0) return WidgetCards.Disabled(k, "Live football");
+                _fbTable = false; _football.Poke(); return FootballCard();
+            case IslandKind.Thermal: return _s.ThermalWidget ? MoreCards.Thermal(_thermal.Latest) : WidgetCards.Disabled(k, "Temperatures");
+        }
+        return null;
+    }
+
+    private void WidgetCommand(string cmd)
+    {
+        switch (cmd)
+        {
+            case "battery": _mgr.Show(BuildCard(IslandKind.Battery), false); break;
+            case "network": _mgr.Show(BuildCard(IslandKind.Network), false); break;
+            case "weather": _mgr.Show(BuildCard(IslandKind.Weather), false); break;
+            case "clipboard": _mgr.Show(BuildCard(IslandKind.Clipboard), false); break;
+            case "focus": _mgr.Show(BuildCard(IslandKind.Focus), false); break;
+            case "system": _mgr.Show(BuildCard(IslandKind.SystemStats), false); break;
+            case "history": _mgr.Show(BuildCard(IslandKind.History), false); break;
+            case "perf": RunPerf(); break;
+            case "update": _mgr.Show(BuildCard(IslandKind.Update), false); break;
+            case "launcher": _mgr.Show(BuildCard(IslandKind.Launcher), false); break;
+            case "brightness": _mgr.Show(BuildCard(IslandKind.Brightness), false); break;
+            case "gpu": _mgr.Show(BuildCard(IslandKind.GpuStats), false); break;
+            case "mouse": _mgr.Show(BuildCard(IslandKind.MouseBattery), false); break;
+            case "headset": _mgr.Show(BuildCard(IslandKind.HeadsetBattery), false); break;
+            case "calendar": _mgr.Show(BuildCard(IslandKind.Calendar), false); break;
+            case "shelf": _mgr.Show(BuildCard(IslandKind.Shelf), false); break;
+            case "timer": _mgr.Show(BuildCard(IslandKind.Timer), false); break;
+            case "timer-stop": StopTimer(); break;
+            case "football": _mgr.Show(BuildCard(IslandKind.Football), true); break;
+            case "thermal": _mgr.Show(BuildCard(IslandKind.Thermal), false); break;
+            case "fx-demo": FxDemo(); break;
+            case "look-next": _lookBump++; UpdateLook(true); break;
+            case var c when c.StartsWith("timer-", StringComparison.Ordinal):
+                if (QuickTimerState.TryParse(c.Substring(6), out var len)) StartTimer(len);
+                break;
+            case "focus-toggle": _focus.Toggle(); break;
+            case "focus-reset": _focus.Reset(); break;
+        }
+    }
+
+    /// <summary>Mouse wheel over the island: media page, then every enabled widget.</summary>
+    private void CyclePage(int dir)
+    {
+        var pages = new System.Collections.Generic.List<IslandKind?> { null };
+        if (_s.BatteryWidget) pages.Add(IslandKind.Battery);
+        if (_s.NetworkWidget) pages.Add(IslandKind.Network);
+        if (_s.WeatherWidget) pages.Add(IslandKind.Weather);
+        if (_s.FocusTimer) pages.Add(IslandKind.Focus);
+        if (_s.QuickTimerEnabled) pages.Add(IslandKind.Timer);
+        if (_s.FootballEnabled && _s.FootballLeagues.Count > 0) pages.Add(IslandKind.Football);
+        if (_s.ThermalWidget) pages.Add(IslandKind.Thermal);
+        if (_calendar.Configured) pages.Add(IslandKind.Calendar);
+        if (_s.ShelfEnabled && _shelf.Count > 0) pages.Add(IslandKind.Shelf);
+        if (_s.ClipboardPreview) pages.Add(IslandKind.Clipboard);
+        if (_s.SystemWidget) pages.Add(IslandKind.SystemStats);
+        if (_s.LauncherEnabled) pages.Add(IslandKind.Launcher);
+        if (_s.BrightnessWidget) pages.Add(IslandKind.Brightness);
+        if (_s.GpuWidget) pages.Add(IslandKind.GpuStats);
+        if (_s.MouseBatteryWidget) pages.Add(IslandKind.MouseBattery);
+        if (_s.HeadsetBatteryWidget) pages.Add(IslandKind.HeadsetBattery);
+        if (_s.NotificationHistoryEnabled) pages.Add(IslandKind.History);
+        _page = Math.Clamp(_page, 0, pages.Count - 1);
+        _page = ((_page + dir) % pages.Count + pages.Count) % pages.Count;
+        var k = pages[_page];
+        _mgr.Show(k == null ? null : BuildCard(k.Value), true);
+    }
+
+    private void HandleCommand(string[] p)
+    {
+        if (p.Length == 0) return;
+        switch (p[0])
+        {
+            case "NOTIFY":
+                _bus.Publish(new NotificationPosted(p.Length > 1 ? p[1] : "", p.Length > 2 ? p[2] : "", "cli", _s.NotificationSeconds));
+                break;
+            case "TIMER":
+                if (p.Length > 1 && QuickTimerState.TryParse(p[1], out var tl)) StartTimer(tl);
+                else Toast("Timer", "Try: --timer 10m, --timer 1h30m, --timer 90s");
+                break;
+            case "REMIND": _bus.Publish(new ReminderRequested(p.Length > 1 ? p[1] : "")); break;
+            case "SETTINGS": ShowSettings(); break;
+            case "WIDGET": if (p.Length > 1) WidgetCommand(p[1]); break;
+            case "LAUNCH": if (p.Length > 1) LaunchByName(p[1]); break;
+            case "UPDATE": _ = _update.CheckAsync(true); break;
+            case "PERF": RunPerf(); break;
+            case "PROFILE": if (p.Length > 1) SwitchProfile(p[1]); break;
+        }
+    }
+
+    // ------------------------------------------------------------------ calendar, shelf, timer, looks
+    private IslandRequest CalendarCard(bool alert)
+    {
+        var next = _calendar.Upcoming(4);
+        Action? join = next.Count > 0 && next[0].JoinUrl.Length > 0 ? () => OpenLink(next[0].JoinUrl) : null;
+        return MoreCards.Calendar(next, DateTime.Now, _calendar.Configured, _calendar.Loaded, _calendar.LastError, join,
+            () => _ = _calendar.RefreshAsync(), alert);
+    }
+
+    private static void OpenLink(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme != Uri.UriSchemeHttps) return;   // meeting links only, never local files
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception ex) { Logger.Error("Open link failed", ex); }
+    }
+
+    private IslandRequest ShelfCard(bool dropping) => MoreCards.Shelf(_shelf.Items, dropping, CopyShelf, () =>
+    {
+        _shelf.Clear();
+        _island.RefreshWidget(ShelfCard(false));
+    });
+
+    private void CopyShelf()
+    {
+        try
+        {
+            var col = new System.Collections.Specialized.StringCollection();
+            col.AddRange(_shelf.Items.ToArray());
+            Clipboard.SetFileDropList(col);
+            Toast("Copied", $"{col.Count} item{(col.Count == 1 ? "" : "s")} - paste them in any folder");
+        }
+        catch (Exception ex) { Logger.Error("Shelf copy failed", ex); }
+    }
+
+    private void OnFilesDropped(string[] paths)
+    {
+        int added = _shelf.Add(paths);
+        Logger.Info($"Shelf: {added} added, {_shelf.Count} total");
+        _mgr.Show(ShelfCard(false), true);
+    }
+
+    private IslandRequest TimerCard() => MoreCards.Timer(_timer, DateTime.UtcNow,
+        () => { _timer.Add(TimeSpan.FromMinutes(1), DateTime.UtcNow); OnTimerTick(); },
+        StopTimer, () => StartTimer(TimeSpan.FromMinutes(5)), () => StartTimer(TimeSpan.FromMinutes(10)));
+
+    private void StartTimer(TimeSpan length)
+    {
+        if (!_s.QuickTimerEnabled) { Toast("Quick timer", "Turn it on in Settings > Widgets"); return; }
+        _timer.Start(length, DateTime.UtcNow);
+        _timerTick.Start();
+        _mgr.Show(TimerCard(), false);
+        UpdateBadge();
+    }
+
+    private void StopTimer()
+    {
+        _timer.Stop(); _timerTick.Stop();
+        if (_island.IsShowingWidget(IslandKind.Timer)) _island.RefreshWidget(TimerCard());
+        UpdateBadge();
+    }
+
+    private void OnTimerTick()
+    {
+        var now = DateTime.UtcNow;
+        string label = Formatters.Clock(_timer.Total);
+        if (_timer.TakeFinished(now))
+        {
+            _timerTick.Stop();
+            try { System.Media.SystemSounds.Exclamation.Play(); } catch { }
+            _bus.Publish(new NotificationPosted("Time's up", $"{label} timer finished", "timer", 10));
+        }
+        if (_island.IsShowingWidget(IslandKind.Timer)) _island.RefreshWidget(TimerCard());
+        UpdateBadge();
+    }
+
+    /// <summary>One small text in the compact island: focus timer, else quick timer, else a meeting starting within 15 minutes.</summary>
+    private void UpdateBadge()
+    {
+        string? text = _focusBadge; bool dim = _focusDim;
+        if (text == null && _timer.Running) { text = "⏱ " + Formatters.Clock(_timer.Remaining(DateTime.UtcNow)); dim = false; }
+        if (text == null && _s.FootballEnabled && LiveBadgeMatch() is { } lm) text = $"\u26BD {lm.HomeTag} {lm.HomeScore}-{lm.AwayScore} {lm.AwayTag}";
+        if (text == null && _calendar.Configured)
+        {
+            var n = _calendar.Upcoming(1);
+            if (n.Count > 0)
+            {
+                double mins = (n[0].Start - DateTime.Now).TotalMinutes;
+                if (mins is > 0 and <= 15) text = $"📅 {Math.Ceiling(mins)}m";
+                else if (mins <= 0 && n[0].End > DateTime.Now) { text = "📅 now"; dim = true; }
+            }
+        }
+        _island.SetCompactBadge(text, dim);
+    }
+
+    // ------------------------------------------------------------------ football
+    private IEnumerable<FootballMatch> AllMatches() => _football.ByLeague.Values.SelectMany(x => x);
+
+    /// <summary>The live match shown in the compact island: one of my teams first, else (alerts for all) any live match.</summary>
+    private FootballMatch? LiveBadgeMatch()
+    {
+        var live = AllMatches().Where(m => m.Live).ToList();
+        return live.FirstOrDefault(m => Football.IsFollowed(m, _s.FootballTeams)) ?? (_s.FootballAlertAll && live.Count == 1 ? live[0] : null);
+    }
+
+    private void OnFootballAlert(MatchChange c)
+    {
+        bool mine = Football.IsFollowed(c.Match, _s.FootballTeams);
+        if (!_s.FootballEnabled || (!_s.FootballAlertAll && !mine)) return;
+        var card = c.Kind == "goal" && c.Goal != null ? MoreCards.Goal(c.Match, c.Goal) : MoreCards.MatchUpdate(c);
+        if (c.Kind == "goal") _history.Add(card.Title, card.Subtitle, "football");
+        _mgr.Submit(card);
+        UpdateBadge();
+    }
+
+    private League CurrentLeague()
+    {
+        var ids = _s.FootballLeagues;
+        _fbLeague = ids.Count == 0 ? 0 : ((_fbLeague % ids.Count) + ids.Count) % ids.Count;
+        return Leagues.Find(ids.Count == 0 ? "eng.1" : ids[_fbLeague]);
+    }
+
+    private IslandRequest FootballCard()
+    {
+        var lg = CurrentLeague();
+        if (_fbTable) return MoreCards.Table(lg, _fbRowsLeague == lg.Id ? _fbRows : null, NextLeague);
+        _football.ByLeague.TryGetValue(lg.Id, out var list);
+        return MoreCards.Scoreboard(lg, list, _football.Loaded, _football.LastError, ShowTable, _s.FootballLeagues.Count > 1);
+    }
+
+    private async void ShowTable()
+    {
+        var lg = CurrentLeague();
+        _fbTable = true;
+        _island.RefreshWidget(FootballCard());
+        var rows = await _football.TableAsync(lg.Id);
+        _fbRows = rows ?? new List<TableRow>(); _fbRowsLeague = lg.Id;
+        if (_fbTable && _island.IsShowingWidget(IslandKind.Football)) _island.RefreshWidget(FootballCard());
+    }
+
+    private void NextLeague() { _fbLeague++; _fbTable = false; _island.RefreshWidget(FootballCard()); }
+
+    /// <summary>Plays every card animation once (tray > Widgets > Preview effects): weather, charging, heat, goal styles.</summary>
+    private void FxDemo()
+    {
+        var m = new FootballMatch("demo", "uefa.champions", "Liverpool", "LIV", 0xFFC8102E, 2, "Real Madrid", "RMA", 0xFFFFFFFF, 1, "in", "STATUS_IN_PROGRESS",
+            "67'", "67'", DateTime.UtcNow, Array.Empty<GoalInfo>(), Array.Empty<CardInfo>());
+        var cards = new List<IslandRequest>
+        {
+            new(IslandKind.Weather, 2, "demo:rain", 4, "18\u00B0C  Light rain", "Preview", Glyph: "\uD83C\uDF27", EmojiGlyph: true, Fx: new FxSpec(FxKind.Rain)),
+            new(IslandKind.Weather, 2, "demo:storm", 4, "16\u00B0C  Thunderstorm", "Preview", Glyph: "\u26C8", EmojiGlyph: true, Fx: new FxSpec(FxKind.Storm)),
+            new(IslandKind.Weather, 2, "demo:snow", 4, "-2\u00B0C  Snow", "Preview", Glyph: "\u2744", EmojiGlyph: true, Fx: new FxSpec(FxKind.Snow)),
+            new(IslandKind.Weather, 2, "demo:sun", 4, "31\u00B0C  Sunny", "Preview", Glyph: "\u2600", EmojiGlyph: true, Fx: new FxSpec(FxKind.Sun)),
+            new(IslandKind.Battery, 2, "demo:charge", 4, "Charging", "64% \u00B7 Preview", Progress: 0.64, Tint: Color.FromRgb(0x30, 0xD1, 0x58), Fx: new FxSpec(FxKind.Charge, 0.64)),
+            MoreCards.Thermal(new ThermalReading(78, 66, 64, 91, 1)),
+            MoreCards.Goal(m, new GoalInfo("Mohamed Salah", "67'", true, false, false)),
+            MoreCards.Goal(m with { LeagueId = "eng.1" }, new GoalInfo("Mohamed Salah", "67'", true, false, false)),
+            MoreCards.Goal(m with { LeagueId = "fifa.world", Home = "Egypt", HomeTag = "EGY", HomeArgb = 0xFFCE1126 }, new GoalInfo("Mohamed Salah", "90'+2'", true, false, true)),
+        };
+        int i = 0;
+        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.6) };
+        void Next() { if (i >= cards.Count) { t.Stop(); _mgr.Show(null, false); _island.Collapse(); return; } _mgr.Show(cards[i++] with { Seconds = 3.5 }, false); }
+        t.Tick += (_, _) => Next();
+        Next(); t.Start();
+    }
+
+    /// <summary>Picks the look for now (per song / hour / day / fixed) and applies it when it changes; <paramref name="showOff"/> opens the player to show it.</summary>
+    private void UpdateLook(bool showOff)
+    {
+        int idx = Looks.Current(_s.LookMode, _s.LookIndex, DateTime.Now, _trackCounter);
+        idx = ((idx + _lookBump) % Looks.All.Length + Looks.All.Length) % Looks.All.Length;
+        if (idx == _lookShown && !showOff) return;
+        _lookShown = idx;
+        _island.ApplyLook(Looks.All[idx]);
+        Logger.Info("Look: " + Looks.All[idx].Name);
+        if (showOff)
+        {
+            _island.Collapse();                 // close, then reopen so the new look plays its own entrance
+            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(480) };
+            t.Tick += (_, _) => { t.Stop(); _mgr.Show(null, true); };
+            t.Start();
+        }
+    }
+
+    private void ShowSettings()
+    {
+        if (_settingsWin == null || !_settingsWin.IsLoaded)
+        {
+            _settingsWin = new SettingsWindow(_s, _bus);
+            _settingsWin.Closed += (_, _) => _settingsWin = null;
+            _settingsWin.Show();
+        }
+        _settingsWin.Activate();
+    }
+
+    /// <summary>Resolves the tray colour (hidden > critical > warning > playing > normal) from the facts the app already tracks.</summary>
+    private void UpdateTray()
+    {
+        if (_tray == null) return;
+        bool hidden = _userHidden || (_s.HideInFullscreen && _fs.IsFullscreen);
+        bool deviceLow =
+            (_s.MouseBatteryWidget && IsLow(_mouse.Latest, _s.MouseLowPercent)) || (_s.HeadsetBatteryWidget && IsLow(_headset.Latest, _s.HeadsetLowPercent));
+        _tray.SetState(TrayStateLogic.Resolve(hidden, _lastBattery, _s.AdaptiveLowBatteryPercent, deviceLow, _playing), _s.ColoredTrayIcon);
+    }
+
+    private static bool IsLow(System.Collections.Generic.IReadOnlyList<DeviceBatteryReading> list, int low)
+    {
+        foreach (var d in list) if (d.Connected && d.Percent is { } p && p <= low) return true;
+        return false;
+    }
+
+    private void UpdateVisibility()
+    {
+        UpdateTray();
+        bool hide = _userHidden || (_s.HideInFullscreen && _fs.IsFullscreen);
+        _island.SetShown(!hide);
+    }
+
+    /// <summary>Render tier check (software rendering -> reduced effects) and the optional animation frame-rate cap. Must run before any animation exists.</summary>
+    private void ApplyRenderSettings()
+    {
+        try
+        {
+            _softwareRendering = (System.Windows.Media.RenderCapability.Tier >> 16) == 0;
+            if (_softwareRendering) Logger.Info("Render tier 0 (software rendering): effects reduced");
+            if (_s.AnimationFrameRate is >= 30 and <= 240)
+                System.Windows.Media.Animation.Timeline.DesiredFrameRateProperty.OverrideMetadata(typeof(System.Windows.Media.Animation.Timeline),
+                    new FrameworkPropertyMetadata(_s.AnimationFrameRate));
+        }
+        catch (Exception ex) { Logger.Error("Render settings failed", ex); }
+    }
+
+    private async void RunPerf()
+    {
+        if (PerfDiagnostics.Running) return;
+        Toast("Performance", "Measuring for about 20 seconds - the island will animate by itself");
+        try
+        {
+            var (session, report) = await PerfDiagnostics.RunAsync(Dispatcher, PerfScenario, "scripted expand/collapse: Battery, System, Weather, Network cards", 10, 5);
+            string path = System.IO.Path.Combine(Logger.Dir, $"perf-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
+            System.IO.File.WriteAllText(path, report);
+            var f = PerfMath.Frames(session.FrameIntervalsMs);
+            Toast("Performance report", f.Frames == 0 ? "No frames were measured - details in the log folder"
+                : $"{f.AvgFps:0} FPS avg, p95 {f.P95Ms:0.0} ms, idle CPU {session.CpuPercentIdle:0.0} % (report in the log folder)");
+        }
+        catch (Exception ex) { Logger.Error("Diagnostics failed", ex); Toast("Performance", "Diagnostics failed - see the log"); }
+    }
+
+    private async System.Threading.Tasks.Task PerfScenario()
+    {
+        var kinds = new IslandKind?[] { IslandKind.Battery, null, IslandKind.SystemStats, null, IslandKind.Weather, null, IslandKind.Network, null };
+        foreach (var k in kinds) { _mgr.Show(k == null ? null : BuildCard(k.Value), true); await System.Threading.Tasks.Task.Delay(1250); }
+    }
+
+    private void Toast(string title, string message) =>
+        _bus.Publish(new NotificationPosted(title, message, "app", _s.NotificationSeconds));
+
+    private void LaunchByName(string name)
+    {
+        var it = LauncherLogic.Find(_s.LauncherItems, name);
+        if (it == null) Toast("Launcher", $"\"{name}\" is not in your launcher list");
+        else LaunchItem(it);
+    }
+
+    /// <summary>Starts ONLY an item the user configured (revalidated right before starting).</summary>
+    private void LaunchItem(LauncherItem it)
+    {
+        try
+        {
+            string? err = LauncherLogic.Validate(it, System.IO.File.Exists);
+            if (err != null) { Toast("Launcher", err); return; }
+            System.Diagnostics.Process.Start(LauncherLogic.StartInfo(it))?.Dispose();
+            Logger.Info("Launcher started: " + it.Name);
+        }
+        catch (Exception ex) { Logger.Error("Launcher failed", ex); Toast("Launcher", $"Could not start {it.Name}"); }
+    }
+
+    private IslandRequest UpdateCard() =>
+        WidgetCards.Update(UpdateModule.CurrentVersion, _updateStatus, _update.Busy,
+            () => _ = _update.CheckAsync(true), () => _ = _update.InstallAsync(), _update.OpenReleasePage);
+
+    private IslandRequest LauncherCard() =>
+        WidgetCards.Launcher(_s.LauncherItems, _launchIdx,
+            () => { _launchIdx = LauncherLogic.Cycle(_launchIdx, _s.LauncherItems.Count, 1); _island.RefreshWidget(LauncherCard()); },
+            () => { if (_s.LauncherItems.Count > 0) LaunchItem(_s.LauncherItems[LauncherLogic.Cycle(_launchIdx, _s.LauncherItems.Count, 0)]); });
+
+    private void SwitchProfile(string name)
+    {
+        if (_profiles.Switch(name, _s)) Toast("Profile", ProfileLogic.SafeName(name));
+        else Toast("Profile", $"Profile \"{name}\" not found");
+    }
+
+    /// <summary>Automatic profile switching (fullscreen game / low battery). Called when fullscreen, battery or settings change.</summary>
+    private void UpdateAutoProfile()
+    {
+        var act = _autoProfile.Evaluate(new AutoProfileInputs(_s.AutoProfileSwitch, _fs.IsFullscreen, _lastBattery, _s.AdaptiveLowBatteryPercent, _s.ActiveProfile));
+        if (act == null) return;
+        if (act.SaveRestorePoint) _profiles.Save(AutoProfileSwitcher.RestorePoint, _s);
+        if (!_profiles.Switch(act.Target, _s)) { Logger.Info("Auto profile missing: " + act.Target); return; }
+        if (act.IsRestore) { _s.ActiveProfile = act.PriorActive; _s.Commit(); }
+        Toast("Profile", act.IsRestore ? (act.PriorActive.Length > 0 ? act.PriorActive : "previous settings") + " restored" : act.Target + " (automatic)");
+    }
+
+    /// <summary>Always-visible battery chip and live network chip of the compact island (each only when its setting is on).</summary>
+    private void UpdateCompactChips()
+    {
+        var bat = _lastBattery ?? (_s.AlwaysShowBattery ? _battery.Read() : null);
+        _island.SetCompactBattery(CompactChips.Battery(bat, _s.AlwaysShowBattery, _s.AdaptiveLowBatteryPercent));
+        _island.SetCompactNetwork(CompactChips.Network(_speed, _s.NetworkLiveChip));
+    }
+
+    private void UpdateAdaptive() => _adaptive.Reevaluate();
+
+    private void ApplySettings()
+    {
+        UI(() =>
+        {
+            if (_startupApplied != _s.StartWithWindows) { StartupManager.Set(_s.StartWithWindows); _startupApplied = _s.StartWithWindows; }
+            _tray.Sync(_s);
+            _island.ApplySettings();
+            UpdateAdaptive();
+            UpdateCompactChips();
+            UpdateAutoProfile();
+            UpdateVisibility();
+            UpdateLook(false);
+        });
+    }
+
+    private void OnDisplayChanged(object? s, EventArgs e) => UI(() => _island.Reposition());
+    private void OnPowerChanged(object? s, PowerModeChangedEventArgs e) { if (e.Mode == PowerModes.Resume) UI(() => _island.Reposition()); }
+    private void OnSessionSwitch(object? s, SessionSwitchEventArgs e) { if (e.Reason == SessionSwitchReason.SessionUnlock) UI(() => _island.Reposition()); }
+
+    private void Quit()
+    {
+        Logger.Info("Exit requested");
+        SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
+        SystemEvents.PowerModeChanged -= OnPowerChanged;
+        SystemEvents.SessionSwitch -= OnSessionSwitch;
+        _pipe.Dispose(); _fs.Dispose(); _tray.Dispose(); _arbiter.Dispose();
+        foreach (var m in _modules) { try { m.Dispose(); } catch (Exception ex) { Logger.Error("Dispose failed", ex); } }
+        _settingsWin?.Close();
+        _island.Close();
+        Shutdown();
+    }
+}

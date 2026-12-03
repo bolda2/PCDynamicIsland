@@ -1,0 +1,173 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text.Json;
+
+namespace PCDynamicIsland.Core;
+
+/// <summary>A followable competition. GoalStyle: 0 confetti, 1 stars (European nights), 2 fireworks (international tournaments).</summary>
+public sealed record League(string Id, string Name, string Short, uint Argb, int GoalStyle);
+
+public static class Leagues
+{
+    /// <summary>Competitions available from the free ESPN feed (the Egyptian league is not in it; Al Ahly / Zamalek appear in CAF competitions).</summary>
+    public static readonly League[] All =
+    {
+        new("eng.1", "Premier League", "PL", 0xFFE9_0052, 0),
+        new("esp.1", "LaLiga", "LL", 0xFFFF_4B44, 0),
+        new("ita.1", "Serie A", "SA", 0xFF00_8FD7, 0),
+        new("ger.1", "Bundesliga", "BL", 0xFFD2_0515, 0),
+        new("fra.1", "Ligue 1", "L1", 0xFFDA_E025, 0),
+        new("uefa.champions", "Champions League", "UCL", 0xFF3B_6FF5, 1),
+        new("uefa.europa", "Europa League", "UEL", 0xFFF6_8E00, 1),
+        new("uefa.europa.conf", "Conference League", "UECL", 0xFF00_BE14, 1),
+        new("caf.champions", "CAF Champions League", "CAF", 0xFF0B_A84A, 1),
+        new("caf.confed", "CAF Confederation Cup", "CAFCC", 0xFFC8_9B3C, 1),
+        new("ksa.1", "Saudi Pro League", "SPL", 0xFF00_A86B, 0),
+        new("ned.1", "Eredivisie", "ERE", 0xFFFF_6200, 0),
+        new("por.1", "Liga Portugal", "LP", 0xFF00_3F9F, 0),
+        new("eng.fa", "FA Cup", "FAC", 0xFFC8_102E, 0),
+        new("fifa.world", "World Cup", "WC", 0xFF8A_1538, 2),
+        new("caf.nations", "Africa Cup of Nations", "AFCON", 0xFF00_9A44, 2),
+        new("fifa.cwc", "Club World Cup", "CWC", 0xFFC9_A227, 2),
+    };
+
+    public static League Find(string id) => All.FirstOrDefault(l => l.Id == id) ?? new League(id, id, id, 0xFF5A_C8FA, 0);
+}
+
+public sealed record GoalInfo(string Scorer, string Minute, bool ForHome, bool OwnGoal, bool Penalty);
+public sealed record CardInfo(string Player, string Minute, bool ForHome);
+
+public sealed record FootballMatch(string Id, string LeagueId, string Home, string HomeTag, uint HomeArgb, int HomeScore,
+    string Away, string AwayTag, uint AwayArgb, int AwayScore, string State, string StatusName, string Clock, string Detail,
+    DateTime StartUtc, IReadOnlyList<GoalInfo> Goals, IReadOnlyList<CardInfo> RedCards)
+{
+    public bool Live => State == "in";
+    public bool Finished => State == "post";
+    public bool HalfTime => StatusName == "STATUS_HALFTIME";
+    /// <summary>"LIV 2 – 1 MCI" (or "LIV – MCI 20:00" before kick-off, local time).</summary>
+    public string ScoreLine => State == "pre" ? $"{HomeTag} – {AwayTag}  {StartUtc.ToLocalTime():HH:mm}" : $"{HomeTag} {HomeScore} – {AwayScore} {AwayTag}";
+    public string Status => Live ? (HalfTime ? "HT" : Clock) : Finished ? "FT" : StartUtc.ToLocalTime().ToString("ddd HH:mm", CultureInfo.InvariantCulture);
+}
+
+/// <summary>Kind: kickoff | goal | red | halftime | fulltime.</summary>
+public sealed record MatchChange(FootballMatch Match, string Kind, GoalInfo? Goal = null, CardInfo? Card = null);
+
+public sealed record TableRow(int Rank, string Tag, string Team, int Played, int Points, int GoalDiff);
+
+/// <summary>Parses the ESPN soccer scoreboard / standings JSON and works out what changed between two polls. Pure logic.</summary>
+public static class Football
+{
+    public static List<FootballMatch> ParseScoreboard(string json, string leagueId)
+    {
+        var res = new List<FootballMatch>();
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("events", out var events) || events.ValueKind != JsonValueKind.Array) return res;
+        foreach (var e in events.EnumerateArray())
+        {
+            try
+            {
+                var c = e.GetProperty("competitions")[0];
+                JsonElement? home = null, away = null;
+                foreach (var t in c.GetProperty("competitors").EnumerateArray())
+                    if (Str(t, "homeAway") == "home") home = t; else away = t;
+                if (home == null || away == null) continue;
+                var st = c.TryGetProperty("status", out var s1) ? s1 : e.GetProperty("status");
+                var type = st.GetProperty("type");
+                string homeId = Str(home.Value.GetProperty("team"), "id");
+                var goals = new List<GoalInfo>(); var reds = new List<CardInfo>();
+                if (c.TryGetProperty("details", out var det) && det.ValueKind == JsonValueKind.Array)
+                    foreach (var d in det.EnumerateArray())
+                    {
+                        string who = d.TryGetProperty("athletesInvolved", out var ath) && ath.ValueKind == JsonValueKind.Array && ath.GetArrayLength() > 0
+                            ? Str(ath[0], "displayName") : "";
+                        string minute = d.TryGetProperty("clock", out var cl) ? Str(cl, "displayValue") : "";
+                        bool forHome = d.TryGetProperty("team", out var tm) && Str(tm, "id") == homeId;
+                        string text = d.TryGetProperty("type", out var ty) ? Str(ty, "text") : "";
+                        if (Bool(d, "scoringPlay"))
+                        {
+                            // ESPN credits an own goal to the team that benefits
+                            goals.Add(new GoalInfo(who, minute, forHome, Bool(d, "ownGoal"), Bool(d, "penaltyKick")));
+                        }
+                        else if (text.Contains("Red Card", StringComparison.OrdinalIgnoreCase))
+                            reds.Add(new CardInfo(who, minute, forHome));
+                    }
+                DateTime.TryParse(Str(e, "date"), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var start);
+                res.Add(new FootballMatch(Str(e, "id"), leagueId,
+                    TeamName(home.Value), Tag(home.Value), Color(home.Value), Score(home.Value),
+                    TeamName(away.Value), Tag(away.Value), Color(away.Value), Score(away.Value),
+                    Str(type, "state"), Str(type, "name"), Str(st, "displayClock"), Str(type, "shortDetail"),
+                    start, goals, reds));
+            }
+            catch (Exception) { /* one malformed event must not hide the others */ }
+        }
+        return res;
+    }
+
+    public static List<TableRow> ParseStandings(string json)
+    {
+        var res = new List<TableRow>();
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("children", out var ch) || ch.GetArrayLength() == 0) return res;
+        var entries = ch[0].GetProperty("standings").GetProperty("entries");
+        foreach (var en in entries.EnumerateArray())
+        {
+            var team = en.GetProperty("team");
+            int Stat(string name)
+            {
+                foreach (var s in en.GetProperty("stats").EnumerateArray())
+                    if (Str(s, "name") == name && s.TryGetProperty("value", out var v) && v.TryGetDouble(out var d)) return (int)Math.Round(d);
+                return 0;
+            }
+            res.Add(new TableRow(Stat("rank"), Str(team, "abbreviation"), Str(team, "shortDisplayName") is { Length: > 0 } sn ? sn : Str(team, "displayName"),
+                Stat("gamesPlayed"), Stat("points"), Stat("pointDifferential")));
+        }
+        res.Sort((a, b) => a.Rank.CompareTo(b.Rank));
+        return res;
+    }
+
+    /// <summary>What happened between two snapshots of the same match. null old = first sight: nothing is reported, so starting the app
+    /// mid-match does not replay every goal.</summary>
+    public static List<MatchChange> Diff(FootballMatch? old, FootballMatch now)
+    {
+        var res = new List<MatchChange>();
+        if (old == null) return res;
+        if (old.State == "pre" && now.State == "in") res.Add(new MatchChange(now, "kickoff"));
+        for (int i = old.Goals.Count; i < now.Goals.Count; i++) res.Add(new MatchChange(now, "goal", now.Goals[i]));
+        if (now.Goals.Count == old.Goals.Count && now.HomeScore + now.AwayScore > old.HomeScore + old.AwayScore)
+            res.Add(new MatchChange(now, "goal", new GoalInfo("", now.Clock, now.HomeScore > old.HomeScore, false, false)));   // score moved before the details did
+        for (int i = old.RedCards.Count; i < now.RedCards.Count; i++) res.Add(new MatchChange(now, "red", Card: now.RedCards[i]));
+        if (!old.HalfTime && now.HalfTime) res.Add(new MatchChange(now, "halftime"));
+        if (old.State == "in" && now.State == "post") res.Add(new MatchChange(now, "fulltime"));
+        return res;
+    }
+
+    /// <summary>True if the team name / short tag matches one of the user's teams (comma separated, case-insensitive, partial names allowed).</summary>
+    public static bool IsFollowed(FootballMatch m, string teams)
+    {
+        if (string.IsNullOrWhiteSpace(teams)) return false;
+        foreach (var raw in teams.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            if (m.Home.Contains(raw, StringComparison.OrdinalIgnoreCase) || m.Away.Contains(raw, StringComparison.OrdinalIgnoreCase)
+                || m.HomeTag.Equals(raw, StringComparison.OrdinalIgnoreCase) || m.AwayTag.Equals(raw, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    private static string Str(JsonElement e, string p) => e.TryGetProperty(p, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+    private static bool Bool(JsonElement e, string p) => e.TryGetProperty(p, out var v) && v.ValueKind == JsonValueKind.True;
+    private static int Score(JsonElement t) => int.TryParse(Str(t, "score"), out var s) ? s : 0;
+    private static string TeamName(JsonElement t) { var tm = t.GetProperty("team"); var n = Str(tm, "shortDisplayName"); return n.Length > 0 ? n : Str(tm, "displayName"); }
+    private static string Tag(JsonElement t) { var a = Str(t.GetProperty("team"), "abbreviation"); return a.Length > 0 ? a : TeamName(t)[..Math.Min(3, TeamName(t).Length)].ToUpperInvariant(); }
+
+    /// <summary>Team colour; a near-white or near-black primary colour falls back to the alternate one so it shows on the black island.</summary>
+    private static uint Color(JsonElement t)
+    {
+        var tm = t.GetProperty("team");
+        uint? Parse(string hex) => uint.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var v) && hex.Length == 6 ? 0xFF000000 | v : null;
+        var main = Parse(Str(tm, "color")); var alt = Parse(Str(tm, "alternateColor"));
+        static bool Dark(uint c) => ((c >> 16 & 0xFF) + (c >> 8 & 0xFF) + (c & 0xFF)) < 90;
+        if (main is { } m && !Dark(m)) return m;
+        if (alt is { } a && !Dark(a)) return a;
+        return main ?? 0xFFFFFFFF;
+    }
+}

@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "PC Dynamic Island bridge",
+  "version": "0.1.0",
+  "description": "Sends the playing tab's media state to PC Dynamic Island (local app, 127.0.0.1 only) and executes play/pause/next/previous/seek from it.",
+  "minimum_chrome_version": "111",
+  "permissions": ["tabs", "storage", "alarms"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "background": { "service_worker": "background.js" },
+  "options_page": "options.html",
+  "content_scripts": [
+    { "matches": ["http://*/*", "https://*/*"], "js": ["content-main.js"], "run_at": "document_start", "world": "MAIN", "all_frames": false },
+    { "matches": ["http://*/*", "https://*/*"], "js": ["content-isolated.js"], "run_at": "document_start", "all_frames": false }
+  ]
+}

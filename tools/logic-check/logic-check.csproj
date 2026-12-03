@@ -1,0 +1,61 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net8.0</TargetFramework><LangVersion>12</LangVersion><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><OutputType>Exe</OutputType><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/PCDynamicIsland/Core/AppSettings.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/BatteryTracker.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/ClipboardClassifier.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/EventBus.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/FocusTimerEngine.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/Formatters.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/IIslandPresenter.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/Logger.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/MediaArbiter.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/MediaSelection.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/NetworkSpeedCalculator.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/WeatherCodes.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/Events.cs" />
+    <Compile Include="Shims.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/WidgetCards.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/ProfileAuto.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/IslandLayout.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/CompactChips.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/PerfMath.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/SystemStatsCalculator.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/PrivacyLogic.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/NotificationHistory.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/SecretProtector.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/ReminderParser.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/ReminderStore.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/AdaptivePolicy.cs" />
+    <Compile Include="../../tests/PCDynamicIsland.Tests/NewFeatureTests.cs" Link="t/NewFeatureTests.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/DeviceBattery.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/HidppProtocol.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/BluetoothClassifier.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/BluetoothScanLogic.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/DeviceCards.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/ProfileLogic.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/LauncherLogic.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/BrightnessLogic.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/UpdateLogic.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/GpuStatsLogic.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/MiniHttp.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/BraveBridgeLogic.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/BraveBridgeHandler.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/TrayStateLogic.cs" />
+    <Compile Include="../../tests/PCDynamicIsland.Tests/DeviceBatteryTests.cs" Link="t/DeviceBatteryTests.cs" />
+    <Compile Include="../../tests/PCDynamicIsland.Tests/BacklogTests.cs" Link="t/BacklogTests.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Modules/HidNative.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Modules/HidppMouseProvider.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Modules/GHubClient.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Modules/GpuStatsModule.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Modules/AdaptiveModule.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Modules/UpdateModule.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Modules/BrightnessModule.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Modules/DeviceBatteryModuleBase.cs" />
+    <Compile Include="t/*.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/FullscreenLogic.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/NativeMethods.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Modules/NetworkModule.cs" />
+    <Compile Include="../../src/PCDynamicIsland/Core/IIslandModule.cs" />
+  </ItemGroup>
+</Project>
