@@ -132,3 +132,15 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
   - *Finished downloads*: open, show in folder, or drag the file straight out of the island.
   - *Focus guard*: one gentle nudge when a chat / game app opens during a focus session.
 - **Ctrl+Alt+N**: a small box above the island – "10m stretch" / "18:30 call mum" becomes a reminder, anything else a note (tray > My notes).
+
+## v0.7 — smart by itself, smaller pill, crests everywhere
+
+- **Smaller resting pill** (26-28 px tall); the network chip only appears while the connection is busy, showing only the busy direction.
+- **Crests everywhere**: drawn league table (crest, P, GD, Pts, Champions League places / relegation marked), the live-match badge and bubble.
+- **Smart clipboard** (on this PC): one-time codes (big, "Copy code"), meeting links ("Join"), parcel tracking numbers ("Track"),
+  prices in other currencies converted to EGP. Optional: translate copied English sentences to Arabic (sends the sentence to MyMemory; off by default).
+- **Calls**: meeting timer in the island (with the calendar title), music / video ducked and restored, and a "while you were on the call" recap.
+- **Learns your habits** (kept on this PC): "Gaming night?" / your usual apps at this time (open all), your focus hour, late nights,
+  "hotter than usual for this app" (needs Argus Monitor's data).
+- **Care**: drive almost full (with how much sits in old downloads), internet doctor (router or provider?) and "back online".
+- **Football**: your teams' line-ups as soon as they're published (~1 hour before), a quiet match-day countdown with the crest.

@@ -6,7 +6,7 @@ namespace PCDynamicIsland.Core;
 
 /// <summary>Goal = score bug + GOAL banner + scorer photo; Update = kick-off / half-time / full-time / red card;
 /// Prematch = countdown before kick-off with formations and starting XIs; Board = one league's matches as mini score bugs.</summary>
-public enum MatchViewKind { Goal, Update, Prematch, Board }
+public enum MatchViewKind { Goal, Update, Prematch, Board, Table }
 
 public sealed record LineupPlayer(string Name, string Jersey, string Pos);
 public sealed record TeamLineup(string Formation, IReadOnlyList<LineupPlayer> XI);
@@ -15,13 +15,16 @@ public sealed record TeamLineup(string Formation, IReadOnlyList<LineupPlayer> XI
 /// the goal (the scoring side's digit rolls from it); -1 = no roll.</summary>
 public sealed record MatchView(MatchViewKind Kind, League League, FootballMatch? Match, IReadOnlyList<FootballMatch> Rows,
     string Headline, string Detail, GoalInfo? Goal = null, TeamLineup? HomeXI = null, TeamLineup? AwayXI = null,
-    int PrevHome = -1, int PrevAway = -1, string Tag = "");
+    int PrevHome = -1, int PrevAway = -1, string Tag = "", IReadOnlyList<TableRow>? Table = null);
 
 /// <summary>Sizes of the match card (pure, testable).</summary>
 public static class MatchViewLayout
 {
     public const double Width = 404, BoardRowH = 28, BoardHeader = 46, XiLineH = 15.5;
-    public const int BoardCollapsedRows = 3, BoardMaxRows = 10;
+    public const int BoardCollapsedRows = 3, BoardMaxRows = 10, TableCollapsedRows = 5, TableMaxRows = 20;
+    public const double TableRowH = 21;
+
+    public static int TableRows(MatchView v, bool expanded) => Math.Min(v.Table?.Count ?? 0, expanded ? TableMaxRows : TableCollapsedRows);
 
     public static int BoardRows(MatchView v, bool expanded) => Math.Min(v.Rows.Count, expanded ? BoardMaxRows : BoardCollapsedRows);
 
@@ -30,6 +33,7 @@ public static class MatchViewLayout
         MatchViewKind.Goal => (Width, 128),
         MatchViewKind.Update => (Width, HasTimeline(v) ? 136 : 100),
         MatchViewKind.Prematch => (Width, expanded && HasLineups(v) ? 132 + 30 + XiLineH * 11 : 132),
+        MatchViewKind.Table => (Width, BoardHeader + 16 + Math.Max(1, TableRows(v, expanded)) * TableRowH + 10),
         _ => (Width, BoardHeader + Math.Max(1, BoardRows(v, expanded)) * BoardRowH + 12),
     };
 

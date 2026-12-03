@@ -148,13 +148,16 @@ public static class MoreCards
             Match: new MatchView(MatchViewKind.Board, lg, first, ordered, lg.Name, sub));
     }
 
+    /// <summary>League table drawn like on TV: rank, crest, team, played, goal difference, points; Champions League places and the
+    /// relegation zone marked. Collapsed shows the top five, "Expand" the whole table (up to 20).</summary>
     public static IslandRequest Table(League lg, IReadOnlyList<TableRow>? rows, Action next)
     {
         string body = rows == null ? "" : string.Join("\n", rows.Take(20).Select(r => $"{r.Rank,2}.  {r.Tag,-4}  {r.Played} pl   {r.Points} pts   {(r.GoalDiff > 0 ? "+" : "")}{r.GoalDiff}"));
-        return new IslandRequest(IslandKind.Football, 2, "tbl:" + lg.Id + ":" + (rows?.Count ?? -1), 12, $"{lg.Name} table",
-            rows == null ? "Loading the table…" : rows.Count == 0 ? "No table for this competition" : $"Leader: {rows[0].Team} · {rows[0].Points} pts",
-            Glyph: "⚽", Body: body, Action1: "Next league", OnAction1: next, Expandable: rows is { Count: > 2 },
-            Fx: new FxSpec(FxKind.Football, HomeArgb: lg.Argb, AwayArgb: lg.Argb, LeagueArgb: lg.Argb));
+        string sub = rows == null ? "Loading the table…" : rows.Count == 0 ? "No table for this competition" : $"Leader: {rows[0].Team} · {rows[0].Points} pts";
+        var view = rows is { Count: > 0 } ? new MatchView(MatchViewKind.Table, lg, null, Array.Empty<FootballMatch>(), $"{lg.Name} table", sub, Table: rows.Take(MatchViewLayout.TableMaxRows).ToList()) : null;
+        return new IslandRequest(IslandKind.Football, 2, "tbl:" + lg.Id + ":" + (rows?.Count ?? -1), 12, $"{lg.Name} table", sub,
+            Glyph: "⚽", Body: body, Action1: "Next league", OnAction1: next, Expandable: rows is { Count: > MatchViewLayout.TableCollapsedRows },
+            Fx: new FxSpec(FxKind.Football, HomeArgb: lg.Argb, AwayArgb: lg.Argb, LeagueArgb: lg.Argb), Match: view);
     }
 
     // ---------------------------------------------------------------- temperatures

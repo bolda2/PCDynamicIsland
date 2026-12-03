@@ -132,6 +132,52 @@ public sealed class VolumeModule : IIslandModule, IMMNotificationClient
         catch { return GetPeak(); }
     }
 
+    // ------------------------------------------------------------------ call ducking
+    private static readonly HashSet<string> MediaApps = new(StringComparer.OrdinalIgnoreCase)
+    { "spotify", "chrome", "brave", "msedge", "firefox", "opera", "vlc", "wmplayer", "music.ui", "iptvsmarterspro", "potplayermini64", "mpc-hc64", "netflix" };
+    private readonly Dictionary<int, (float Original, float Ducked)> _ducked = new();
+
+    /// <summary>Calls: music / video apps go down to a quarter of their volume (never the app the call is in) and come back
+    /// afterwards - unless the user changed that app's volume meanwhile, which then stays as they set it.</summary>
+    public void Duck(bool on, string callApp)
+    {
+        try
+        {
+            var d = _dev; if (d == null) return;
+            string except = AppThemes.Normalize(callApp);
+            var mgr = d.AudioSessionManager; mgr.RefreshSessions();
+            var col = mgr.Sessions;
+            lock (_ducked)
+            {
+                for (int i = 0; i < col.Count; i++)
+                {
+                    try
+                    {
+                        var c = col[i];
+                        int pid = (int)c.GetProcessID;
+                        if (pid <= 0) continue;
+                        string proc = AppThemes.Normalize(Process.GetProcessById(pid).ProcessName);
+                        if (!MediaApps.Contains(proc) || proc == except) continue;
+                        var vol = c.SimpleAudioVolume;
+                        if (on && !_ducked.ContainsKey(pid))
+                        {
+                            float orig = vol.Volume, low = orig * 0.25f;
+                            _ducked[pid] = (orig, low); vol.Volume = low;
+                        }
+                        else if (!on && _ducked.TryGetValue(pid, out var st))
+                        {
+                            if (Math.Abs(vol.Volume - st.Ducked) < 0.03f) vol.Volume = st.Original;
+                            _ducked.Remove(pid);
+                        }
+                    }
+                    catch { /* process gone / access denied */ }
+                }
+                if (!on) _ducked.Clear();
+            }
+        }
+        catch (Exception ex) { Logger.Error("Ducking failed", ex); }
+    }
+
     public float GetPeak()
     {
         try { var d = _dev; return d == null ? -1f : d.AudioMeterInformation.MasterPeakValue; }

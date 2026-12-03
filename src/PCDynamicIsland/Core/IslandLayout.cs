@@ -38,9 +38,9 @@ public static class IslandPlacement
 /// </summary>
 public static class IslandLayout
 {
-    public const double IdleWidth = 104, IdleHeight = 32, ActiveHeight = 34, MaxCompactWidth = 340;
+    public const double IdleWidth = 84, IdleHeight = 26, ActiveHeight = 28, MaxCompactWidth = 300;
     /// <summary>Space taken by the album art (margin + art) on the left and the visualizer on the right of the compact pill.</summary>
-    public const double MediaSides = 33 + 34, SidePad = 14, ChipGap = 8;
+    public const double MediaSides = 28 + 26, SidePad = 10, ChipGap = 6, MediaMinWidth = 120, ChipsMinWidth = 92;
     public const double WidgetMinWidth = 320, WidgetMaxWidth = 460, MediaWidth = 420;
 
     /// <summary>Compact pill size. <paramref name="chipsWidth"/> = measured width of the visible chips (0 = none).</summary>
@@ -49,8 +49,8 @@ public static class IslandLayout
         bool chips = chipsWidth > 0.5;
         if (!hasMedia && !chips) return (IdleWidth, IdleHeight);
         double w = hasMedia
-            ? Math.Max(160, MediaSides + (chips ? chipsWidth + 2 * ChipGap : 0))
-            : Math.Max(120, chipsWidth + 2 * SidePad);
+            ? Math.Max(MediaMinWidth, MediaSides + (chips ? chipsWidth + 2 * ChipGap : 0))
+            : Math.Max(ChipsMinWidth, chipsWidth + 2 * SidePad);
         return (Math.Min(Math.Ceiling(w), MaxCompactWidth), ActiveHeight);
     }
 

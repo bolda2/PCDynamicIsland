@@ -511,6 +511,7 @@ public sealed class SettingsWindow : Window
         Slider("Brightness step", 5, 25, 5, () => _s.BrightnessStep, v => _s.BrightnessStep = (int)v, "{0:0} %");
         Toggle("Network speed", () => _s.NetworkWidget, v => _s.NetworkWidget = v, "");
         Toggle("Live network speed in the compact island (samples once per second while on)", () => _s.NetworkLiveChip, v => _s.NetworkLiveChip = v);
+        Toggle("Smart network chip (only while something is downloading or uploading, and only the busy direction)", () => _s.NetChipSmart, v => _s.NetChipSmart = v);
         Toggle("Network connect / disconnect notifications", () => _s.NetworkNotifications, v => _s.NetworkNotifications = v);
         Group("Battery");
         Toggle("Battery (with a charging animation when you plug in)", () => _s.BatteryWidget, v => _s.BatteryWidget = v, "");
@@ -570,6 +571,12 @@ public sealed class SettingsWindow : Window
         // ---------------- Smart features
         Section("Smart features", "", "When the island opens by itself, notifications and battery-friendly behaviour.");
         Toggle("Quiet during calls (while the microphone is in use only meetings, timers, reminders and warnings pop up)", () => _s.AutoQuietOnCall, v => _s.AutoQuietOnCall = v);
+        Toggle("Lower music and videos during calls (the call itself is never touched), restore afterwards", () => _s.CallDucking, v => _s.CallDucking = v);
+        Toggle("Smart clipboard (copied codes, meeting links, tracking numbers and prices get a helpful card; on this PC only)", () => _s.SmartClipboard, v => _s.SmartClipboard = v);
+        Toggle("Translate copied English sentences to Arabic (sends the copied sentence to the MyMemory translation service)", () => _s.ClipTranslate, v => _s.ClipTranslate = v);
+        Toggle("Learn my habits (usual apps at this time, my focus hour, late nights, hotter than usual - kept on this PC)", () => _s.HabitTips, v => _s.HabitTips = v);
+        Toggle("Internet doctor (when the connection drops: router or provider? and when it's back)", () => _s.NetDoctor, v => _s.NetDoctor = v);
+        Toggle("Warn before a drive fills up", () => _s.DiskWatch, v => _s.DiskWatch = v);
         Slider("Suggest a break after (0 = never)", 0, 120, 5, () => _s.BreakMinutes, v => _s.BreakMinutes = (int)Math.Round(v), "{0:0} min");
         Toggle("Morning brief (first use each morning: weather, meetings, matches, reminders)", () => _s.MorningBriefEnabled, v => _s.MorningBriefEnabled = v);
         Toggle("Finished downloads (open, show in folder, or drag the file straight out of the island)", () => _s.DownloadCards, v => _s.DownloadCards = v);

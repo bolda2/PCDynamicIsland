@@ -947,15 +947,16 @@ public class AdaptiveIslandTests
     [Fact]
     public void CompactSizeFollowsWhatIsShownWithoutOverlap()
     {
-        Assert.Equal((104.0, 32.0), IslandLayout.Compact(false, 0));
+        Assert.Equal((IslandLayout.IdleWidth, IslandLayout.IdleHeight), IslandLayout.Compact(false, 0));
         var chipsOnly = IslandLayout.Compact(false, 60);
-        Assert.True(chipsOnly.Width >= 120 && chipsOnly.Width >= 60 + 28 && chipsOnly.Height == 34);
-        Assert.Equal(160.0, IslandLayout.Compact(true, 0).Width);                                   // media only: unchanged from before
+        Assert.True(chipsOnly.Width >= IslandLayout.ChipsMinWidth && chipsOnly.Width >= 60 + 2 * IslandLayout.SidePad && chipsOnly.Height == IslandLayout.ActiveHeight);
+        Assert.Equal(IslandLayout.MediaMinWidth, IslandLayout.Compact(true, 0).Width);
         var both = IslandLayout.Compact(true, 120);
         Assert.True(both.Width >= IslandLayout.MediaSides + 120);                                    // art + chips + visualizer fit
         Assert.True(IslandLayout.Compact(true, 5000).Width <= IslandLayout.MaxCompactWidth);
-        Assert.Equal(160.0, IslandLayout.Compact(true, 60).Width);                                    // small chips fit inside the media minimum
-        Assert.True(IslandLayout.Compact(true, 120).Width > 160);
+        Assert.Equal(IslandLayout.MediaMinWidth, IslandLayout.Compact(true, 40).Width);               // small chips fit inside the media minimum
+        Assert.True(IslandLayout.Compact(true, 120).Width > IslandLayout.MediaMinWidth);
+        Assert.True(IslandLayout.IdleHeight <= 26 && IslandLayout.ActiveHeight <= 28);                // small and calm
     }
 
     [Fact]

@@ -44,6 +44,13 @@ public sealed class AppSettings
     public int LookIndex { get; set; }                    // the look used in Fixed mode (index into Looks.All)
     public int CompactStyleMode { get; set; } = -1;       // resting pill style: -1 = rotate every 20 min, else a CompactStyle index
     public bool AppAwareLook { get; set; } = true;
+    public bool NetChipSmart { get; set; } = true;
+    public bool SmartClipboard { get; set; } = true;      // understands copied codes, meeting links, tracking numbers, prices (on this PC only)
+    public bool ClipTranslate { get; set; }               // translate copied English sentences to Arabic (sends the sentence to MyMemory) - off by default
+    public bool HabitTips { get; set; } = true;           // learned suggestions: usual apps, focus hour, late nights, hotter than usual
+    public bool CallDucking { get; set; } = true;         // lower music / video during calls, restore after
+    public bool NetDoctor { get; set; } = true;           // internet drops: router or provider? back-online note
+    public bool DiskWatch { get; set; } = true;           // warn before a drive fills up        // network chip only while the connection is busy
     public bool AutoQuietOnCall { get; set; } = true;     // while the microphone is in use: only meetings, timers, reminders and warnings pop up
     public int BreakMinutes { get; set; } = 50;           // suggest a short break after this long without a pause (0 = never)
     public bool MorningBriefEnabled { get; set; } = true; // first use of the PC each morning: weather, meetings, matches, reminders

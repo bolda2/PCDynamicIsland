@@ -202,10 +202,9 @@ public partial class IslandWindow : Window, IIslandPresenter
         if (st == _cstyle && col == _chromeColor) return;
         bool first = (int)_cstyle < 0, styleChanged = st != _cstyle;
         _cstyle = st; _chromeColor = col;
-        uint cap = st == CompactStyle.Capsules ? 0x1FFFFFFFu : 0u;
+        uint cap = st == CompactStyle.Capsules ? 0x17FFFFFFu : 0u;
         var capBrush = new SolidColorBrush(Color.FromArgb((byte)(cap >> 24), 0xFF, 0xFF, 0xFF)); capBrush.Freeze();
-        foreach (var b in new[] { BadgeCap, BatCap, NetCap }) { b.Background = capBrush; b.Padding = st == CompactStyle.Capsules ? new Thickness(8, 2, 8, 2) : new Thickness(5, 1, 5, 1); }
-        NetGap.Text = st == CompactStyle.Minimal ? " " : "  ";
+        foreach (var b in new[] { BadgeCap, BatCap, NetCap }) { b.Background = capBrush; b.Padding = st == CompactStyle.Capsules ? new Thickness(6, 1, 6, 1) : new Thickness(4, 0, 4, 0); }
         if (_mode == IslandMode.Compact)
         {
             if (!first && styleChanged && !_effectsReduced)
@@ -700,7 +699,7 @@ public partial class IslandWindow : Window, IIslandPresenter
 
     private static Geometry RingGeometry(double frac)
     {
-        var c = new Point(13, 13); double r = 11.8;
+        var c = new Point(11, 11); double r = 9.8;
         if (frac >= 0.999) return new EllipseGeometry(c, r, r);
         double a0 = -Math.PI / 2, a1 = a0 + Math.PI * 2 * frac;
         var g = new StreamGeometry();
@@ -926,6 +925,17 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// <summary>Crests and the scorer's photo arrive asynchronously; a newer card cancels older results.</summary>
     private void LoadMatchImages(MatchView v)
     {
+        if (v.Kind == MatchViewKind.Table && v.Table != null)
+        {
+            foreach (var r in v.Table)
+            {
+                if (r.TeamId.Length == 0 || Board.HasTeamLogo(r.TeamId)) continue;
+                string tid = r.TeamId;
+                async void LoadCrest() { try { if (await FootballImages.LogoAsync(tid) is { } img) Board.SetTeamLogo(tid, img); } catch { } }
+                LoadCrest();
+            }
+            return;
+        }
         var m = v.Match; if (m == null) return;
         // same identity as the board's own reset key, so every card that resets the board also reloads its pictures
         string key = $"{v.Kind}|{v.Tag}|{m.Id}|{m.HomeScore}-{m.AwayScore}|{v.League.Id}|{v.Rows.Count}|{v.Goal?.Scorer}|{m.HomeId}|{m.AwayId}";
@@ -949,6 +959,15 @@ public partial class IslandWindow : Window, IIslandPresenter
         Apply(FootballImages.LogoAsync(m.HomeId), b => Board.HomeLogo = b);
         Apply(FootballImages.LogoAsync(m.AwayId), b => Board.AwayLogo = b);
         if (v.Kind == MatchViewKind.Goal && v.Goal != null && _s.FootballPhotos) Apply(FootballImages.PlayerAsync(v.Goal, m), b => Board.Photo = b);
+    }
+
+    /// <summary>Picture before the badge text (team crest, speaker's avatar); null hides it.</summary>
+    public void SetCompactBadgeIcon(ImageSource? icon)
+    {
+        if (ReferenceEquals(BadgeIcon.Source, icon)) return;
+        BadgeIcon.Source = icon;
+        BadgeIcon.Visibility = icon == null ? Visibility.Collapsed : Visibility.Visible;
+        RefreshChips();
     }
 
     /// <summary>Small text in the compact pill (focus countdown). null clears it.</summary>
@@ -983,9 +1002,10 @@ public partial class IslandWindow : Window, IIslandPresenter
         if (chip != null)
         {
             bool off = chip.Offline;
-            NetDnArrow.Text = off ? "\u2715" : "\u2193"; NetDnVal.Text = off ? " offline" : chip.Down;
-            NetUpArrow.Text = off ? "" : "\u2191"; NetUpVal.Text = off ? "" : chip.Up;
-            NetGap.Text = off ? "" : "  ";
+            bool dn = off || chip.Down.Length > 0, up = !off && chip.Up.Length > 0;
+            NetDnArrow.Text = off ? "\u2715" : dn ? "\u2193" : ""; NetDnVal.Text = off ? " offline" : chip.Down;
+            NetUpArrow.Text = up ? "\u2191" : ""; NetUpVal.Text = up ? chip.Up : "";
+            NetGap.Text = dn && up ? (_cstyle == CompactStyle.Minimal ? " " : "  ") : "";
         }
         RefreshChips();
     }

@@ -57,7 +57,7 @@ public sealed record FootballMatch(string Id, string LeagueId, string Home, stri
 /// <summary>Kind: kickoff | goal | red | halftime | fulltime.</summary>
 public sealed record MatchChange(FootballMatch Match, string Kind, GoalInfo? Goal = null, CardInfo? Card = null);
 
-public sealed record TableRow(int Rank, string Tag, string Team, int Played, int Points, int GoalDiff);
+public sealed record TableRow(int Rank, string Tag, string Team, int Played, int Points, int GoalDiff, string TeamId = "");
 
 /// <summary>Parses the ESPN soccer scoreboard / standings JSON and works out what changed between two polls. Pure logic.</summary>
 public static class Football
@@ -125,7 +125,7 @@ public static class Football
                 return 0;
             }
             res.Add(new TableRow(Stat("rank"), Str(team, "abbreviation"), Str(team, "shortDisplayName") is { Length: > 0 } sn ? sn : Str(team, "displayName"),
-                Stat("gamesPlayed"), Stat("points"), Stat("pointDifferential")));
+                Stat("gamesPlayed"), Stat("points"), Stat("pointDifferential"), Str(team, "id")));
         }
         res.Sort((a, b) => a.Rank.CompareTo(b.Rank));
         return res;

@@ -50,7 +50,7 @@ public sealed class MatchBoard : FrameworkElement
     /// <summary>Shows a view; a different match / moment replays the intro, a refresh of the same one keeps its timeline.</summary>
     public void Set(MatchView? v, bool expanded, bool reduced)
     {
-        string key = v == null ? "" : $"{v.Kind}|{v.Tag}|{v.Match?.Id}|{v.Match?.HomeScore}-{v.Match?.AwayScore}|{v.League.Id}|{v.Rows.Count}|{v.Goal?.Scorer}|{v.Match?.HomeId}|{v.Match?.AwayId}";
+        string key = v == null ? "" : $"{v.Kind}|{v.Tag}|{v.Match?.Id}|{v.Match?.HomeScore}-{v.Match?.AwayScore}|{v.League.Id}|{v.Rows.Count}|{v.Goal?.Scorer}|{v.Match?.HomeId}|{v.Match?.AwayId}|{v.Table?.Count}";
         if (key != _key) { _key = key; _t = 0; _photo = null; _photoAt = -1; _homeLogo = _awayLogo = null; _texts.Clear(); }
         _v = v; _expanded = expanded; _reduced = reduced;
         Visibility = v == null ? Visibility.Collapsed : Visibility.Visible;
@@ -153,6 +153,7 @@ public sealed class MatchBoard : FrameworkElement
             case MatchViewKind.Goal: DrawGoal(dc, v, w); break;
             case MatchViewKind.Update: DrawUpdate(dc, v, w); break;
             case MatchViewKind.Prematch: DrawPrematch(dc, v, w); break;
+            case MatchViewKind.Table: DrawTable(dc, v, w); break;
             default: DrawBoard(dc, v, w); break;
         }
     }
@@ -504,6 +505,49 @@ public sealed class MatchBoard : FrameworkElement
         }
         if (v.Rows.Count > n)
             TextAt(dc, $"+{v.Rows.Count - n} more", 10.5, x1, y0 + n * MatchViewLayout.BoardRowH - 2, 600, Faint, 0, 1, display: false);
+    }
+
+    /// <summary>League table like on TV: zone strip (Champions League places in the competition colour, relegation in red), rank,
+    /// crest, team, played, goal difference and points; rows slide in one after another.</summary>
+    private void DrawTable(DrawingContext dc, MatchView v, double w)
+    {
+        uint lc = v.League.Argb;
+        double k = OutCubic(P(0, 0.35));
+        dc.PushOpacity(k);
+        dc.DrawRoundedRectangle(B(lc), null, new Rect(16, 12, 26, 26), 7, 7);
+        TextMid(dc, v.League.Short, v.League.Short.Length > 3 ? 8 : 10, 29, 25, 800, MatchViewLayout.DarkText(lc) ? 0xFF111111 : White);
+        TextAt(dc, v.League.Name, 14.5, 52, 9, 700, White, 200);
+        TextAt(dc, v.Detail, 11.5, 52, 28, 500, Faint, 220, display: false);
+        double xP = w - 104, xGd = w - 66, xPts = w - 22, y0 = MatchViewLayout.BoardHeader;
+        TextAt(dc, "#", 9.5, 24, y0 - 2, 700, Faint, 0, 0, false);
+        TextAt(dc, "TEAM", 9.5, 64, y0 - 2, 700, Faint, 0, -1, false);
+        TextAt(dc, "P", 9.5, xP, y0 - 2, 700, Faint, 0, 0, false);
+        TextAt(dc, "GD", 9.5, xGd, y0 - 2, 700, Faint, 0, 0, false);
+        TextAt(dc, "PTS", 9.5, xPts, y0 - 2, 700, Faint, 0, 0, false);
+        dc.Pop();
+        var rows = v.Table ?? Array.Empty<TableRow>();
+        int n = MatchViewLayout.TableRows(v, _expanded), total = rows.Count;
+        for (int i = 0; i < n; i++)
+        {
+            var r = rows[i];
+            double a = OutCubic((_t - 0.1 - i * 0.045) / 0.3);
+            if (a <= 0) continue;
+            double y = y0 + 16 + i * MatchViewLayout.TableRowH;
+            dc.PushOpacity(a);
+            dc.PushTransform(new TranslateTransform((1 - a) * 22, 0));
+            if (i % 2 == 0) dc.DrawRoundedRectangle(B(0x0DFFFFFF), null, new Rect(14, y - 1, w - 28, MatchViewLayout.TableRowH - 1), 5, 5);
+            uint zone = r.Rank <= 4 ? lc : total >= 18 && r.Rank > total - 3 ? 0xFFFF453Au : 0;
+            if (zone != 0) dc.DrawRoundedRectangle(B(zone), null, new Rect(14, y + 2, 3, MatchViewLayout.TableRowH - 7), 1.5, 1.5);
+            TextAt(dc, r.Rank.ToString(CultureInfo.InvariantCulture), 11.5, 24, y + 1, 700, r.Rank <= 4 ? White : Dim, 0, 0);
+            double nx = 40;
+            if (Logo(r.TeamId) is { } crest) { Img(dc, crest, new Rect(nx, y + 1, 17, 17)); }
+            else dc.DrawEllipse(B(0x26FFFFFF), null, new Point(nx + 8.5, y + 9.5), 7, 7);
+            TextAt(dc, r.Team, 12, nx + 24, y + 1, 600, White, xP - (nx + 24) - 16);
+            TextAt(dc, r.Played.ToString(CultureInfo.InvariantCulture), 11.5, xP, y + 1, 500, Dim, 0, 0);
+            TextAt(dc, (r.GoalDiff > 0 ? "+" : "") + r.GoalDiff.ToString(CultureInfo.InvariantCulture), 11.5, xGd, y + 1, 500, Dim, 0, 0);
+            TextAt(dc, r.Points.ToString(CultureInfo.InvariantCulture), 12.5, xPts, y, 800, White, 0, 0);
+            dc.Pop(); dc.Pop();
+        }
     }
 
     private static Geometry Arc(Point c, double r, double frac)

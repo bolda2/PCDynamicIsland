@@ -14,6 +14,8 @@ public sealed record FootballUpdated(IReadOnlyDictionary<string, IReadOnlyList<F
 public sealed record FootballAlert(MatchChange Change);
 /// <summary>A match of a followed league kicks off within the pre-match window (sent once per match), with the starting XIs if published.</summary>
 public sealed record FootballPrematch(FootballMatch Match, TeamLineup? Home, TeamLineup? Away);
+/// <summary>The starting XIs of one of my teams were just published (about an hour before kick-off).</summary>
+public sealed record FootballLineups(FootballMatch Match, TeamLineup Home, TeamLineup Away);
 
 /// <summary>
 /// Live football from ESPN's public scoreboard feed (no account, no key). Only the selected leagues are requested: every 30 s while a match
@@ -32,6 +34,8 @@ public sealed class FootballModule : IIslandModule
     private volatile IReadOnlyDictionary<string, IReadOnlyList<FootballMatch>> _byLeague = new Dictionary<string, IReadOnlyList<FootballMatch>>();
     private readonly Dictionary<string, (DateTime At, List<TableRow> Rows)> _tables = new();
     private readonly HashSet<string> _preSent = new();
+    private readonly Dictionary<string, DateTime> _xiChecked = new();
+    private readonly HashSet<string> _xiSent = new();
 
     public IReadOnlyDictionary<string, IReadOnlyList<FootballMatch>> ByLeague => _byLeague;
     public string LastError { get; private set; } = "";
@@ -97,6 +101,15 @@ public sealed class FootballModule : IIslandModule
                     var now = DateTime.UtcNow;
                     // poll every 30 s from a little before the pre-match window, so the countdown fires on time
                     if (list.Any(m => m.Live || (m.State == "pre" && (m.StartUtc - now).TotalMinutes < window + 15))) hot = true;
+                    // my teams: look for the line-ups from 75 minutes before kick-off (checked every 3 minutes until they appear)
+                    foreach (var m in list.Where(m => m.State == "pre" && Football.IsFollowed(m, _ctx.Settings.FootballTeams)))
+                    {
+                        double mins = (m.StartUtc - now).TotalMinutes;
+                        if (mins is <= 20 or > 75 || _xiSent.Contains(m.Id)) continue;
+                        if (_xiChecked.TryGetValue(m.Id, out var at) && (now - at).TotalMinutes < 3) continue;
+                        _xiChecked[m.Id] = now;
+                        if (await LineupAsync(m.LeagueId, m.Id) is { } xi && _xiSent.Add(m.Id)) _ctx.Bus.Publish(new FootballLineups(m, xi.Home, xi.Away));
+                    }
                     if (_ctx.Settings.FootballPrematch)
                         lock (_preSent)
                             foreach (var m in list)

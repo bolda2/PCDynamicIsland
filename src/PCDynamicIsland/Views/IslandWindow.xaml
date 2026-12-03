@@ -69,24 +69,24 @@
             <Border.RenderTransform><ScaleTransform x:Name="RippleScale"/></Border.RenderTransform>
         </Border>
         <!-- Live Activity: a second thing going on, split off beside the island -->
-        <Border x:Name="Bubble" Height="34" MinWidth="34" CornerRadius="17" Background="#FF000000" BorderThickness="1" BorderBrush="#26FFFFFF"
-                Visibility="Collapsed" Cursor="Hand" Padding="4,0,10,0" RenderTransformOrigin="0.5,0.5">
+        <Border x:Name="Bubble" Height="28" MinWidth="28" CornerRadius="14" Background="#FF000000" BorderThickness="1" BorderBrush="#26FFFFFF"
+                Visibility="Collapsed" Cursor="Hand" Padding="3,0,9,0" RenderTransformOrigin="0.5,0.5">
             <Border.RenderTransform>
                 <TransformGroup><ScaleTransform x:Name="BubbleScale"/><TranslateTransform x:Name="BubbleMove"/></TransformGroup>
             </Border.RenderTransform>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Grid Width="26" Height="26" VerticalAlignment="Center">
+                <Grid Width="22" Height="22" VerticalAlignment="Center">
                     <Ellipse x:Name="BubbleDisc" Fill="#33FFFFFF"/>
                     <Path x:Name="BubbleRing" StrokeThickness="2.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                    <TextBlock x:Name="BubbleGlyph" FontFamily="Segoe UI Emoji" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="BubbleGlyph" FontFamily="Segoe UI Emoji" FontSize="10.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Grid>
-                <TextBlock x:Name="BubbleText" Foreground="White" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="12.5" FontWeight="SemiBold"
-                           Typography.NumeralAlignment="Tabular" Margin="7,0,0,0" VerticalAlignment="Center"/>
+                <TextBlock x:Name="BubbleText" Foreground="White" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="11.5" FontWeight="SemiBold"
+                           Typography.NumeralAlignment="Tabular" Margin="6,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
         </Border>
         <Border x:Name="Pill" Background="#FF000000" BorderThickness="1" CornerRadius="17"
                 HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,4,0,0"
-                Width="104" Height="32" ClipToBounds="True" AllowDrop="True">
+                Width="84" Height="26" ClipToBounds="True" AllowDrop="True">
             <Grid>
                 <!-- time-of-day light along the top edge (gold morning, warm afternoon, violet dusk, blue night) -->
                 <Rectangle x:Name="AmbienceGlow" IsHitTestVisible="False" Opacity="0">
@@ -99,38 +99,41 @@
                 </Rectangle>
                 <!-- COMPACT -->
                 <Grid x:Name="CompactPanel">
-                    <Border x:Name="CompactArt" Width="22" Height="22" CornerRadius="6" HorizontalAlignment="Left"
-                            Margin="10,0,0,0" Visibility="Collapsed"/>
-                    <Ellipse x:Name="IdleDot" Width="6" Height="6" Fill="#55FFFFFF" HorizontalAlignment="Center"/>
+                    <Border x:Name="CompactArt" Width="18" Height="18" CornerRadius="5" HorizontalAlignment="Left"
+                            Margin="8,0,0,0" Visibility="Collapsed"/>
+                    <Ellipse x:Name="IdleDot" Width="5" Height="5" Fill="#55FFFFFF" HorizontalAlignment="Center"/>
                     <!-- chips row: focus badge, battery, live network speed. Centered; the pill width is measured from this row, so nothing overlaps the art / visualizer. -->
                     <StackPanel x:Name="CompactChips" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"
                                 Visibility="Collapsed">
-                        <Border x:Name="PrivCap" CornerRadius="10" Padding="5,1" Margin="2,0" VerticalAlignment="Center" Visibility="Collapsed">
+                        <Border x:Name="PrivCap" CornerRadius="9" Padding="4,0" Margin="1,0" VerticalAlignment="Center" Visibility="Collapsed">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Ellipse x:Name="CamDot" Width="7" Height="7" Fill="#30D158" Margin="0,0,4,0" Visibility="Collapsed"/>
-                                <Ellipse x:Name="MicDot" Width="7" Height="7" Fill="#FF9F0A" Visibility="Collapsed"/>
+                                <Ellipse x:Name="CamDot" Width="6" Height="6" Fill="#30D158" Margin="0,0,4,0" Visibility="Collapsed"/>
+                                <Ellipse x:Name="MicDot" Width="6" Height="6" Fill="#FF9F0A" Visibility="Collapsed"/>
                             </StackPanel>
                         </Border>
-                        <Border x:Name="BadgeCap" CornerRadius="10" Padding="5,1" Margin="2,0" VerticalAlignment="Center" Visibility="Collapsed">
-                            <TextBlock x:Name="CompactBadge" Foreground="White" FontSize="13" FontWeight="SemiBold"
+                        <Border x:Name="BadgeCap" CornerRadius="9" Padding="4,0" Margin="1,0" VerticalAlignment="Center" Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Image x:Name="BadgeIcon" Width="15" Height="15" Margin="0,0,5,0" Visibility="Collapsed" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
+                            <TextBlock x:Name="CompactBadge" Foreground="White" FontSize="11.5" FontWeight="SemiBold"
                                        FontFamily="Segoe UI Variable Display, Segoe UI" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center"/>
+                            </StackPanel>
                         </Border>
-                        <Border x:Name="BatCap" CornerRadius="10" Padding="5,1" Margin="2,0" VerticalAlignment="Center" Visibility="Collapsed">
+                        <Border x:Name="BatCap" CornerRadius="9" Padding="4,0" Margin="1,0" VerticalAlignment="Center" Visibility="Collapsed">
                             <StackPanel x:Name="BatteryChipPanel" Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock x:Name="BatteryChipIcon" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="White" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="BatteryChipText" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="12.5" FontWeight="SemiBold" Foreground="White"
+                                <TextBlock x:Name="BatteryChipIcon" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12.5" Foreground="White" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="BatteryChipText" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="11" FontWeight="SemiBold" Foreground="White"
                                            Typography.NumeralAlignment="Tabular" Margin="4,0,0,0" MinWidth="30" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Border>
-                        <Border x:Name="NetCap" CornerRadius="10" Padding="5,1" Margin="2,0" VerticalAlignment="Center" Visibility="Collapsed">
-                            <TextBlock x:Name="NetChipText" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="12" FontWeight="SemiBold" Foreground="#E6FFFFFF"
-                                       Typography.NumeralAlignment="Tabular" MinWidth="88" VerticalAlignment="Center">
+                        <Border x:Name="NetCap" CornerRadius="9" Padding="4,0" Margin="1,0" VerticalAlignment="Center" Visibility="Collapsed">
+                            <TextBlock x:Name="NetChipText" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="11" FontWeight="SemiBold" Foreground="#E6FFFFFF"
+                                       Typography.NumeralAlignment="Tabular" VerticalAlignment="Center">
                                 <Run x:Name="NetDnArrow" Text="&#x2193;" Foreground="#64D2FF" FontWeight="Bold"/><Run x:Name="NetDnVal" Text="0"/><Run x:Name="NetGap" Text="  "/><Run x:Name="NetUpArrow" Text="&#x2191;" Foreground="#30D158" FontWeight="Bold"/><Run x:Name="NetUpVal" Text="0"/>
                             </TextBlock>
                         </Border>
                     </StackPanel>
-                    <v:VisualizerBars x:Name="CompactViz" Width="20" Height="16" HorizontalAlignment="Right"
-                                      Margin="0,0,13,0" Visibility="Collapsed"/>
+                    <v:VisualizerBars x:Name="CompactViz" Width="16" Height="12" HorizontalAlignment="Right"
+                                      Margin="0,0,10,0" Visibility="Collapsed"/>
                 </Grid>
 
                 <!-- EXPANDED MEDIA -->
