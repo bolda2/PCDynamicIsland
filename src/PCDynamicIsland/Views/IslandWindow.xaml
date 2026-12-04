@@ -187,6 +187,7 @@
                     <Grid x:Name="SkinRing" Width="24" Height="24" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0"
                           Visibility="Collapsed" Cursor="Hand" Background="Transparent">
                         <Ellipse x:Name="SkinRingDisc" Margin="2.5"/>
+                        <Path x:Name="SkinRingTicks" StrokeThickness="0.9" Visibility="Collapsed"/>
                         <Ellipse x:Name="SkinRingTrack" StrokeThickness="2.2"/>
                         <Path x:Name="SkinRingArc" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                         <TextBlock x:Name="SkinRingGlyph" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="8.5"

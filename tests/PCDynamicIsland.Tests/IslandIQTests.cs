@@ -368,9 +368,13 @@ public class ThemeAndSkinTests
         Assert.Equal(IslandSkin.NordFrost, IslandSkins.Resolve(1, UiThemes.Sand));
         Assert.Equal(IslandSkin.NeoGlass, IslandSkins.Resolve(2, UiThemes.Sand));
         Assert.Equal(IslandSkin.Mocha, IslandSkins.Resolve(5, UiThemes.Sand));
-        Assert.Equal(IslandSkin.Mocha, IslandSkins.Resolve(99, UiThemes.Sand));
+        Assert.Equal(IslandSkin.TechMinimal, IslandSkins.Resolve(6, UiThemes.Sand));
+        Assert.Equal(IslandSkin.TechMinimal, IslandSkins.Resolve(99, UiThemes.Sand));
+        Assert.Equal(IslandSkin.TechMinimal, IslandSkins.Resolve(1, UiThemes.Midnight));
         Assert.True(IslandSkins.Specs[IslandSkin.NordFrost].Light);
-        Assert.Equal(6, IslandSkins.Names.Count);
+        Assert.True(IslandSkins.Specs[IslandSkin.TechMinimal].Ticks);
+        Assert.Equal(7, IslandSkins.Names.Count);
+        Assert.Equal("Tech Minimalist", IslandSkins.Names[6]);
     }
 
     [Fact]
@@ -531,5 +535,117 @@ public class GameAndTeamTests
         var c = MoreCards.LiveStats(m, new[] { new MatchStat("Possession", 62, 38, true) });
         Assert.True(MatchViewLayout.HasStats(c.Match!));
         Assert.True(MatchViewLayout.FlipAt(c.Match!) < 1);
+    }
+}
+
+public class NetHogTests
+{
+    [Fact]
+    public void Spike_fires_once_on_the_second_high_sample_and_never_learns_the_spike()
+    {
+        var d = new PingSpikeDetector();
+        foreach (var p in new double?[] { 22, 25, 24, 23, null }) Assert.False(d.Add(p));
+        Assert.False(d.Add(140));             // first high sample: could be a blip
+        Assert.True(d.Add(150));              // second: a spike
+        Assert.False(d.Add(160));             // still the same spike: no second alert
+        Assert.InRange(d.Usual!.Value, 22, 25);
+        Assert.False(d.Add(30));
+        Assert.False(d.Add(55)); Assert.False(d.Add(58));   // under 60 ms never counts
+    }
+
+    private static readonly HashSet<int> Wu = new() { 900 };
+
+    [Fact]
+    public void Blames_the_downloading_launcher_and_offers_to_pause_it()
+    {
+        var rates = new[] { (100, "steam", 9_000_000.0), (101, "brave", 800_000.0), (102, "VALORANT-Win64-Shipping", 50_000_000.0), (103, "MsMpEng", 20_000_000.0) };
+        var v = NetHog.Decide(rates, Wu, "VALORANT-Win64-Shipping", @"C:\Riot Games\VALORANT\live\VALORANT.exe", 8_000_000, 2, 140, 24);
+        Assert.Equal(HogKind.App, v.Kind);
+        Assert.Equal("Steam", v.Name);
+        Assert.True(v.CanPause);
+        Assert.Equal(new[] { 100 }, v.Pids);
+        var (title, sub) = NetHog.Describe(v);
+        Assert.Equal("Steam is downloading · 8.0 MB/s", title);
+        Assert.Contains("140 ms (usually 24)", sub);
+    }
+
+    [Fact]
+    public void Never_pauses_the_launcher_the_game_needs()
+    {
+        var v = NetHog.Decide(new[] { (100, "steam", 9_000_000.0) }, Wu, "cs2", @"D:\SteamLibrary\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe", 8_000_000, 2, 140, 24);
+        Assert.Equal("Steam", v.Name);
+        Assert.False(v.CanPause);
+        Assert.Contains("game needs", v.WhyNot);
+        Assert.True(NetHog.NeededByGame("riotclientservices", "VALORANT-Win64-Shipping", ""));
+        Assert.False(NetHog.NeededByGame("steam", "VALORANT-Win64-Shipping", @"C:\Riot Games\VALORANT\VALORANT.exe"));
+    }
+
+    [Fact]
+    public void Windows_update_browsers_and_disk_work()
+    {
+        var wu = NetHog.Decide(new[] { (900, "svchost", 6_000_000.0), (101, "brave", 700_000.0) }, Wu, "cs2", "", 6_000_000, 2, 120, 20);
+        Assert.Equal(HogKind.WindowsUpdate, wu.Kind);
+        Assert.False(wu.CanPause);
+        var br = NetHog.Decide(new[] { (101, "brave", 5_000_000.0) }, Wu, "cs2", "", 5_000_000, 2, 120, 20);
+        Assert.Equal("Brave", br.Name);
+        Assert.False(br.CanPause);                 // you may be listening / watching in it
+        // the disk being busy (Defender scan) is not "using the internet"
+        var disk = NetHog.Decide(new[] { (5, "MsMpEng", 40_000_000.0) }, Wu, "cs2", "", 100_000, 3, 120, 20);
+        Assert.Equal(HogKind.Internet, disk.Kind);
+    }
+
+    [Fact]
+    public void Without_local_traffic_it_tells_home_network_from_internet()
+    {
+        var home = NetHog.Decide(Array.Empty<(int, string, double)>(), Wu, "cs2", "", 50_000, 45, 150, 25);
+        Assert.Equal(HogKind.HomeNetwork, home.Kind);
+        Assert.Contains("router answers slowly (45 ms)", NetHog.Describe(home).Sub);
+        var net = NetHog.Decide(Array.Empty<(int, string, double)>(), Wu, "cs2", "", 50_000, 2, 150, 25);
+        Assert.Equal(HogKind.Internet, net.Kind);
+        Assert.Contains("game server", NetHog.Describe(net).Title);
+        Assert.Equal(HogKind.HomeNetwork, NetHog.Decide(Array.Empty<(int, string, double)>(), Wu, "cs2", "", 0, null, 150, 25).Kind);
+    }
+
+    [Fact]
+    public void Alerts_are_not_repeated_for_the_same_cause()
+    {
+        var v = new HogVerdict(HogKind.App, "steam", "Steam", 1, true, "", new[] { 1 });
+        var t = new DateTime(2026, 12, 4, 20, 0, 0, DateTimeKind.Utc);
+        Assert.True(NetHog.ShouldAlert(v, null, DateTime.MinValue, t));
+        Assert.False(NetHog.ShouldAlert(v, NetHog.Key(v), t, t.AddMinutes(1)));
+        Assert.True(NetHog.ShouldAlert(v, NetHog.Key(v), t, t.AddMinutes(5)));
+        Assert.True(NetHog.ShouldAlert(v with { Process = "onedrive" }, NetHog.Key(v), t, t.AddMinutes(1)));
+        Assert.Equal("12.5 MB/s", NetHog.Speed(12_500_000)); Assert.Equal("800 KB/s", NetHog.Speed(800_000));
+    }
+
+    [Fact]
+    public void Reads_windows_data_usage_names()
+    {
+        Assert.Equal("steam", NetHog.ProcessFromAttribution(@"\device\harddiskvolume5\program files (x86)\steam\steam.exe", ""));
+        Assert.Equal("ChatGPT", NetHog.ProcessFromAttribution("OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0", "ChatGPT"));
+        Assert.Equal("ChatGPT-Desktop", NetHog.ProcessFromAttribution("OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0", ""));
+        Assert.True(NetHog.KnownNetworkApp("steam")); Assert.False(NetHog.KnownNetworkApp("Gemini"));
+        // Windows' own data usage has no process ids: its service host counts as Windows Update
+        var v = NetHog.Decide(new[] { (0, "svchost", 5_000_000.0) }, new HashSet<int>(), "cs2", "", 5_000_000, 2, 120, 20);
+        Assert.Equal(HogKind.WindowsUpdate, v.Kind);
+    }
+}
+
+public class UsageRateTrackerTests
+{
+    [Fact]
+    public void A_fresh_download_beats_a_long_video_stream()
+    {
+        var t = new UsageRateTracker(); var t0 = new DateTime(2026, 12, 4, 20, 0, 0, DateTimeKind.Utc);
+        t.Add(new[] { ("brave", 900_000_000.0), ("curl", 0.0) }, t0);                    // baseline: Brave streamed a lot earlier
+        Assert.Empty(t.Rates(t0));
+        t.Add(new[] { ("brave", 905_000_000.0), ("curl", 0.0) }, t0.AddSeconds(10));
+        t.Add(new[] { ("brave", 910_000_000.0), ("curl", 60_000_000.0) }, t0.AddSeconds(20));   // Windows wrote a batch for curl
+        var r = t.Rates(t0.AddSeconds(20));
+        Assert.Equal("curl", r[0].App);
+        Assert.Equal(60_000_000 / 45.0, r[0].Rate, 1);
+        // after the window, old growth no longer counts
+        t.Add(new[] { ("brave", 910_000_000.0), ("curl", 60_000_000.0) }, t0.AddSeconds(80));
+        Assert.Empty(t.Rates(t0.AddSeconds(80)));
     }
 }

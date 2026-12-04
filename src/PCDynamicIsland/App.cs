@@ -53,6 +53,9 @@ public sealed class App : Application
     private FootballModule _football = null!;
     private ThermalModule _thermal = null!;
     private GameCenterModule _games = null!;
+    private NetHogModule _nethog = null!;
+    private readonly List<string> _pausedThisGame = new();
+    private DateTime _alertUntil = DateTime.MinValue;
     private TeamInfo? _team;
     private DateTime _teamAt = DateTime.MinValue;
     private readonly HashSet<string> _matchDayShown = new();
@@ -116,12 +119,12 @@ public sealed class App : Application
         _clip = new ClipboardModule(); _focus = new FocusTimerModule();
         _sysStats = new SystemStatsModule(); _privacy = new PrivacyModule(); _reminders = new ReminderModule();
         _update = new UpdateModule(); _adaptive = new AdaptiveModule(); _gpu = new GpuStatsModule(); _bright = new BrightnessModule(); _mouse = new MouseBatteryModule(); _headset = new HeadsetBatteryModule();
-        _calendar = new CalendarModule(); _lyrics = new LyricsModule(); _football = new FootballModule(); _thermal = new ThermalModule(); var appAware = new AppAwareModule(); _usage = new UsageModule(); _discord = new DiscordVoiceModule(); _assist = new AutoAssistModule(); var care = new SystemCareModule(); var away = new AwayModule(); var spectrum = new SpectrumModule(); _games = new GameCenterModule(_thermal, _gpu);
+        _calendar = new CalendarModule(); _lyrics = new LyricsModule(); _football = new FootballModule(); _thermal = new ThermalModule(); var appAware = new AppAwareModule(); _usage = new UsageModule(); _discord = new DiscordVoiceModule(); _assist = new AutoAssistModule(); var care = new SystemCareModule(); var away = new AwayModule(); var spectrum = new SpectrumModule(); _games = new GameCenterModule(_thermal, _gpu); _nethog = new NetHogModule(_games);
         _arbiter = new MediaArbiter(_bus);
         _arbiter.Register(SpotifyModule.ProviderId, spotify);
         _arbiter.Register(VlcModule.ProviderId, vlc);
         _arbiter.Register(BraveBridgeModule.ProviderId, brave);
-        _modules = new IIslandModule[] { spotify, vlc, brave, volume, toast, _battery, _network, _weather, _clip, _focus, _sysStats, _privacy, _reminders, _adaptive, _update, _gpu, _bright, _mouse, _headset, _calendar, _lyrics, _football, _thermal, appAware, _usage, _discord, _assist, care, away, spectrum, _games };
+        _modules = new IIslandModule[] { spotify, vlc, brave, volume, toast, _battery, _network, _weather, _clip, _focus, _sysStats, _privacy, _reminders, _adaptive, _update, _gpu, _bright, _mouse, _headset, _calendar, _lyrics, _football, _thermal, appAware, _usage, _discord, _assist, care, away, spectrum, _games, _nethog };
 
         _island = new IslandWindow(_s, _arbiter) { PeakProvider = volume.GetPeak, AppPeakProvider = volume.GetPeakFor, BandsProvider = spectrum.Bands };
         _island.SpectrumWanted += spectrum.SetActive;
@@ -270,10 +273,12 @@ public sealed class App : Application
         _island.ControlCenterRequested += OpenControl;
         _bus.Subscribe<GameStarted>(g => UI(() => OnGameStarted(g)));
         _bus.Subscribe<GameTick>(_ => UI(UpdateBadge));
-        _bus.Subscribe<GameHot>(h => UI(() => _mgr.Submit(new IslandRequest(IslandKind.Notification, 3, "gamehot:" + h.Part, 8,
+        _bus.Subscribe<GameHot>(h => UI(() => AlertOverGame(new IslandRequest(IslandKind.Notification, 3, "gamehot:" + h.Part, 8,
             $"{h.Part} is running hot · {Math.Round(h.Temp)}°", "Check the fans or lower the graphics a notch", Glyph: "\uE7BA",
             Tint: Color.FromRgb(0xFF, 0x45, 0x3A), Motion: "shake"))));
         _bus.Subscribe<GameEnded>(g => UI(() => OnGameEnded(g)));
+        _bus.Subscribe<NetHogFound>(h => UI(() => ShowHog(h.Verdict, h.InGame, h.AutoPaused)));
+        _island.PauseHogHotkey += PauseHogNow;
         _island.ControlAction += OnControlAction;
         _bus.Subscribe<DeviceChanged>(d => UI(() =>
         {
@@ -468,8 +473,10 @@ public sealed class App : Application
             case "ticker": _island.Collapse(); DemoCompact(); break;
             case "skins": DemoSkins(); break;
             case "control": OpenControl(); break;
+            case "snap": Logger.Info("Snapshot: " + _island.SaveSnapshot(System.IO.Path.Combine(Logger.Dir, "island.png"))); break;
             case "team": ShowTeam(false); break;
             case "freeram": ShowFreeRam(); break;
+            case "netuse": WhoUsesTheInternet(); break;
             case "settings": ShowSettings(); break;
             case "summary": _mgr.Show(BuildCard(IslandKind.Summary), false); break;
             case "discord": _mgr.Show(BuildCard(IslandKind.Discord), true); break;
@@ -1293,6 +1300,7 @@ public sealed class App : Application
     {
         var now = DateTime.UtcNow;
         var lines = g.Stats.Report(now, g.Boosted);
+        if (_pausedThisGame.Count > 0) { lines.Add($"⏸ {string.Join(", ", _pausedThisGame.Distinct())} paused while you played · carrying on now"); _pausedThisGame.Clear(); }
         if (_playDigest.Any) { lines.Add("While you played: " + _playDigest.Headline()); lines.AddRange(_playDigest.Lines(4)); }
         _playDigest.Clear();
         UpdateBadge();
@@ -1300,6 +1308,75 @@ public sealed class App : Application
         _mgr.Submit(new IslandRequest(IslandKind.Summary, 3, "gamereport:" + now.Ticks, 14, g.Stats.Headline(now),
             lines.Count > 0 ? lines[0] : "Game over", Glyph: "\uE7FC", Body: string.Join("\n", lines.Skip(1)), Expandable: lines.Count > 3));
         Play(Cue.Welcome);
+    }
+
+    // ------------------------------------------------------------------ who's eating the internet
+    /// <summary>Shows a card even over a fullscreen game for a few seconds (setting), without taking the focus.</summary>
+    private void AlertOverGame(IslandRequest r)
+    {
+        if (_s.GameAlertsOverGames && _fs.IsFullscreen)
+        {
+            _alertUntil = DateTime.UtcNow.AddSeconds(Math.Min(10, r.Seconds) + 0.5);
+            UpdateVisibility();
+            var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Math.Min(10, r.Seconds) + 0.8) };
+            t.Tick += (_, _) => { t.Stop(); UpdateVisibility(); };
+            t.Start();
+        }
+        _mgr.Submit(r);
+    }
+
+    private IslandRequest HogCard(HogVerdict v, bool inGame, bool paused)
+    {
+        var (title, sub) = NetHog.Describe(v);
+        string body = paused ? $"Paused until the game ends · it carries on by itself afterwards"
+            : v.CanPause ? (inGame ? "Ctrl+Alt+P pauses it from inside the game, until you quit" : "Pausing freezes it for 30 minutes; it carries on where it was")
+            : v.Kind == HogKind.App ? $"Not paused automatically: {v.WhyNot}"
+            : v.Kind == HogKind.WindowsUpdate ? "Pause updates on its settings page (the island can't without administrator rights)" : "";
+        Action? act1 = null; string a1 = "";
+        if (paused) { a1 = "Resume"; act1 = () => _nethog.ResumeAll(); }
+        else if (v.CanPause) { a1 = inGame ? "Pause till I quit" : "Pause 30 min"; act1 = () => PauseHog(v, inGame); }
+        else if (v.Kind == HogKind.WindowsUpdate) { a1 = "Open Windows Update"; act1 = () => Launch("ms-settings:windowsupdate", null); }
+        return new IslandRequest(IslandKind.Summary, 3, "nethog:" + NetHog.Key(v) + ":" + DateTime.Now.Ticks, 10, title, sub, Glyph: "\uE839",
+            Body: body, Action1: a1, OnAction1: act1, Motion: "shake");
+    }
+
+    private void ShowHog(HogVerdict v, bool inGame, bool autoPaused)
+    {
+        if (autoPaused) _pausedThisGame.Add(v.Name);
+        AlertOverGame(HogCard(v, inGame, autoPaused));
+        Play(Cue.Pop);
+    }
+
+    private void PauseHog(HogVerdict v, bool inGame)
+    {
+        int n = _nethog.Pause(v, inGame ? null : DateTime.UtcNow.AddMinutes(30));
+        if (n == 0) { _mgr.Submit(new IslandRequest(IslandKind.Notification, 3, "hogfail:" + DateTime.Now.Ticks, 5, $"Couldn't pause {v.Name}", "It may run as administrator", Glyph: "\uE7BA")); return; }
+        if (inGame) _pausedThisGame.Add(v.Name);
+        AlertOverGame(new IslandRequest(IslandKind.Summary, 3, "hogpaused:" + DateTime.Now.Ticks, 6, $"{v.Name} paused", inGame ? "It carries on by itself when you quit the game" : "It carries on in 30 minutes",
+            Glyph: "\uE769", Action1: "Resume", OnAction1: () => _nethog.ResumeAll(), Motion: "check"));
+    }
+
+    /// <summary>Ctrl+Alt+P: pause the last thing that ate the connection (from inside a game).</summary>
+    private void PauseHogNow()
+    {
+        if (_nethog.Last is { CanPause: true } v) PauseHog(v, _games.Current != null);
+        else WhoUsesTheInternet();
+    }
+
+    /// <summary>Tray > Widgets > Who's using the internet: a look right now.</summary>
+    private async void WhoUsesTheInternet()
+    {
+        _mgr.Show(new IslandRequest(IslandKind.Summary, 2, "netuse:look", 4, "Who's using the internet?", "Looking for 2 seconds…", Glyph: "\uE839"), false);
+        try
+        {
+            var v = await _nethog.AnalyzeAsync();
+            var paused = _nethog.PausedNames;
+            if (paused.Count > 0) { _mgr.Show(HogCard(v, false, false) with { Body = $"Paused now: {string.Join(", ", paused.Select(NetHog.Friendly))}", Action1 = "Resume all", OnAction1 = () => _nethog.ResumeAll() }, true); return; }
+            if (v.Kind is HogKind.HomeNetwork or HogKind.Internet)
+                _mgr.Show(new IslandRequest(IslandKind.Summary, 2, "netuse:quiet", 8, "Nothing on this PC is downloading", $"{NetHog.Speed(v.BytesPerSec)} in total" + (v.Router is { } r ? $" · router answers in {Math.Round(r)} ms" : ""), Glyph: "\uE839"), true);
+            else _mgr.Show(HogCard(v, _games.Current != null, false), true);
+        }
+        catch (Exception ex) { Logger.Error("Who's using the internet failed", ex); }
     }
 
     // ------------------------------------------------------------------ my team's centre
@@ -1432,7 +1509,7 @@ public sealed class App : Application
         var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.2) };
         void Next()
         {
-            if (i >= 4) { t.Stop(); _island.PreviewSkin(null); _island.UpdateMedia(_lastMedia, force: true); return; }
+            if (i >= 5) { t.Stop(); _island.PreviewSkin(null); _island.UpdateMedia(_lastMedia, force: true); return; }
             _island.PreviewSkin(2 + i++);
         }
         t.Tick += (_, _) => Next();
@@ -1544,7 +1621,9 @@ public sealed class App : Application
     private void UpdateVisibility()
     {
         UpdateTray();
-        bool hide = _userHidden || (_s.HideInFullscreen && _fs.IsFullscreen);
+        // an important game alert shows for a few seconds even over a fullscreen game (it never takes the focus)
+        bool alert = DateTime.UtcNow < _alertUntil;
+        bool hide = _userHidden || (_s.HideInFullscreen && _fs.IsFullscreen && !alert);
         _island.SetShown(!hide);
     }
 

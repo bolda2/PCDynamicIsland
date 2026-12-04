@@ -53,7 +53,7 @@ public static class UiThemes
         0xFF5AC8FA, 0, 0xFFFFFFFF, 0x265AC8FA, 0xFFFFFFFF,
         0xFF16161A, 0xFF2A2A31, 0xFF1B1B20, 0xFF3A3A42, 0xFFFFFFFF,
         0xFF1C1C21, 0xFF33333B, 0xFF2A2A31, 0xFFFF453A,
-        IslandSkin.Cyber);
+        IslandSkin.TechMinimal);
 
     public static readonly UiPalette[] All = { Sand, Ember, Aurora, Midnight };
     public static IReadOnlyList<string> Names => new[] { FollowWindows }.Concat(All.Select(p => p.Name)).ToList();
@@ -85,16 +85,16 @@ public static class UiThemes
 
 // ====================================================================== island skins
 /// <summary>The resting bar's skin while music plays: artwork, a live wave and a progress ring with play / pause.</summary>
-public enum IslandSkin { Classic, NeoGlass, Cyber, NordFrost, Mocha }
+public enum IslandSkin { Classic, NeoGlass, Cyber, NordFrost, Mocha, TechMinimal }
 
-public enum WaveKind { Neon, Line, Soft, Lens }
+public enum WaveKind { Neon, Line, Soft, Lens, Scope }
 
 /// <summary>
 /// One skin: background gradient, edge, outer glow, the wave's style and colours, the ring and the text colour.
 /// Light skins (Nord Frost) use dark text. Pure data.
 /// </summary>
 public sealed record SkinSpec(string Name, uint BgTop, uint BgBottom, uint Edge, double EdgeWidth, uint Glow,
-    WaveKind Wave, uint[] WaveColors, uint Ring, uint RingTrack, uint Text, bool Light);
+    WaveKind Wave, uint[] WaveColors, uint Ring, uint RingTrack, uint Text, bool Light, bool Ticks = false);
 
 public static class IslandSkins
 {
@@ -108,18 +108,21 @@ public static class IslandSkins
             WaveKind.Line, new[] { 0xFF4FD8E8u, 0x664FD8E8u }, 0xFFB8C7D1, 0x40B8C7D1, 0xFFDDE8EE, false),
         [IslandSkin.NordFrost] = new("Nord Frost Calm", 0xFFB4C3D2, 0xFF97A9BC, 0x80FFFFFF, 1, 0x44D8E6F0,
             WaveKind.Soft, new[] { 0xCC9ED8C2u, 0x66B9E6D4u }, 0xFF9ED8C2, 0x66FFFFFF, 0xFF2E3440, true),
+        [IslandSkin.TechMinimal] = new("Tech Minimalist", 0xFF2C3034, 0xFF191C1F, 0xFFA7AFB7, 1.3, 0x33E8DCC4,
+            WaveKind.Scope, new[] { 0xFFEDE6D6u, 0x59EDE6D6u }, 0xFFE3CFA6, 0x33FFFFFF, 0xFFE6D5B0, false, Ticks: true),
         [IslandSkin.Mocha] = new("Mocha Dusk", 0xF2433429, 0xF22A201B, 0x667E6553, 1, 0x40E6C59A,
             WaveKind.Lens, new[] { 0xFFE9CFA8u, 0x99C9A57Cu }, 0xFFE9CFA8, 0x40E9CFA8, 0xFFF3E6D6, false),
     };
 
-    public static IReadOnlyList<string> Names => new[] { "Classic (the island's own looks)", MatchSettings }.Concat(Specs.Values.Select(s => s.Name)).ToList();
+    public static IReadOnlyList<string> Names => new[] { "Classic (the island's own looks)", MatchSettings }
+        .Concat(Enum.GetValues<IslandSkin>().Where(k => k != IslandSkin.Classic).Select(k => Specs[k].Name)).ToList();
 
     /// <summary>Setting index: 0 classic, 1 match settings theme, 2.. the skins in order.</summary>
     public static IslandSkin Resolve(int setting, UiPalette settingsTheme) => setting switch
     {
         <= 0 => IslandSkin.Classic,
         1 => settingsTheme.PairedSkin,
-        _ => (IslandSkin)Math.Clamp(setting - 1, 1, 4),
+        _ => (IslandSkin)Math.Clamp(setting - 1, 1, 5),
     };
 
     /// <summary>Wave heights along the bar (0..1) from the music bands: a bell-shaped envelope so the wave swells in the middle and

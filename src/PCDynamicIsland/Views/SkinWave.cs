@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 using PCDynamicIsland.Core;
@@ -39,7 +40,7 @@ public sealed class SkinWave : FrameworkElement
             for (int i = 0; i < cols.Length; i++)
             {
                 var c = C(cols[i]);
-                _pens[i] = F(new Pen(F(new SolidColorBrush(c)), value.Wave == WaveKind.Line ? 1.1 : 1.8) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round });
+                _pens[i] = F(new Pen(F(new SolidColorBrush(c)), value.Wave is WaveKind.Line or WaveKind.Scope ? (i == 0 ? 1.15 : 0.8) : 1.8) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round });
                 _glows[i] = F(new Pen(F(new SolidColorBrush(Color.FromArgb(0x38, c.R, c.G, c.B))), 5) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round });
                 _fills[i] = F(new LinearGradientBrush(new GradientStopCollection
                 {
@@ -98,6 +99,26 @@ public sealed class SkinWave : FrameworkElement
                 for (int layer = _fills.Length - 1; layer >= 0; layer--)
                     dc.DrawGeometry(_fills[layer], null, Blob(w, mid, x => amp * Env(x) * Level(x, layer + 1) * (layer == 0 ? 1 : 0.8), layer * 0.08));
                 break;
+            case WaveKind.Scope:
+            {
+                // an oscilloscope trace: a thin flat line that breaks into sharp spikes where the music is, with fine hatching under each spike
+                int n = 72;
+                var pts = new List<Point>(n + 1);
+                for (int i = 0; i <= n; i++)
+                {
+                    double x = (double)i / n;
+                    double jag = Math.Sin(x * 71 + _t * 9.0) * 0.6 + Math.Sin(x * 29 - _t * 4.3) * 0.4;
+                    double y = mid - amp * 0.95 * Env(x) * Level(x, 0) * jag * 1.35;
+                    pts.Add(new Point(x * w, Math.Clamp(y, 0.5, h - 0.5)));
+                }
+                for (int i = 0; i <= n; i += 2)
+                    if (Math.Abs(pts[i].Y - mid) > 1.5) dc.DrawLine(_pens[Math.Min(1, _pens.Length - 1)], new Point(pts[i].X, mid), pts[i]);
+                var g = new StreamGeometry();
+                using (var c = g.Open()) { c.BeginFigure(pts[0], false, false); c.PolyLineTo(pts.Skip(1).ToList(), true, true); }
+                g.Freeze();
+                dc.DrawGeometry(null, _pens[0], g);
+                break;
+            }
             case WaveKind.Lens:
             {
                 for (int layer = _fills.Length - 1; layer >= 0; layer--)

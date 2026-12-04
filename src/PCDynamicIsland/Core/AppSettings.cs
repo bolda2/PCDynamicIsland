@@ -45,7 +45,10 @@ public sealed class AppSettings
     public int CompactStyleMode { get; set; } = -1;       // resting pill style: -1 = rotate every 20 min, else a CompactStyle index
     public bool AppAwareLook { get; set; } = true;
     public bool GameCenter { get; set; } = true;          // notices games: stats while playing, heat warning, after-game report
-    public bool GameBoost { get; set; } = true;           // High performance power plan while a game runs (your plan comes back afterwards)
+    public bool GameBoost { get; set; } = true;
+    public bool NetHogAlerts { get; set; } = true;        // ping jumps in a game: tell who is using the connection (and offer to pause it)
+    public bool AutoPauseDownloads { get; set; }          // pause downloaders (Steam, Epic, torrents, OneDrive...) by themselves during games
+    public bool GameAlertsOverGames { get; set; } = true; // important game alerts show for a few seconds even over a fullscreen game           // High performance power plan while a game runs (your plan comes back afterwards)
     public bool TeamCenter { get; set; } = true;          // my team's card: form, position, next matches, headlines; match-day heads-up
     public bool ControlCenter { get; set; } = true;       // pull the island down (or up, for bottom corners) for volume, brightness, Wi-Fi, Bluetooth, focus
     public string SettingsTheme { get; set; } = "Follow Windows";   // Settings window + tray menu: Sand, Ember, Aurora Glass, Midnight

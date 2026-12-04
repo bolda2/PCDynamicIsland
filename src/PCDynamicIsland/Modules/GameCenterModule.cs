@@ -34,6 +34,8 @@ public sealed class GameCenterModule : IIslandModule
 
     public GameStats? Current => _stats;
     public bool Boosted => _boosted;
+    /// <summary>Process name of the game running now ("" = none).</summary>
+    public string CurrentProcess => _process ?? "";
 
     public GameCenterModule(ThermalModule thermal, GpuStatsModule gpu) { _thermal = thermal; _gpu = gpu; }
 

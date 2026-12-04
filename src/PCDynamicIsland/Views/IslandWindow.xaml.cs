@@ -87,6 +87,8 @@ public partial class IslandWindow : Window, IIslandPresenter
     public event Action<int>? PageScroll;
     /// <summary>Global hotkey Ctrl+Alt+F (raised on the UI thread).</summary>
     public event Action? FocusHotkey;
+    /// <summary>Global hotkey Ctrl+Alt+P: pause what's eating the connection.</summary>
+    public event Action? PauseHogHotkey;
     /// <summary>Global hotkey Ctrl+Alt+N (quick reminder / note).</summary>
     public event Action? QuickInputHotkey;
 
@@ -488,6 +490,7 @@ public partial class IslandWindow : Window, IIslandPresenter
                 case 3: Fire(_media.PreviousAsync); break;
                 case 4: FocusHotkey?.Invoke(); break;
                 case 5: QuickInputHotkey?.Invoke(); break;
+                case 6: PauseHogHotkey?.Invoke(); break;
             }
         }
         return IntPtr.Zero;
@@ -496,7 +499,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void RegisterHotkeys()
     {
         if (_hwnd == IntPtr.Zero) return;
-        for (int i = 1; i <= 5; i++) NativeMethods.UnregisterHotKey(_hwnd, i);
+        for (int i = 1; i <= 6; i++) NativeMethods.UnregisterHotKey(_hwnd, i);
         uint mods = NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT | NativeMethods.MOD_NOREPEAT;
         if (_s.MediaHotkeys)
         {
@@ -509,11 +512,13 @@ public partial class IslandWindow : Window, IIslandPresenter
         if (_s.FocusTimer && _s.FocusHotkey && !NativeMethods.RegisterHotKey(_hwnd, 4, mods, 0x46)) Logger.Info("Hotkey Ctrl+Alt+F unavailable");
         // Ctrl+Alt+N: quick reminder / note
         if (_s.QuickInput && !NativeMethods.RegisterHotKey(_hwnd, 5, mods, 0x4E)) Logger.Info("Hotkey Ctrl+Alt+N unavailable");
+        // Ctrl+Alt+P: pause what's eating the connection (works from inside a game)
+        if (_s.GameCenter && _s.NetHogAlerts && !NativeMethods.RegisterHotKey(_hwnd, 6, mods, 0x50)) Logger.Info("Hotkey Ctrl+Alt+P unavailable");
     }
 
     protected override void OnClosed(EventArgs e)
     {
-        if (_hwnd != IntPtr.Zero) for (int i = 1; i <= 5; i++) NativeMethods.UnregisterHotKey(_hwnd, i);
+        if (_hwnd != IntPtr.Zero) for (int i = 1; i <= 6; i++) NativeMethods.UnregisterHotKey(_hwnd, i);
         _progressTimer.Stop(); _vizTimer.Stop(); _styleTimer.Stop();
         if (_vizOnFrame) { _vizOnFrame = false; CompositionTarget.Rendering -= VizFrame; }
         StopSpring(); _wayTimer.Stop();
@@ -603,7 +608,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     public void ApplySettings()
     {
         string look = LookKey();
-        string keys = string.Join("|", _s.MediaHotkeys, _s.FocusTimer, _s.FocusHotkey, _s.QuickInput);
+        string keys = string.Join("|", _s.MediaHotkeys, _s.FocusTimer, _s.FocusHotkey, _s.QuickInput, _s.GameCenter, _s.NetHogAlerts);
         string place = string.Join("|", _s.MonitorIndex, _s.OffsetX, _s.OffsetY, _s.AlwaysOnTop, _s.IslandScale, _s.Position, _s.DockToTop);
         string media = string.Join("|", _s.ShowArtwork, _s.ShowVisualizer, _s.LyricsEnabled, _s.SpectrumVisualizer, _s.CalmLook, _s.IslandSkinMode, _s.SettingsTheme);
         if (keys != _appliedHotkeys) { _appliedHotkeys = keys; RegisterHotkeys(); }
@@ -807,22 +812,50 @@ public partial class IslandWindow : Window, IIslandPresenter
                 ? new LinearGradientBrush(Argb(sk.WaveColors[0]), Argb(sk.WaveColors[^1]), 45) : new SolidColorBrush(Argb(sk.Ring));
             SkinRingDisc.Fill = sk.Light ? new SolidColorBrush(Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF)) : new SolidColorBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
             SkinRingGlyph.Foreground = sk.Light ? new SolidColorBrush(Argb(sk.Text)) : Brushes.White;
+            // a dial: fine ticks around the ring (Tech Minimalist)
+            SkinRingTicks.Visibility = sk.Ticks ? Visibility.Visible : Visibility.Collapsed;
+            if (sk.Ticks) { SkinRingTicks.Stroke = new SolidColorBrush(Color.FromArgb(0x8C, 0xE6, 0xDC, 0xC8)); SkinRingTicks.Data = DialTicks(new Point(12, 12), 9.2, 11.9, 40); }
+            SkinRingTrack.Margin = new Thickness(sk.Ticks ? 3.4 : 0);
             // the soft shadow under the island becomes the skin's glow
             Shadow.Background = new RadialGradientBrush(new GradientStopCollection { new(Argb(sk.Glow), 0.5), new(Color.FromArgb(0, (byte)(sk.Glow >> 16), (byte)(sk.Glow >> 8), (byte)sk.Glow), 1) });
             foreach (var t in new[] { NetDnVal, NetUpVal, BatteryChipText }) t.Foreground = _skinText;
+            if (sk.Wave == WaveKind.Scope) NetDnArrow.Foreground = NetUpArrow.Foreground = _skinText;
+            else { NetDnArrow.Foreground = new SolidColorBrush(Color.FromRgb(0x64, 0xD2, 0xFF)); NetUpArrow.Foreground = new SolidColorBrush(Color.FromRgb(0x30, 0xD1, 0x58)); }
         }
         else
         {
             _skinText = null;
             Shadow.Background = new RadialGradientBrush(new GradientStopCollection { new(Color.FromArgb(0x66, 0, 0, 0), 0.55), new(Color.FromArgb(0, 0, 0, 0), 1) });
             foreach (var t in new[] { NetDnVal, NetUpVal }) t.Foreground = new SolidColorBrush(Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF));
+            NetDnArrow.Foreground = new SolidColorBrush(Color.FromRgb(0x64, 0xD2, 0xFF)); NetUpArrow.Foreground = new SolidColorBrush(Color.FromRgb(0x30, 0xD1, 0x58));
         }
         CompactBadge.Foreground = _skinText ?? _accent;
+        ApplyAmbience();
         _cstyle = (CompactStyle)(-1);
         ApplyCompactStyle();
         ApplyPillChrome(_mode == IslandMode.Compact);
         UpdateSkinParts();
         Transition(_mode);
+    }
+
+    /// <summary>Saves a picture of the island as it is now (for checking looks without a screenshot of the desktop).</summary>
+    public string SaveSnapshot(string path)
+    {
+        double k = 2;
+        var pill = Pill;
+        int w = (int)Math.Ceiling((pill.ActualWidth + 60) * k), h = (int)Math.Ceiling((pill.ActualHeight + 40) * k);
+        var dv = new DrawingVisual();
+        using (var dc = dv.RenderOpen())
+        {
+            dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x1E, 0x2A, 0x4A)), null, new Rect(0, 0, w / k, h / k));
+            dc.DrawRectangle(new VisualBrush(pill) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }, null,
+                new Rect(30, 20, pill.ActualWidth, pill.ActualHeight));
+        }
+        var bmp = new RenderTargetBitmap(w, h, 96 * k, 96 * k, PixelFormats.Pbgra32);
+        bmp.Render(dv);
+        var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(bmp));
+        using var f = System.IO.File.Create(path); enc.Save(f);
+        return path;
     }
 
     /// <summary>Preview a skin without saving it (tray > Widgets > Preview island skins).</summary>
@@ -856,7 +889,21 @@ public partial class IslandWindow : Window, IIslandPresenter
         SkinRingGlyph.Text = _info.IsPlaying ? "\uE769" : "\uE768";
         if (Math.Abs(p - _ringShown) < 0.003) return;
         _ringShown = p;
-        SkinRingArc.Data = RingArc(new Point(12, 12), 10.9, Math.Max(0.02, p));
+        SkinRingArc.Data = RingArc(new Point(12, 12), _skinSpec?.Ticks == true ? 7.5 : 10.9, Math.Max(0.02, p));
+    }
+
+    private static System.Windows.Media.Geometry DialTicks(Point c, double r0, double r1, int count)
+    {
+        var g = new StreamGeometry();
+        using (var ctx = g.Open())
+            for (int i = 0; i < count; i++)
+            {
+                double a = Math.PI * 2 * i / count, inner = i % 5 == 0 ? r0 - 0.8 : r0;
+                ctx.BeginFigure(new Point(c.X + inner * Math.Cos(a), c.Y + inner * Math.Sin(a)), false, false);
+                ctx.LineTo(new Point(c.X + r1 * Math.Cos(a), c.Y + r1 * Math.Sin(a)), true, false);
+            }
+        g.Freeze();
+        return g;
     }
 
     // ------------------------------------------------------------------ morphing UI
@@ -1376,7 +1423,8 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void ApplyAmbience()
     {
         var dur = TimeSpan.FromSeconds(2);
-        if (!_s.Ambience) { AmbienceGlow.BeginAnimation(OpacityProperty, new DoubleAnimation(0, dur)); return; }
+        // a skin brings its own finish: no time-of-day tint on top of it
+        if (!_s.Ambience || _skinSpec != null) { AmbienceGlow.BeginAnimation(OpacityProperty, new DoubleAnimation(0, dur)); return; }
         var t = Ambience.At(DateTime.Now);
         var c = Color.FromArgb(0x48, (byte)(t.Argb >> 16), (byte)(t.Argb >> 8), (byte)t.Argb);
         AmbA.BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(c, dur));

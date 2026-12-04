@@ -748,6 +748,9 @@ public sealed class SettingsWindow : Window
         Section("Smart features", "", "When the island opens by itself, notifications and battery-friendly behaviour.");
         Toggle("Gaming center (notices your games: ping, temperatures and GPU load while you play, a heat warning, and a report when you quit)", () => _s.GameCenter, v => _s.GameCenter = v);
         Toggle("Boost while gaming (Windows' High performance power plan while a game runs; your own plan comes back when you quit)", () => _s.GameBoost, v => _s.GameBoost = v);
+        Toggle("Who's eating the internet (when your ping jumps in a game: which app is downloading - Steam, Windows Update... - or whether it's your home network or the internet; Ctrl+Alt+P pauses it until you quit)", () => _s.NetHogAlerts, v => _s.NetHogAlerts = v);
+        Toggle("Pause downloaders by themselves while I play (Steam, Epic, torrents, OneDrive...; never the launcher your game needs; they carry on afterwards)", () => _s.AutoPauseDownloads, v => _s.AutoPauseDownloads = v);
+        Toggle("Important game alerts over fullscreen games (ping and heat; a few seconds, never takes the focus)", () => _s.GameAlertsOverGames, v => _s.GameAlertsOverGames = v);
         Toggle("Island IQ (learns which cards you open and which you ignore: what opens, what only glances, what just drops in, how long it stays, which button comes first; kept on this PC)", () => _s.IslandIQ, v => _s.IslandIQ = v);
         var learned = IslandIQ.Current?.Explain() ?? new List<string>();
         Note(learned.Count > 0 ? "Island IQ has learned:\n" + string.Join("\n", learned) : "Island IQ is still learning - it needs a few cards from each app first.");

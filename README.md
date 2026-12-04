@@ -232,3 +232,15 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
   the next matches of every followed competition, headlines; *Season → calendar* puts every coming match (with a reminder) into your
   calendar app; *Live stats* during a match; a match-day card two hours before kick-off; when your team scores, the GOAL banner and
   the confetti are in your team's colours (gold for an all-white kit).
+
+## v1.6 — Who's eating the internet, Tech Minimalist skin
+
+- **Who's eating the internet**: during a game, when your ping jumps (twice the usual and 40 ms more) or something downloads hard,
+  the island says why - "Steam is downloading · 8 MB/s", "Windows Update is downloading", "not from this PC: your router answers
+  slowly - another device at home", or "from the internet or the game server". Steam, Epic, EA app, Battle.net, Ubisoft, torrents,
+  OneDrive, Dropbox, IDM... can be paused until you quit the game (*Pause till I quit* or **Ctrl+Alt+P** from inside the game); they
+  carry on by themselves afterwards (also if the island closes). The launcher your game needs is never paused. The card shows for a
+  few seconds even over a fullscreen game, without taking the focus. Per-app usage comes from Windows' own data-usage monitor (no
+  administrator rights). Tray > Widgets > Who's using the internet looks at any time.
+- **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
+  around the play / pause ring. Midnight now pairs with it.
