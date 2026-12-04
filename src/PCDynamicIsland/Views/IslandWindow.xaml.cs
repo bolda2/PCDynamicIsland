@@ -867,6 +867,17 @@ public partial class IslandWindow : Window, IIslandPresenter
         return path;
     }
 
+    /// <summary>Brings the song card's time and progress bar up to date now (the reel recorder calls it every frame: while it
+    /// records, the card's own low-priority timer may not get a turn).</summary>
+    public void RefreshProgress() => UpdateProgress();
+
+    /// <summary>Where the pill is right now in the window (the island's size setting included, as it is drawn), for the reel recorder.</summary>
+    public Rect PillBounds()
+    {
+        try { return Pill.TransformToAncestor(this).TransformBounds(new Rect(Pill.RenderSize)); }
+        catch { return Rect.Empty; }
+    }
+
     /// <summary>Preview a skin without saving it (tray > Widgets > Preview island skins).</summary>
     public void PreviewSkin(int? mode) { _previewSkin = mode; ApplySkin(); }
     private int? _previewSkin;

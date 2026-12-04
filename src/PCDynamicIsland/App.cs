@@ -902,6 +902,7 @@ public sealed class App : Application
     private bool _netChipOn;
     private void SetNetChip(NetworkSpeed? n)
     {
+        if (_studio) return;                         // recording the reel: no live network numbers in the pill
         var chip = CompactChips.Network(n, _s.NetworkLiveChip, _s.NetChipSmart, _netChipOn);
         _netChipOn = chip != null;
         _island.SetCompactNetwork(chip);
@@ -1520,21 +1521,26 @@ public sealed class App : Application
     {
         if (_studio) return;
         _studio = true;
-        string dir = System.IO.Path.Combine(Logger.Dir, "reel");
-        var oldPos = _s.Position; bool oldDock = _s.DockToTop;
+        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "PCDynamicIsland-reel");
+        var oldPos = _s.Position; bool oldDock = _s.DockToTop; double oldScale = _s.IslandScale;
         var oldBands = _island.BandsProvider; var oldPeak = _island.PeakProvider;
         var clock = System.Diagnostics.Stopwatch.StartNew();
         double Now() => clock.Elapsed.TotalSeconds - _reelT0;
         async System.Threading.Tasks.Task At(double sec) { double w = sec - Now(); if (w > 0) await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(w)); }
+        // a card stays until the next one takes its place: cards inside a scene morph straight into each other,
+        // and the island only goes back to its small pill between scenes, with time to settle
+        void Card(IslandRequest r) => _mgr.Show(r with { Seconds = 12 }, false);
+        void Rest() { _mgr.Show(null, false); _island.Collapse(); }
         try
         {
             Logger.Info("Reel: setting up");
-            _s.Position = IslandPosition.TopCenter; _s.DockToTop = false;
+            _s.Position = IslandPosition.TopCenter; _s.DockToTop = false; _s.IslandScale = 1.0;     // the island at its own size: sharp at any zoom
             _island.ApplySettings();
             _island.SetShown(true);
             _island.SetPrivacy(false, false, "", "");
             _island.SetCompactBadge(null); _island.SetCompactBadgeIcon(null); _island.SetBubble(null, null, null);
-            _mgr.Show(null, false); _island.Collapse();
+            _island.SetCompactNetwork(null);
+            Rest();
             // the reel's own music: 120 beats a minute, a kick on every beat and hats in between (the soundtrack is made to match)
             _reelT0 = clock.Elapsed.TotalSeconds;
             _island.BandsProvider = n => ReelBands(Now(), n);
@@ -1548,57 +1554,55 @@ public sealed class App : Application
             var goal = ReelGoal();
             _mgr.Show(goal, false);
             await System.Threading.Tasks.Task.Delay(2200);
-            _mgr.Show(null, false); _island.Collapse();
+            Rest();
             await System.Threading.Tasks.Task.Delay(1800);
 
             _reelT0 = clock.Elapsed.TotalSeconds;
             _island.UpdateMedia(Fake(), force: true);
-            var rec = new IslandRecorder((FrameworkElement)_island.Content, dir, ReelLength, 30, 2.9,
-                _ => string.Join(" ", (_lights.Show.Grid(_lights.Now, 16, 5) ?? Array.Empty<Rgb>()).Select(c => c.ToString())));
+            var rec = new IslandRecorder((FrameworkElement)_island.Content, dir, ReelLength, 2.5, () => _island.PillBounds(),
+                _ => string.Join(" ", (_lights.Show.Grid(_lights.Now, 16, 5) ?? Array.Empty<Rgb>()).Select(c => c.ToString())),
+                () => _island.RefreshProgress());
             var done = rec.Start();
             Logger.Info("Reel: recording");
             var (m, fin) = ReelMatch();
 
-            await At(3.5);
-            _mgr.Show(new IslandRequest(IslandKind.Track, 1, "track:reel", 3.8, "Neon Nights", "Studio Session"), false);
-            await At(7.5);
-            _mgr.Show(goal with { Seconds = 4.3 }, false);
-            _lights.Trigger(LightCue.Goal, LightShow.GoalColors(0xFFFFFFFF));
-            // the cards: yellow, then red, rising on the keys
+            // the song
+            await At(3.5); _mgr.Show(new IslandRequest(IslandKind.Track, 1, "track:reel", 12, "Neon Nights", "Studio Session"), false);
+            await At(7.0); Rest();
+            // the match: goal, yellow, red, penalty, full time - one card morphing into the next
+            await At(7.5); Card(goal); _lights.Trigger(LightCue.Goal, LightShow.GoalColors(0xFFFFFFFF));
             await At(12.0);
-            _mgr.Show(MoreCards.MatchUpdate(new MatchChange(m with { Clock = "89'" }, "yellow", Card: new CardInfo("Gavi", "89'", false))) with { Seconds = 1.5 }, false);
+            Card(MoreCards.MatchUpdate(new MatchChange(m with { Clock = "89'" }, "yellow", Card: new CardInfo("Gavi", "89'", false))));
             _lights.Trigger(LightCue.YellowCard);
             await At(13.5);
-            _mgr.Show(MoreCards.MatchUpdate(new MatchChange(m with { Clock = "90'+1'" }, "red", Card: new CardInfo("Araújo", "90'+1'", false))) with { Seconds = 1.9 }, false);
+            Card(MoreCards.MatchUpdate(new MatchChange(m with { Clock = "90'+1'" }, "red", Card: new CardInfo("Araújo", "90'+1'", false))));
             _lights.Trigger(LightCue.RedCard);
-            // a penalty: the spot beats, the shot, the net in the team's colours
             await At(15.5);
             var pen = MoreCards.Goal(m with { HomeScore = 3, Clock = "90'+3'" }, new GoalInfo("Kylian Mbappé", "90'+3'", true, false, true));
-            _mgr.Show(pen with { Seconds = 3.9, Match = pen.Match! with { Tag = "mine" } }, false);
+            Card(pen with { Match = pen.Match! with { Tag = "mine" } });
             _lights.Trigger(LightCue.Penalty, 1, LightShow.GoalColors(0xFFFFFFFF));
-            // full time: a win waves the team's colours
             await At(19.5);
-            _mgr.Show(MoreCards.MatchUpdate(new MatchChange(fin, "fulltime")) with { Seconds = 2.9 }, false);
+            Card(MoreCards.MatchUpdate(new MatchChange(fin, "fulltime")));
             _lights.Trigger(LightCue.FullTime, 1, LightShow.GoalColors(0xFFFFFFFF));
-            await At(22.45);
-            _mgr.Show(null, false); _island.Collapse();
+            await At(22.0); Rest();
+            // a message, then who's eating the internet (the message morphs into the alert)
             await At(22.6);
-            var msg = new IslandRequest(IslandKind.Notification, 2, "n:WhatsApp|Omar|reel", 3.2, "Omar", "جاي الماتش النهارده", Glyph: "",
-                Tint: Color.FromRgb(0x30, 0xD1, 0x58), Motion: "slide");
-            _mgr.Show(msg, false);
+            Card(new IslandRequest(IslandKind.Notification, 2, "n:WhatsApp|Omar|reel", 4, "Omar", "جاي الماتش النهارده", Glyph: "",
+                Tint: Color.FromRgb(0x30, 0xD1, 0x58), Motion: "slide"));
             _lights.Trigger(LightCue.Notice, new Rgb(0x30, 0xD1, 0x58));
             await At(26.0);
             var hog = new HogVerdict(HogKind.App, "steam", "Steam", 8.4 * 1024 * 1024, true, "", Array.Empty<int>(), Ping: 142, Usual: 38);
-            _mgr.Show(HogCard(hog, true, false) with { Seconds = 3.4, OnAction1 = null }, false);
+            Card(HogCard(hog, true, false) with { OnAction1 = null });
             _lights.Trigger(LightCue.Alert);
             await At(29.5);
-            _mgr.Show(new IslandRequest(IslandKind.Summary, 3, "hogpaused:reel", 2.3, "Steam paused", "It carries on by itself when you quit the game",
-                Glyph: "", Action1: "Resume", Motion: "check"), false);
+            Card(new IslandRequest(IslandKind.Summary, 3, "hogpaused:reel", 4, "Steam paused", "It carries on by itself when you quit the game",
+                Glyph: "", Action1: "Resume", Motion: "check"));
             _lights.Trigger(LightCue.Success);
+            await At(31.4); Rest();
             // the control center: turning the volume up fills the keys like the slider
             await At(32.0);
             var cs = new ControlState(0.35, false, "Speakers", 70, true, "Home", true, false, "", false);
-            _mgr.Show(new IslandRequest(IslandKind.Control, 3, "control:reel", 3.9, Control: cs), false);
+            Card(new IslandRequest(IslandKind.Control, 3, "control:reel", 4, Control: cs));
             for (int i = 1; i <= 10; i++)
             {
                 await At(32.7 + i * 0.17);
@@ -1606,8 +1610,7 @@ public sealed class App : Application
                 _island.RefreshControl(cs with { Volume = vol });
                 _lights.Trigger(LightCue.Level, vol, Rgb.FromArgb(_island.AccentArgb));
             }
-            await At(36.0);
-            _mgr.Show(null, false); _island.Collapse();
+            await At(35.9); Rest();
             int frames = await done;
             Logger.Info($"Reel: done, {frames} frames");
         }
@@ -1616,13 +1619,14 @@ public sealed class App : Application
         {
             _island.BandsProvider = oldBands; _island.PeakProvider = oldPeak;
             _island.PreviewSkin(null);
-            _s.Position = oldPos; _s.DockToTop = oldDock;
+            _s.Position = oldPos; _s.DockToTop = oldDock; _s.IslandScale = oldScale;
             _island.ApplySettings();
             _s.Save();                                   // in case anything saved the settings while the reel ran
-            _mgr.Show(null, false); _island.Collapse();
+            Rest();
             _island.UpdateMedia(_lastMedia, force: true);
             _studio = false;
             _island.SetPrivacy(_privMic && _s.PrivacyIndicator, _privCam && _s.PrivacyIndicator, "", "");
+            SetNetChip(_speed);
             UpdateBadge(); UpdateVisibility();
         }
     }

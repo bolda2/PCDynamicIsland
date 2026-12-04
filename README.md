@@ -1,8 +1,17 @@
-# PC Dynamic Island (Windows 11)
+# PC Dynamic Island (Windows 10 / 11)
 
-A floating, always-on-top "Dynamic Island" for Windows 11: Spotify now-playing with controls, album-colour theming, a mini visualizer, system-volume and audio-device popups, custom notifications, fullscreen-game hiding, tray icon and start-with-Windows.
+<p align="center">
+  <a href="docs/media/PCDynamicIsland-reel.mp4"><img src="docs/media/reel-preview.webp" width="360" alt="PC Dynamic Island - the promo reel"></a>
+  <br>
+  <b><a href="docs/media/PCDynamicIsland-reel.mp4">▶ Watch the reel with sound</a></b> · 39 s · 1080×1920 · 60 fps
+</p>
 
-> **Status: source code complete for Phases 1-6, NOT yet compiled or run on Windows.** See `PROJECT_HANDOFF.md` for exact status and `docs/TESTING_CHECKLIST.md` for the tests you need to run.
+A floating "Dynamic Island" for Windows: your music with a live wave, live football (goals, yellow and red cards, penalties, full
+time), notifications that drop in, a control center you pull down, a gaming center that tells you who's eating the internet, and
+your keyboard, mouse and PC lighting up with every moment (OpenRGB / Logitech G HUB). Free and open source.
+
+**Download:** the latest release is on the [Releases page](https://github.com/bolda2/PCDynamicIsland/releases/latest) - it updates
+itself after that.
 
 ## Install / build (no coding needed)
 1. Install the .NET 8 SDK: `winget install Microsoft.DotNet.SDK.8`

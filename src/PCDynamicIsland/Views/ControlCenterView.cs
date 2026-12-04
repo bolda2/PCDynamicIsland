@@ -200,12 +200,19 @@ public sealed class PillSlider : FrameworkElement
             dc.Pop();
         }
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-        bool onFill = fw > 34 && _value > 0.001;
-        var ic = new FormattedText(Glyph, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, _icon, 15, onFill ? Dark : Brushes.White, dpi);
-        dc.DrawText(ic, new Point(14, (h - ic.Height) / 2));
-        string label = _note ?? $"{Math.Round(_value * 100)}%";
-        bool labelOnFill = fw > w - 50;
-        var t = new FormattedText(label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, _text, _note != null ? 11 : 12.5, labelOnFill ? Dark : Brushes.White, dpi);
-        dc.DrawText(t, new Point(w - t.Width - 14, (h - t.Height) / 2));
+        // the icon and the percentage are dark where the white fill is under them and white elsewhere, split exactly at the
+        // fill's edge, so they read at every level (a label half on the fill flips colour half way, like on a phone)
+        double edge = _value > 0.001 ? fw : 0;
+        void Split(string text, Typeface face, double size, Point at)
+        {
+            var white = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, Brushes.White, dpi);
+            var dark = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, Dark, dpi);
+            if (at.X == double.MinValue) at = new Point(w - white.Width - 14, (h - white.Height) / 2);
+            else at = new Point(at.X, (h - white.Height) / 2);
+            if (edge > at.X) { dc.PushClip(new RectangleGeometry(new Rect(0, 0, edge, h))); dc.DrawText(dark, at); dc.Pop(); }
+            if (edge < at.X + white.Width) { dc.PushClip(new RectangleGeometry(new Rect(edge, 0, Math.Max(0, w - edge), h))); dc.DrawText(white, at); dc.Pop(); }
+        }
+        Split(Glyph, _icon, 15, new Point(14, 0));
+        Split(_note ?? $"{Math.Round(_value * 100)}%", _text, _note != null ? 11 : 12.5, new Point(double.MinValue, 0));
     }
 }

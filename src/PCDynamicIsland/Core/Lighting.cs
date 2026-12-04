@@ -231,7 +231,7 @@ public sealed class LightShow
                     double beat = t % 0.8;
                     double heart = Math.Exp(-Math.Pow((beat - 0.05) / 0.06, 2)) + 0.7 * Math.Exp(-Math.Pow((beat - 0.27) / 0.06, 2));
                     double r = Math.Sqrt(Math.Pow((x - sx) * 1.0, 2) + Math.Pow((y - sy) * 0.45, 2));
-                    double spot = Math.Exp(-Math.Pow(r / (0.05 + 0.025 * heart), 2));
+                    double spot = Math.Exp(-Math.Pow(r / (0.065 + 0.035 * heart), 2));
                     return white.Scale(Math.Max(0.04, spot * (0.45 + 0.55 * heart)));
                 }
                 if (t < 2.0)
