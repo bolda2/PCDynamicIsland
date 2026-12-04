@@ -97,6 +97,15 @@ public partial class IslandWindow : Window, IIslandPresenter
     public Func<int, float[]?>? BandsProvider { get; set; }
     /// <summary>Raised when the visualizer starts / stops needing live bands (the analyzer listens only while it does).</summary>
     public event Action<bool>? SpectrumWanted;
+    /// <summary>A notification card opened (its colour), for the RGB lights.</summary>
+    public event Action<Color>? NoticeShown;
+    private volatile uint _accentArgb = 0xFF5AC8FA;
+    private volatile float _bass = -1;
+    private long _bassTick;
+    /// <summary>The island's accent (the album colour while music plays), readable from any thread.</summary>
+    public uint AccentArgb => _accentArgb;
+    /// <summary>The music's bass 0..1 as the island last measured it, or -1 when it isn't measuring (any thread).</summary>
+    public float Bass => Environment.TickCount64 - System.Threading.Interlocked.Read(ref _bassTick) < 400 ? _bass : -1;
     private double _beat;
     /// <summary>Per-app audio level for a media source (see AppSettings.PerAppVisualizer); null result = use PeakProvider.</summary>
     public Func<MediaSource, float>? AppPeakProvider { get; set; }
@@ -708,7 +717,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         }
         PlayOpenEffect(r);
         PlayContentEntrance();
-        if (r.Kind == IslandKind.Notification) Glow(r.Tint ?? _accent.Color, GlowKind.Flash);
+        if (r.Kind == IslandKind.Notification) { NoticeShown?.Invoke(r.Tint ?? _accent.Color); Glow(r.Tint ?? _accent.Color, GlowKind.Flash); }
     }
 
     /// <summary>Card content arrives in a little sequence: the icon pops, then title, subtitle, details and buttons slide in one
@@ -2136,6 +2145,8 @@ public partial class IslandWindow : Window, IIslandPresenter
         float[]? bands = null;
         if (_info.IsPlaying && _s.SpectrumVisualizer) { try { bands = BandsProvider?.Invoke(4); } catch { } }
         if (bands != null && bands.Any(b => b > 0.01f)) viz.StepBands(bands, st, dt); else viz.Step(peak, st, dt);
+        var ac = _accent.Color; _accentArgb = 0xFF000000u | ((uint)ac.R << 16) | ((uint)ac.G << 8) | ac.B;
+        if (_info.IsPlaying && (bands != null || peak >= 0)) { _bass = bands != null ? bands[0] : Math.Min(1, peak * 1.4f); System.Threading.Interlocked.Exchange(ref _bassTick, Environment.TickCount64); }
         if (SkinWaveView.Visibility == Visibility.Visible)
         {
             var wb = bands != null && bands.Any(b => b > 0.01f) ? bands : peak >= 0 ? new[] { peak * 1.6f, peak * 1.2f, peak, peak * 0.8f } : null;

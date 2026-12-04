@@ -96,10 +96,12 @@ public static class MoreCards
             "halftime" => "Half-time",
             "fulltime" => "Full-time",
             "red" when c.Card != null => $"Red card · {c.Card.Player} {c.Card.Minute}".Trim(),
+            "yellow" when c.Card != null => $"Yellow card · {c.Card.Player} {c.Card.Minute}".Trim(),
+            "penmiss" when c.Card != null => $"Penalty missed · {c.Card.Player} {c.Card.Minute}".Trim(),
             _ => m.Status
         };
-        string headline = c.Kind switch { "kickoff" => "KICK-OFF", "halftime" => "HALF-TIME", "fulltime" => "FULL-TIME", "red" => "RED CARD", _ => m.Status.ToUpperInvariant() };
-        string detail = c.Kind == "red" && c.Card != null ? $"{c.Card.Player} {c.Card.Minute} · {(c.Card.ForHome ? m.Home : m.Away)}".Trim()
+        string headline = c.Kind switch { "kickoff" => "KICK-OFF", "halftime" => "HALF-TIME", "fulltime" => "FULL-TIME", "red" => "RED CARD", "yellow" => "YELLOW CARD", "penmiss" => "PENALTY MISSED", _ => m.Status.ToUpperInvariant() };
+        string detail = c.Kind is "red" or "yellow" or "penmiss" && c.Card != null ? $"{c.Card.Player} {c.Card.Minute} · {(c.Card.ForHome ? m.Home : m.Away)}".Trim()
             : c.Kind is "halftime" or "fulltime" ? string.Join("   ", new[] { MatchViewLayout.Scorers(m, true), MatchViewLayout.Scorers(m, false) }.Where(x => x.Length > 0))
             : $"{m.Home} v {m.Away}";
         if (detail.Length == 0) detail = $"{m.Home} v {m.Away}";

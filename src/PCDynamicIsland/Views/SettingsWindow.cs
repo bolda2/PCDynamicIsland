@@ -53,6 +53,10 @@ public sealed class SettingsWindow : Window
     private StackPanel _section = null!;
     private Color _accent;
 
+    /// <summary>RGB lighting: which devices are connected, and a test run (set by the app).</summary>
+    public static Func<string>? LightsStatus;
+    public static Action? TestLights;
+
     public SettingsWindow(AppSettings s, EventBus bus)
     {
         _s = s; _bus = bus;
@@ -743,6 +747,15 @@ public sealed class SettingsWindow : Window
         Toggle("Headphones notifications (low battery, connect / disconnect)", () => _s.HeadsetBatteryNotifications, v => _s.HeadsetBatteryNotifications = v);
         Toggle("Connect animation (when Bluetooth headphones connect: a connect ring, then their battery if Windows reports it)", () => _s.HeadphonesCard, v => _s.HeadphonesCard = v);
         Slider("Headphones low battery at", 5, 50, 5, () => _s.HeadsetLowPercent, v => _s.HeadsetLowPercent = (int)v, "{0:0} %");
+
+        Group("RGB lighting");
+        Toggle("Light up my keyboard, mouse and PC (your team's moments: a goal sweeps its colours, a yellow or red card rises in the middle of the keys, a penalty beats on the spot then flies into the corner, full time waves for a win; a ping spike blinks red, heat breathes orange, a finished download sweeps green; your own lighting comes back after)", () => _s.RgbLighting, v => _s.RgbLighting = v);
+        Toggle("Volume and brightness fill the keys like a slider when you change them", () => _s.RgbVolume, v => _s.RgbVolume = v);
+        Toggle("Lights breathe with the music (album colour, with the bass; not while you play a game)", () => _s.RgbMusic, v => _s.RgbMusic = v);
+        Toggle("Notifications flash their app's colour (never at quiet hours)", () => _s.RgbNotifications, v => _s.RgbNotifications = v);
+        Note(LightsStatus?.Invoke() ?? "");
+        Note("Works with OpenRGB (free, almost every brand: motherboard, RAM, graphics card, keyboards, mice, strips) - open it, turn on SDK Server (port 6742), and let it start with Windows. Logitech devices also work through G HUB (Settings > \"Allow games and applications to control my lighting\").");
+        Button("Test the lights", () => TestLights?.Invoke(), false);
 
         // ---------------- Smart features
         Section("Smart features", "", "When the island opens by itself, notifications and battery-friendly behaviour.");

@@ -42,8 +42,11 @@ public sealed record CardInfo(string Player, string Minute, bool ForHome);
 
 public sealed record FootballMatch(string Id, string LeagueId, string Home, string HomeTag, uint HomeArgb, int HomeScore,
     string Away, string AwayTag, uint AwayArgb, int AwayScore, string State, string StatusName, string Clock, string Detail,
-    DateTime StartUtc, IReadOnlyList<GoalInfo> Goals, IReadOnlyList<CardInfo> RedCards, string HomeId = "", string AwayId = "")
+    DateTime StartUtc, IReadOnlyList<GoalInfo> Goals, IReadOnlyList<CardInfo> RedCards, string HomeId = "", string AwayId = "",
+    IReadOnlyList<CardInfo>? YellowCards = null, IReadOnlyList<CardInfo>? MissedPenalties = null)
 {
+    public IReadOnlyList<CardInfo> Yellows => YellowCards ?? Array.Empty<CardInfo>();
+    public IReadOnlyList<CardInfo> PenaltyMisses => MissedPenalties ?? Array.Empty<CardInfo>();
     /// <summary>Team crest (ESPN CDN, 500 px); empty without a team id.</summary>
     public static string LogoUrl(string teamId) => teamId.Length > 0 && teamId.All(char.IsDigit) ? $"https://a.espncdn.com/i/teamlogos/soccer/500/{teamId}.png" : "";
     public bool Live => State == "in";
@@ -54,7 +57,7 @@ public sealed record FootballMatch(string Id, string LeagueId, string Home, stri
     public string Status => Live ? (HalfTime ? "HT" : Clock) : Finished ? "FT" : StartUtc.ToLocalTime().ToString("ddd HH:mm", CultureInfo.InvariantCulture);
 }
 
-/// <summary>Kind: kickoff | goal | red | halftime | fulltime.</summary>
+/// <summary>Kind: kickoff | goal | yellow | red | penmiss | halftime | fulltime.</summary>
 public sealed record MatchChange(FootballMatch Match, string Kind, GoalInfo? Goal = null, CardInfo? Card = null);
 
 /// <summary>One line of the full-time stats: "Possession 59 | 41". <paramref name="Percent"/> = the values are percentages.</summary>
@@ -82,7 +85,7 @@ public static class Football
                 var st = c.TryGetProperty("status", out var s1) ? s1 : e.GetProperty("status");
                 var type = st.GetProperty("type");
                 string homeId = Str(home.Value.GetProperty("team"), "id");
-                var goals = new List<GoalInfo>(); var reds = new List<CardInfo>();
+                var goals = new List<GoalInfo>(); var reds = new List<CardInfo>(); var yellows = new List<CardInfo>(); var misses = new List<CardInfo>();
                 if (c.TryGetProperty("details", out var det) && det.ValueKind == JsonValueKind.Array)
                     foreach (var d in det.EnumerateArray())
                     {
@@ -97,15 +100,20 @@ public static class Football
                             // ESPN credits an own goal to the team that benefits
                             goals.Add(new GoalInfo(who, minute, forHome, Bool(d, "ownGoal"), Bool(d, "penaltyKick"), athId));
                         }
-                        else if (text.Contains("Red Card", StringComparison.OrdinalIgnoreCase))
+                        else if (text.Contains("Red Card", StringComparison.OrdinalIgnoreCase) || Bool(d, "redCard"))
                             reds.Add(new CardInfo(who, minute, forHome));
+                        else if (text.Contains("Yellow Card", StringComparison.OrdinalIgnoreCase) || Bool(d, "yellowCard"))
+                            yellows.Add(new CardInfo(who, minute, forHome));
+                        else if (text.Contains("Penalty", StringComparison.OrdinalIgnoreCase)
+                                 && (text.Contains("Miss", StringComparison.OrdinalIgnoreCase) || text.Contains("Saved", StringComparison.OrdinalIgnoreCase)))
+                            misses.Add(new CardInfo(who, minute, forHome));
                     }
                 DateTime.TryParse(Str(e, "date"), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var start);
                 res.Add(new FootballMatch(Str(e, "id"), leagueId,
                     TeamName(home.Value), Tag(home.Value), Color(home.Value), Score(home.Value),
                     TeamName(away.Value), Tag(away.Value), Color(away.Value), Score(away.Value),
                     Str(type, "state"), Str(type, "name"), Str(st, "displayClock"), Str(type, "shortDetail"),
-                    start, goals, reds, homeId, Str(away.Value.GetProperty("team"), "id")));
+                    start, goals, reds, homeId, Str(away.Value.GetProperty("team"), "id"), yellows, misses));
             }
             catch (Exception) { /* one malformed event must not hide the others */ }
         }
@@ -144,7 +152,9 @@ public static class Football
         for (int i = old.Goals.Count; i < now.Goals.Count; i++) res.Add(new MatchChange(now, "goal", now.Goals[i]));
         if (now.Goals.Count == old.Goals.Count && now.HomeScore + now.AwayScore > old.HomeScore + old.AwayScore)
             res.Add(new MatchChange(now, "goal", new GoalInfo("", now.Clock, now.HomeScore > old.HomeScore, false, false)));   // score moved before the details did
+        for (int i = old.Yellows.Count; i < now.Yellows.Count; i++) res.Add(new MatchChange(now, "yellow", Card: now.Yellows[i]));
         for (int i = old.RedCards.Count; i < now.RedCards.Count; i++) res.Add(new MatchChange(now, "red", Card: now.RedCards[i]));
+        for (int i = old.PenaltyMisses.Count; i < now.PenaltyMisses.Count; i++) res.Add(new MatchChange(now, "penmiss", Card: now.PenaltyMisses[i]));
         if (!old.HalfTime && now.HalfTime) res.Add(new MatchChange(now, "halftime"));
         if (old.State == "in" && now.State == "post") res.Add(new MatchChange(now, "fulltime"));
         return res;

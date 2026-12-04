@@ -244,3 +244,25 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
   administrator rights). Tray > Widgets > Who's using the internet looks at any time.
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
+
+## v1.7 — the island on your RGB lights, yellow cards and penalties, a promo reel
+
+- **RGB lighting**: the island's moments light up your keyboard, mouse and PC, then your own lighting comes back. It talks to
+  **OpenRGB** (free; almost every brand: motherboard, RAM, graphics card, keyboards, mice, strips - open it and turn on *SDK Server*,
+  port 6742) and to **Logitech G HUB** (its own lighting SDK, nothing bundled). Keyboards report their key grid, so the moments have
+  shapes:
+  - a **goal** of your team sweeps its colours diagonally across the keys (a white kit gets gold);
+  - a **yellow or red card** rises into the middle of the keyboard like the referee holding it up, and flashes twice;
+  - a **penalty**: the spot beats like a heart, the shot flies into the top corner, then the keys flood with your team's colours
+    (a miss just puffs at the corner);
+  - **full time**: a win waves your team's colours, a draw breathes white, a loss lets the light down like a curtain;
+  - **volume / brightness** changes fill the keys like a slider; a notification flashes its app's colour once (never at quiet
+    hours); a ping spike blinks red twice; heat breathes orange; a finished download sweeps green;
+  - **music** breathes with the bass in the album's colour (not during games or calls).
+  Settings > Devices > RGB lighting has the switches and *Test the lights*. Windows' own Dynamic Lighting isn't used: it only lets
+  an app drive the lights from the background when the app is installed as a signed package.
+- **Yellow cards and missed penalties** are now read from the live scoreboard (yellow cards only from your team's matches).
+- **Fixed**: some symbols showed as garbled text (`Â·`, `Â°`, `âš½`) in a few cards and the live match bubble.
+- **Promo reel recorder** (tray command `reel`): plays a scripted tour on the island and records the island itself - never the
+  screen behind it - as transparent frames, with the RGB colours of every frame; your real music, notifications and badges are
+  held back while it records.

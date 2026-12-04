@@ -447,18 +447,19 @@ public sealed class MatchBoard : FrameworkElement
     {
         double k = OutCubic(P(0.45, 0.45));
         if (k <= 0) return;
-        uint chip = v.Tag switch { "kickoff" => 0xFF30D158, "halftime" => 0xFFFF9F0A, "fulltime" => 0xFFE5E5EA, "red" => 0xFFFF3B30, _ => v.League.Argb };
+        uint chip = v.Tag switch { "kickoff" => 0xFF30D158, "halftime" => 0xFFFF9F0A, "fulltime" => 0xFFE5E5EA, "red" => 0xFFFF3B30, "yellow" => 0xFFFFD60A, "penmiss" => 0xFFFF9F0A, _ => v.League.Argb };
         double y = 58, x = 16 + (1 - k) * 20;
         dc.PushOpacity(k);
-        var lbl = Txt(v.Headline, 11, 800, chip == 0xFFE5E5EA ? 0xFF111111 : White);
-        double cw = lbl.WidthIncludingTrailingWhitespace + (v.Tag == "red" ? 34 : 20);
+        var lbl = Txt(v.Headline, 11, 800, chip is 0xFFE5E5EA or 0xFFFFD60A ? 0xFF111111 : White);
+        bool card = v.Tag is "red" or "yellow";
+        double cw = lbl.WidthIncludingTrailingWhitespace + (card ? 34 : 20);
         dc.DrawRoundedRectangle(B(chip), null, new Rect(x, y, cw, 24), 12, 12);
         double lx = x + 10;
-        if (v.Tag == "red")
+        if (card)
         {
             dc.PushTransform(new RotateTransform(-12, x + 15, y + 12));
-            dc.DrawRoundedRectangle(B(White), null, new Rect(x + 10, y + 5, 10, 14), 2, 2);
-            dc.DrawRoundedRectangle(B(0xFFD70015), null, new Rect(x + 11, y + 6, 8, 12), 1.5, 1.5);
+            dc.DrawRoundedRectangle(B(v.Tag == "red" ? White : 0xFF111111), null, new Rect(x + 10, y + 5, 10, 14), 2, 2);
+            dc.DrawRoundedRectangle(B(v.Tag == "red" ? 0xFFD70015 : 0xFFFFD60A), null, new Rect(x + 11, y + 6, 8, 12), 1.5, 1.5);
             dc.Pop();
             lx = x + 24;
         }
