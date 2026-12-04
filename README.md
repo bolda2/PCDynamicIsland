@@ -1,9 +1,10 @@
 # PC Dynamic Island (Windows 10 / 11)
 
 <p align="center">
-  <a href="https://github.com/bolda2/PCDynamicIsland/raw/main/docs/media/PCDynamicIsland-reel.mp4"><img src="docs/media/reel-preview.webp" width="360" alt="PC Dynamic Island - the promo reel"></a>
+  <a href="https://bolda2.github.io/PCDynamicIsland/"><img src="docs/media/reel-preview.webp" width="360" alt="PC Dynamic Island - the promo reel"></a>
   <br>
-  <b><a href="https://github.com/bolda2/PCDynamicIsland/raw/main/docs/media/PCDynamicIsland-reel.mp4">▶ The full reel with sound (MP4, 15 MB)</a></b> · 39 s · 1080×1920 · 60 fps
+  <b><a href="https://bolda2.github.io/PCDynamicIsland/">▶ Watch the reel with sound</a></b> (39 s, 60 fps) or
+  <a href="https://github.com/bolda2/PCDynamicIsland/raw/main/docs/media/PCDynamicIsland-reel.mp4">download the MP4</a>
 </p>
 
 A floating "Dynamic Island" for Windows: your music with a live wave, live football (goals, yellow and red cards, penalties, full

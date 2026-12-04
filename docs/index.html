@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PC Dynamic Island: جهازك… بقى عايش</title>
+<meta name="description" content="جزيرة صغيرة فوق شاشة ويندوز: أغانيك، الماتش لايف، الرسايل، ولوحة تحكم بتسحبها لتحت. ببلاش ومفتوح المصدر.">
+<meta name="theme-color" content="#0D1020">
+<meta property="og:type" content="video.other">
+<meta property="og:title" content="PC Dynamic Island: جهازك… بقى عايش">
+<meta property="og:description" content="جزيرة صغيرة فوق شاشة ويندوز: أغانيك، الماتش لايف، والكيبورد بينوّر معاك. شوف الريل بالصوت.">
+<meta property="og:url" content="https://bolda2.github.io/PCDynamicIsland/">
+<meta property="og:image" content="https://bolda2.github.io/PCDynamicIsland/media/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:video" content="https://bolda2.github.io/PCDynamicIsland/media/PCDynamicIsland-reel.mp4">
+<meta property="og:video:type" content="video/mp4">
+<meta property="og:video:width" content="1080">
+<meta property="og:video:height" content="1920">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://bolda2.github.io/PCDynamicIsland/media/og.jpg">
+<style>
+  :root {
+    --night: #0D1020;
+    --night-2: #151A33;
+    --pill: #000000;
+    --champagne: #E6D5B0;
+    --silver: #A7AFB7;
+    --text: #ECEEF4;
+    --muted: #9AA3B5;
+    --font: "Segoe UI", "SF Arabic", "Noto Sans Arabic", "Geeza Pro", Tahoma, system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--night); }
+  body {
+    margin: 0;
+    min-height: 100svh;
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 1.0625rem;
+    line-height: 1.75;
+    background:
+      radial-gradient(60rem 40rem at 70% -10%, #2A1F55 0%, transparent 60%),
+      radial-gradient(50rem 30rem at 10% 110%, #3A1430 0%, transparent 60%),
+      var(--night);
+    overflow-x: hidden;
+  }
+
+  main {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2rem;
+    max-width: 68rem;
+    margin: 0 auto;
+    padding: max(1.25rem, env(safe-area-inset-top)) 1.25rem 9rem;
+    align-items: center;
+  }
+
+  /* the player starts as the island's small black pill and opens into the reel, the way the island opens into a card */
+  .stage {
+    position: relative;
+    justify-self: center;
+    width: min(100%, calc(82svh * 0.5625));
+    aspect-ratio: 9 / 16;
+    border-radius: 2.25rem;
+    background: var(--pill);
+    box-shadow: 0 0 0 1px rgba(167, 175, 183, .28), 0 2.5rem 6rem -1.5rem rgba(0, 0, 0, .8);
+    clip-path: inset(0 0 0 0 round 2.25rem);
+    animation: open 1.05s cubic-bezier(.2, .8, .2, 1) .25s both;
+  }
+  @keyframes open {
+    0%   { clip-path: inset(1.4% calc(50% - 4.6rem) calc(100% - 1.4% - 2.3rem) calc(50% - 4.6rem) round 1.15rem); }
+    62%  { clip-path: inset(-0.6% -0.6% -0.6% -0.6% round 2.4rem); }
+    100% { clip-path: inset(0 0 0 0 round 2.25rem); }
+  }
+  .stage video {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    object-fit: cover;
+    background: var(--pill);
+  }
+
+  .sound {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 4.75rem;
+    margin: 0 auto;
+    width: max-content;
+    display: inline-flex;
+    align-items: center;
+    gap: .6rem;
+    padding: .7rem 1.25rem .7rem 1.1rem;
+    border: 1px solid rgba(167, 175, 183, .5);
+    border-radius: 999px;
+    background: rgba(0, 0, 0, .78);
+    color: var(--text);
+    font: 600 1.05rem/1 var(--font);
+    cursor: pointer;
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+  }
+  .sound[hidden] { display: none; }
+  .sound svg { width: 1.35rem; height: 1.35rem; flex: none; }
+  .sound .wave { stroke-dasharray: 2 3; animation: wave .9s linear infinite; }
+  @keyframes wave { to { stroke-dashoffset: -10; } }
+
+  .copy { max-width: 34rem; }
+  h1 {
+    margin: 0 0 .35em;
+    font-size: clamp(2.3rem, 6vw, 3.8rem);
+    line-height: 1.12;
+    text-wrap: balance;
+    font-weight: 800;
+    color: var(--champagne);
+  }
+  .copy p { margin: 0 0 1.1em; color: var(--text); }
+  .copy .quiet { color: var(--muted); font-size: .95rem; }
+
+  .actions { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1.75rem 0 1.25rem; }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: .55rem;
+    padding: .85rem 1.5rem;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 1.05rem;
+    text-decoration: none;
+    line-height: 1.2;
+  }
+  .btn.primary { background: var(--champagne); color: #111; }
+  .btn.primary:hover { background: #F1E4C6; }
+  .btn.ghost { background: var(--pill); color: var(--text); box-shadow: inset 0 0 0 1px rgba(167, 175, 183, .45); }
+  .btn.ghost:hover { box-shadow: inset 0 0 0 1px var(--silver); }
+  .btn svg { width: 1.15rem; height: 1.15rem; flex: none; }
+  a:focus-visible, button:focus-visible { outline: 3px solid var(--champagne); outline-offset: 3px; }
+  .name { direction: ltr; unicode-bidi: isolate; font-weight: 700; color: var(--text); }
+
+  /* the light under a keyboard: the page's bottom edge glows in the reel's colours */
+  .desk {
+    position: fixed;
+    inset: auto -10vw -4rem -10vw;
+    height: 11rem;
+    z-index: 0;
+    pointer-events: none;
+    background: linear-gradient(90deg, #7B5CFF, #FF2D78, #FFB81C, #FFD60A, #FF3B30, #30D158, #5AC8FA, #7B5CFF);
+    background-size: 300% 100%;
+    filter: blur(56px);
+    opacity: .42;
+    animation: lights 18s linear infinite;
+  }
+  @keyframes lights { to { background-position: 300% 0; } }
+
+  @media (min-width: 900px) {
+    main {
+      min-height: 100svh;
+      grid-template-columns: minmax(0, 1fr) minmax(18rem, 26rem);
+      gap: 5rem;
+      padding-block: 3rem 6rem;
+    }
+    .copy { grid-column: 1; grid-row: 1; }
+    .stage { grid-column: 2; grid-row: 1; width: min(100%, calc(86svh * 0.5625)); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .stage { animation: none; clip-path: inset(0 0 0 0 round 2.25rem); }
+    .desk, .sound .wave { animation: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="stage">
+    <video id="reel" src="media/PCDynamicIsland-reel.mp4" poster="media/reel-poster.jpg" playsinline loop controls preload="auto"
+           aria-label="الريل: PC Dynamic Island على ويندوز">
+      <a href="media/PCDynamicIsland-reel.mp4">حمّل الريل (MP4)</a>
+    </video>
+    <button class="sound" id="sound" type="button" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z" fill="currentColor" stroke="none"/>
+        <path class="wave" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/>
+      </svg>
+      شغّل الصوت
+    </button>
+  </div>
+
+  <div class="copy">
+    <h1>جهازك… بقى عايش</h1>
+    <p><span class="name">PC Dynamic Island</span> جزيرة صغيرة فوق شاشة ويندوز: بتتحرك مع أغانيك، بتجيبلك الماتش لايف بالجون والكروت وضربات الجزاء، بتنزّل رسايلك من غير ما تقطعك، ولما تسحبها لتحت تلاقي الصوت والإضاءة والواي فاي في مكان واحد.</p>
+    <p>ولو بتلعب والبينج ضرب، بتقولك مين اللي واكل النت وتوقفه لحد ما تخلّص. وكمان الكيبورد والماوس والكيسة بتنوّر مع كل لحظة: لما فريقك يجيب جون، الكيبورد بينوّر بألوانه.</p>
+    <div class="actions">
+      <a class="btn primary" href="https://github.com/bolda2/PCDynamicIsland/releases/latest">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>
+        حمّل البرنامج ببلاش
+      </a>
+      <a class="btn ghost" href="https://github.com/bolda2/PCDynamicIsland">الكود على GitHub</a>
+    </div>
+    <p class="quiet">شغال على ويندوز 10 و 11، وبيحدّث نفسه لوحده. الفيديو ده اتسجّل من البرنامج نفسه، والمزيكا معمولة له مخصوص.</p>
+  </div>
+</main>
+<div class="desk" aria-hidden="true"></div>
+
+<script>
+  // Plays the reel with sound when the browser allows it; otherwise it plays muted and offers "شغّل الصوت"
+  // (browsers only let a page start sound after a tap).
+  const v = document.getElementById('reel');
+  const sound = document.getElementById('sound');
+  async function start() {
+    v.muted = false;
+    try { await v.play(); }
+    catch {
+      v.muted = true;
+      try { await v.play(); } catch { /* the poster stays; the controls still play it */ }
+    }
+    sound.hidden = !v.muted;
+  }
+  sound.addEventListener('click', () => {
+    v.muted = false;
+    v.currentTime = 0;
+    v.play();
+    sound.hidden = true;
+  });
+  v.addEventListener('volumechange', () => { sound.hidden = !v.muted; });
+  start();
+</script>
+</body>
+</html>
