@@ -275,12 +275,13 @@ public sealed class MatchBoard : FrameworkElement
             dc.Pop();
         }
 
-        // GOAL banner sweeping across the lower half, in the competition colour
+        // GOAL banner sweeping across the lower half, in the competition colour (my team scoring: in my team's colour)
+        bool mine = v.Tag == "mine";
         double bin = OutCubic(P(BannerIn, 0.35)), bout = P(BannerIn + 0.8, 0.32);
         if (_t >= BannerIn && bout < 1)
         {
             double by = 56, bh = 58, left = -w + w * bin + w * OutCubic(bout) * 1.05;
-            uint lc = v.League.Argb;
+            uint lc = mine ? teamC : v.League.Argb;
             dc.PushTransform(new SkewTransform(-14, 0, 0, by + bh));
             var band = new LinearGradientBrush(new GradientStopCollection
             {
@@ -339,8 +340,9 @@ public sealed class MatchBoard : FrameworkElement
         double ct = _t - Land;
         if (ct > 0 && ct < 3.4 && !_reduced && h > 0)
         {
-            _confetti ??= Confetti.Burst(64, w, h, _key.GetHashCode());
-            uint[] cols = { teamC, Shade(teamC, 1.45), Shade(teamC, 0.62), 0xFFFFFFFF };
+            _confetti ??= Confetti.Burst(mine ? 110 : 64, w, h, _key.GetHashCode());
+            // a near-white kit (Real Madrid) gets gold and the competition colour so the confetti still sparkles
+            uint[] cols = MatchViewLayout.DarkText(teamC) ? new[] { teamC, 0xFFFEBE10u, v.League.Argb, Shade(teamC, 0.8) } : new[] { teamC, Shade(teamC, 1.45), Shade(teamC, 0.62), 0xFFFFFFFFu };
             double fade = ct < 2.6 ? 1 : 1 - (ct - 2.6) / 0.8;
             dc.PushOpacity(Math.Max(0, fade));
             foreach (var p in _confetti)

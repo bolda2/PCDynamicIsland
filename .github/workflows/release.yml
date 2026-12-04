@@ -1,4 +1,4 @@
-name: Release (auto-update feed)
+﻿name: Release (auto-update feed)
 
 # Every push to main builds, tests and publishes a GitHub Release v0.4.<run>.
 # The installed app checks this repo's latest release and updates itself (Settings > General & updates).
@@ -32,7 +32,7 @@ jobs:
       - name: Version
         id: v
         shell: pwsh
-        run: "\"ver=1.4.${{ github.run_number }}\" | Out-File -Append $env:GITHUB_OUTPUT"
+        run: "\"ver=1.5.${{ github.run_number }}\" | Out-File -Append $env:GITHUB_OUTPUT"
 
       - name: Test
         shell: pwsh

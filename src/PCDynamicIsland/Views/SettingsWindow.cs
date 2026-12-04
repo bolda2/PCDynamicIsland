@@ -645,6 +645,7 @@ public sealed class SettingsWindow : Window
         Slider("Countdown starts before kick-off", 5, 60, 5, () => _s.FootballPrematchMinutes, v => _s.FootballPrematchMinutes = (int)Math.Round(v), "{0:0} min");
         Toggle("Scorer photo on goal cards (Wikipedia, else the shirt with their number)", () => _s.FootballPhotos, v => _s.FootballPhotos = v);
         Toggle("Full-time stats (the full-time card turns over to possession, shots, corners and fouls)", () => _s.MatchStatsFlip, v => _s.MatchStatsFlip = v);
+        Toggle("My team's centre (position, form, next matches, headlines; a match-day card two hours before kick-off; tray > Widgets > My team)", () => _s.TeamCenter, v => _s.TeamCenter = v);
         Toggle("Live scores in the resting island (your match and the other live matches of the league take turns; the minute ticks)", () => _s.FootballTicker, v => _s.FootballTicker = v);
         Group("Competitions I follow");
         foreach (var lg in Leagues.All)
@@ -745,6 +746,8 @@ public sealed class SettingsWindow : Window
 
         // ---------------- Smart features
         Section("Smart features", "", "When the island opens by itself, notifications and battery-friendly behaviour.");
+        Toggle("Gaming center (notices your games: ping, temperatures and GPU load while you play, a heat warning, and a report when you quit)", () => _s.GameCenter, v => _s.GameCenter = v);
+        Toggle("Boost while gaming (Windows' High performance power plan while a game runs; your own plan comes back when you quit)", () => _s.GameBoost, v => _s.GameBoost = v);
         Toggle("Island IQ (learns which cards you open and which you ignore: what opens, what only glances, what just drops in, how long it stays, which button comes first; kept on this PC)", () => _s.IslandIQ, v => _s.IslandIQ = v);
         var learned = IslandIQ.Current?.Explain() ?? new List<string>();
         Note(learned.Count > 0 ? "Island IQ has learned:\n" + string.Join("\n", learned) : "Island IQ is still learning - it needs a few cards from each app first.");

@@ -31,9 +31,14 @@ public sealed class GpuStatsModule : IIslandModule
     public void Start(IslandContext ctx)
     {
         _ctx = ctx;
-        _sub = ctx.Bus.Subscribe<WidgetVisibility>(v => SetSampling(v.Kind == IslandKind.GpuStats));
+        _sub = ctx.Bus.Subscribe<WidgetVisibility>(v => { _widget = v.Kind == IslandKind.GpuStats; SetSampling(_widget || _forced); });
         ctx.Settings.Changed += OnSettings;
     }
+
+    private bool _widget, _forced;
+
+    /// <summary>Keep the counters running (a game is on: the gaming center reads the GPU load).</summary>
+    public void KeepSampling(bool on) { _forced = on; SetSampling(_widget || _forced); }
 
     private void OnSettings() { if (!_ctx.Settings.GpuWidget) SetSampling(false); }
 
@@ -42,7 +47,7 @@ public sealed class GpuStatsModule : IIslandModule
         lock (_gate)
         {
             if (_disposed) return;
-            if (on && _ctx.Settings.GpuWidget && _timer == null)
+            if (on && (_ctx.Settings.GpuWidget || _forced) && _timer == null)
             {
                 if (!OpenCounters()) { Unavailable = true; return; }
                 _timer = new Timer(_ => Sample(), null, 1000, 1000);

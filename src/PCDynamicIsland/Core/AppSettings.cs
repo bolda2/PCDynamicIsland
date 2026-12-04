@@ -44,6 +44,9 @@ public sealed class AppSettings
     public int LookIndex { get; set; }                    // the look used in Fixed mode (index into Looks.All)
     public int CompactStyleMode { get; set; } = -1;       // resting pill style: -1 = rotate every 20 min, else a CompactStyle index
     public bool AppAwareLook { get; set; } = true;
+    public bool GameCenter { get; set; } = true;          // notices games: stats while playing, heat warning, after-game report
+    public bool GameBoost { get; set; } = true;           // High performance power plan while a game runs (your plan comes back afterwards)
+    public bool TeamCenter { get; set; } = true;          // my team's card: form, position, next matches, headlines; match-day heads-up
     public bool ControlCenter { get; set; } = true;       // pull the island down (or up, for bottom corners) for volume, brightness, Wi-Fi, Bluetooth, focus
     public string SettingsTheme { get; set; } = "Follow Windows";   // Settings window + tray menu: Sand, Ember, Aurora Glass, Midnight
     public int IslandSkinMode { get; set; } = 1;          // 0 classic, 1 match the settings theme, 2.. Neo-Glass, Cyber, Nord Frost, Mocha

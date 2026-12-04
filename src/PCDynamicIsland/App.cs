@@ -52,6 +52,10 @@ public sealed class App : Application
     private CalendarModule _calendar = null!;
     private FootballModule _football = null!;
     private ThermalModule _thermal = null!;
+    private GameCenterModule _games = null!;
+    private TeamInfo? _team;
+    private DateTime _teamAt = DateTime.MinValue;
+    private readonly HashSet<string> _matchDayShown = new();
     private UsageModule _usage = null!;
     private DiscordVoiceModule _discord = null!;
     private AutoAssistModule _assist = null!;
@@ -112,12 +116,12 @@ public sealed class App : Application
         _clip = new ClipboardModule(); _focus = new FocusTimerModule();
         _sysStats = new SystemStatsModule(); _privacy = new PrivacyModule(); _reminders = new ReminderModule();
         _update = new UpdateModule(); _adaptive = new AdaptiveModule(); _gpu = new GpuStatsModule(); _bright = new BrightnessModule(); _mouse = new MouseBatteryModule(); _headset = new HeadsetBatteryModule();
-        _calendar = new CalendarModule(); _lyrics = new LyricsModule(); _football = new FootballModule(); _thermal = new ThermalModule(); var appAware = new AppAwareModule(); _usage = new UsageModule(); _discord = new DiscordVoiceModule(); _assist = new AutoAssistModule(); var care = new SystemCareModule(); var away = new AwayModule(); var spectrum = new SpectrumModule();
+        _calendar = new CalendarModule(); _lyrics = new LyricsModule(); _football = new FootballModule(); _thermal = new ThermalModule(); var appAware = new AppAwareModule(); _usage = new UsageModule(); _discord = new DiscordVoiceModule(); _assist = new AutoAssistModule(); var care = new SystemCareModule(); var away = new AwayModule(); var spectrum = new SpectrumModule(); _games = new GameCenterModule(_thermal, _gpu);
         _arbiter = new MediaArbiter(_bus);
         _arbiter.Register(SpotifyModule.ProviderId, spotify);
         _arbiter.Register(VlcModule.ProviderId, vlc);
         _arbiter.Register(BraveBridgeModule.ProviderId, brave);
-        _modules = new IIslandModule[] { spotify, vlc, brave, volume, toast, _battery, _network, _weather, _clip, _focus, _sysStats, _privacy, _reminders, _adaptive, _update, _gpu, _bright, _mouse, _headset, _calendar, _lyrics, _football, _thermal, appAware, _usage, _discord, _assist, care, away, spectrum };
+        _modules = new IIslandModule[] { spotify, vlc, brave, volume, toast, _battery, _network, _weather, _clip, _focus, _sysStats, _privacy, _reminders, _adaptive, _update, _gpu, _bright, _mouse, _headset, _calendar, _lyrics, _football, _thermal, appAware, _usage, _discord, _assist, care, away, spectrum, _games };
 
         _island = new IslandWindow(_s, _arbiter) { PeakProvider = volume.GetPeak, AppPeakProvider = volume.GetPeakFor, BandsProvider = spectrum.Bands };
         _island.SpectrumWanted += spectrum.SetActive;
@@ -132,7 +136,7 @@ public sealed class App : Application
         _island.FilesDropped += OnFilesDropped;
         _island.DragOutProvider = k => k == IslandKind.Shelf && _shelf.Count > 0 ? new DataObject(DataFormats.FileDrop, _shelf.Items.ToArray()) : null;
         _timerTick.Tick += (_, _) => OnTimerTick();
-        _minuteTick.Tick += (_, _) => { UpdateLook(false); UpdateBadge(); AdaptScreen(); };
+        _minuteTick.Tick += (_, _) => { UpdateLook(false); UpdateBadge(); AdaptScreen(); CheckMatchDay(); };
         _minuteTick.Start();
         UpdateLook(false);
 
@@ -264,6 +268,12 @@ public sealed class App : Application
                 v.Device, "", v.Level, v.Muted));
         }));
         _island.ControlCenterRequested += OpenControl;
+        _bus.Subscribe<GameStarted>(g => UI(() => OnGameStarted(g)));
+        _bus.Subscribe<GameTick>(_ => UI(UpdateBadge));
+        _bus.Subscribe<GameHot>(h => UI(() => _mgr.Submit(new IslandRequest(IslandKind.Notification, 3, "gamehot:" + h.Part, 8,
+            $"{h.Part} is running hot · {Math.Round(h.Temp)}°", "Check the fans or lower the graphics a notch", Glyph: "\uE7BA",
+            Tint: Color.FromRgb(0xFF, 0x45, 0x3A), Motion: "shake"))));
+        _bus.Subscribe<GameEnded>(g => UI(() => OnGameEnded(g)));
         _island.ControlAction += OnControlAction;
         _bus.Subscribe<DeviceChanged>(d => UI(() =>
         {
@@ -458,6 +468,8 @@ public sealed class App : Application
             case "ticker": _island.Collapse(); DemoCompact(); break;
             case "skins": DemoSkins(); break;
             case "control": OpenControl(); break;
+            case "team": ShowTeam(false); break;
+            case "freeram": ShowFreeRam(); break;
             case "settings": ShowSettings(); break;
             case "summary": _mgr.Show(BuildCard(IslandKind.Summary), false); break;
             case "discord": _mgr.Show(BuildCard(IslandKind.Discord), true); break;
@@ -613,6 +625,8 @@ public sealed class App : Application
         }
         if (_focusBadge != null) acts.Add(new LiveActivity("focus", _focusBadge, -1, 0xFF5AC8FA, Glyph: "ðŸŽ¯", Opens: IslandKind.Focus));
         if (_timer.Running) acts.Add(new LiveActivity("timer", Formatters.Clock(_timer.Remaining(now)), 1 - _timer.Fraction(now), 0xFFFF9F0A, Glyph: "â±", Opens: IslandKind.Timer));
+        if (_games.Current is { } gs)
+            acts.Add(new LiveActivity("game", GameCenter.Chip(now - gs.StartUtc, gs.LastHottest, gs.LastPing), -1, 0xFFBF5AF2, Glyph: "🎮", Opens: IslandKind.Thermal));
         if (_s.FootballEnabled && _s.FootballTicker)
         {
             // live scores ticker: my match and the other live matches of its league take turns, the minute ticks between polls
@@ -764,7 +778,7 @@ public sealed class App : Application
         else _island.ClearTint();
         Logger.Info($"Activity: {m}");
         if (m == ActivityMode.Gaming) _playDigest.Clear();
-        if (was == ActivityMode.Gaming && _playDigest.Any)
+        if (was == ActivityMode.Gaming && _playDigest.Any && !_s.GameCenter)
         {
             var played = DateTime.UtcNow - since;
             var lines = _playDigest.Lines();
@@ -1053,6 +1067,10 @@ public sealed class App : Application
         bool mine = Football.IsFollowed(c.Match, _s.FootballTeams);
         if (!_s.FootballEnabled || (!_s.FootballAlertAll && !mine)) return;
         var card = c.Kind == "goal" && c.Goal != null ? MoreCards.Goal(c.Match, c.Goal) : MoreCards.MatchUpdate(c);
+        // my team scored: the celebration is in my team's colours
+        if (c.Kind == "goal" && c.Goal != null && card.Match != null
+            && Football.IsFollowed(c.Goal.ForHome ? c.Match with { Away = "", AwayTag = "" } : c.Match with { Home = "", HomeTag = "" }, _s.FootballTeams))
+            card = card with { Match = card.Match with { Tag = "mine" } };
         if (c.Kind == "fulltime" && _s.MatchStatsFlip)
         {
             // the full-time card turns over to the stats: fetch them first (a few seconds at most), else show it without
@@ -1241,6 +1259,128 @@ public sealed class App : Application
 
     /// <summary>Demo: the four island skins on a playing song, three seconds each, then back to your own setting.</summary>
     private MediaInfo _lastMedia = MediaInfo.Idle;
+    // ------------------------------------------------------------------ gaming center
+    private void OnGameStarted(GameStarted g)
+    {
+        _playDigest.Clear();
+        UpdateBadge();
+        var heavy = GameCenterModule.HeavyApps();
+        string sub = g.Boosted ? "Boost on: High performance power plan until you quit" : "Have a good game";
+        if (heavy.Count == 0) { _mgr.Submit(new IslandRequest(IslandKind.Notification, 2, "game:" + g.Game, 5, g.Game, sub, Glyph: "\uE7FC", Tint: Color.FromRgb(0xBF, 0x5A, 0xF2), Motion: "pop")); return; }
+        _mgr.Submit(FreeRamCard(g.Game, sub, heavy));
+    }
+
+    private IslandRequest FreeRamCard(string title, string sub, List<(string Name, long Bytes)> heavy) =>
+        new(IslandKind.Summary, 2, "freeram:" + DateTime.Now.Ticks, 12, title, sub, Glyph: "\uE7FC",
+            Body: "Using a lot of memory: " + string.Join(" · ", heavy.Select(h => $"{GameCenter.Name(h.Name)} {GameCenter.Size(h.Bytes)}")),
+            Action1: heavy.Count == 1 ? $"Close {GameCenter.Name(heavy[0].Name)}" : $"Close {heavy.Count} apps",
+            OnAction1: () =>
+            {
+                int n = GameCenterModule.CloseApps(heavy.Select(h => h.Name));
+                _mgr.Submit(new IslandRequest(IslandKind.Notification, 2, "freed:" + DateTime.Now.Ticks, 4, n > 0 ? $"Closed {n} window{(n == 1 ? "" : "s")}" : "Nothing to close",
+                    "They may ask to save first", Glyph: "\uE73E", Tint: Color.FromRgb(0x30, 0xD1, 0x58), Motion: "check"));
+            });
+
+    /// <summary>Tray > Widgets > Free memory for gaming: the heavy apps you could close, on your click.</summary>
+    private void ShowFreeRam()
+    {
+        var heavy = GameCenterModule.HeavyApps();
+        if (heavy.Count == 0) { _mgr.Show(new IslandRequest(IslandKind.Notification, 2, "freeram:none", 4, "Nothing heavy is running", "Your memory is free for the game", Glyph: "\uE73E"), false); return; }
+        _mgr.Show(FreeRamCard("Free memory for gaming", "Close what you don't need while you play", heavy), true);
+    }
+
+    private void OnGameEnded(GameEnded g)
+    {
+        var now = DateTime.UtcNow;
+        var lines = g.Stats.Report(now, g.Boosted);
+        if (_playDigest.Any) { lines.Add("While you played: " + _playDigest.Headline()); lines.AddRange(_playDigest.Lines(4)); }
+        _playDigest.Clear();
+        UpdateBadge();
+        if ((now - g.Stats.StartUtc).TotalMinutes < 2 && lines.Count == 0) return;      // a quick look at a launcher
+        _mgr.Submit(new IslandRequest(IslandKind.Summary, 3, "gamereport:" + now.Ticks, 14, g.Stats.Headline(now),
+            lines.Count > 0 ? lines[0] : "Game over", Glyph: "\uE7FC", Body: string.Join("\n", lines.Skip(1)), Expandable: lines.Count > 3));
+        Play(Cue.Welcome);
+    }
+
+    // ------------------------------------------------------------------ my team's centre
+    /// <summary>Builds (or reuses, 3 h) my team's info: position from the table, every coming match of the followed competitions,
+    /// form and headlines from the next match's summary.</summary>
+    private async System.Threading.Tasks.Task<TeamInfo?> TeamAsync(bool fresh)
+    {
+        if (!fresh && _team != null && (DateTime.UtcNow - _teamAt).TotalHours < 3) return _team;
+        if (string.IsNullOrWhiteSpace(_s.FootballTeams) || _s.FootballLeagues.Count == 0) return null;
+        var tables = new List<(string, IReadOnlyList<TableRow>)>();
+        foreach (var lg in _s.FootballLeagues) if (await _football.TableAsync(lg) is { Count: > 0 } rows) tables.Add((lg, rows));
+        var found = TeamCenter.FindInTables(tables, _s.FootballTeams);
+        if (found == null) return null;
+        var (id, name, tag, _, _, league) = found.Value;
+        var fixtures = new List<TeamFixture>();
+        foreach (var lg in _s.FootballLeagues) fixtures.AddRange(await _football.TeamScheduleAsync(lg, id, coming: true));
+        var coming = TeamCenter.Merge(fixtures, DateTime.UtcNow);
+        IReadOnlyList<char> form = Array.Empty<char>(); IReadOnlyList<string> news = Array.Empty<string>();
+        if (coming.FirstOrDefault() is { } next && await _football.SummaryJsonAsync(next.LeagueId, next.Id) is { } js)
+        {
+            try { form = TeamCenter.ParseForm(js, tag); news = TeamCenter.ParseNews(js, 2); } catch { }
+        }
+        var table = tables.First(t => t.Item1 == league).Item2;
+        _team = new TeamInfo(id, name, tag, league, TeamCenter.Standing(table, id, Leagues.Find(league).Name), coming, form, news);
+        Logger.Info($"Team centre: {name} · {_team.Standing} · {coming.Count} coming matches · form {TeamCenter.FormText(form)} · {news.Count} headlines");
+        _teamAt = DateTime.UtcNow;
+        return _team;
+    }
+
+    private async void ShowTeam(bool announce)
+    {
+        if (!_s.TeamCenter) return;
+        if (!announce) _mgr.Show(new IslandRequest(IslandKind.Summary, 2, "team:loading", 6, "My team", "Loading the season…", Glyph: "\uE7FC"), false);
+        TeamInfo? t;
+        try { t = await TeamAsync(false); } catch (Exception ex) { Logger.Error("Team centre failed", ex); t = null; }
+        if (t == null) { if (!announce) _mgr.Show(new IslandRequest(IslandKind.Summary, 2, "team:none", 6, "My team", "Set your team and its league in Settings > Football", Glyph: "\uE7FC"), false); return; }
+        var live = AllMatches().FirstOrDefault(m => m.Live && (m.HomeId == t.TeamId || m.AwayId == t.TeamId));
+        var body = new List<string>();
+        if (live != null) body.Add($"🔴 LIVE {live.ScoreLine} {LiveTicker.Clock(live, DateTime.UtcNow - _fbPolledAt)}");
+        body.AddRange(t.Fixtures.Take(4).Select(f => TeamCenter.Line(f, t.Tag)));
+        body.AddRange(t.News.Select(n => "📰 " + n));
+        string sub = t.Standing + (t.Form.Count > 0 ? $"  ·  Form {TeamCenter.FormText(t.Form)}" : "");
+        var card = new IslandRequest(IslandKind.Summary, announce ? 3 : 2, "team:" + t.TeamId + (announce ? ":md" : ""), announce ? 14 : 18, announce && t.Fixtures.Count > 0 ? $"Match day · {t.Fixtures[0].Home} v {t.Fixtures[0].Away}" : t.Name,
+            sub, Glyph: "⚽", EmojiGlyph: true, Body: string.Join("\n", body), Expandable: body.Count > 2,
+            Action1: live != null ? "Live stats" : "Season → calendar",
+            OnAction1: live != null ? async () =>
+            {
+                var st = await _football.StatsAsync(live.LeagueId, live.Id);
+                if (st.Count > 0) _mgr.Show(MoreCards.LiveStats(live, st), true);
+            } : () => AddSeasonToCalendar(t));
+        if (announce) _mgr.Submit(card); else _mgr.Show(card, true);
+    }
+
+    /// <summary>Every coming match in one calendar file, opened in your calendar app (you save it there).</summary>
+    private void AddSeasonToCalendar(TeamInfo t)
+    {
+        try
+        {
+            string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "PCDynamicIsland"); System.IO.Directory.CreateDirectory(dir);
+            string file = System.IO.Path.Combine(dir, $"{t.Tag}-season.ics");
+            System.IO.File.WriteAllText(file, TeamCenter.SeasonIcs(t.Name, t.Fixtures, DateTime.UtcNow));
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file) { UseShellExecute = true });
+        }
+        catch (Exception ex) { Logger.Error("Season calendar failed", ex); }
+    }
+
+    /// <summary>Match day: two hours before my team's kick-off, its card shows once (form, position, the match).</summary>
+    private async void CheckMatchDay()
+    {
+        if (!_s.TeamCenter || !_s.FootballEnabled || string.IsNullOrWhiteSpace(_s.FootballTeams)) return;
+        try
+        {
+            var t = await TeamAsync(false);
+            var next = t?.Fixtures.FirstOrDefault();
+            if (next == null) return;
+            double mins = (next.StartUtc - DateTime.UtcNow).TotalMinutes;
+            if (mins is > 0 and <= 120 && _matchDayShown.Add(next.Id)) ShowTeam(true);
+        }
+        catch (Exception ex) { Logger.Info("Match day check: " + ex.GetType().Name); }
+    }
+
     // ------------------------------------------------------------------ control center
     private bool _quiet;
     private (bool? Wifi, bool? Bt) _radios;

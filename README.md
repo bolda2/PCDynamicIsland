@@ -220,3 +220,15 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - A steady 60 fps by default (matching a 120+ Hz screen stays an option in Settings).
 - Windows restarts the island by itself if it ever crashes or hangs, and the log notes every normal exit.
 - The tests no longer write into your real log.
+
+## v1.5 — Gaming center and my team's centre
+
+- **Gaming center**: notices your game (VALORANT, CS2, EA FC, Apex, ...): *Boost* switches Windows to the High performance power plan
+  while it runs and puts your own plan back when you quit (also if the island closes); a "free memory" card lists heavy apps
+  (browsers, editors...) you can close with one click; while you play the island shows time, temperature and ping; a heat warning
+  (CPU 90° / GPU 85°, needs Argus Monitor's data); after the game a report: ping average / worst, hottest CPU and GPU, GPU load, and
+  what you missed. FPS isn't measured (it needs administrator rights).
+- **My team's centre** (tray > Widgets > My team): position and gap ("2nd in LaLiga · 36 pts · 6 behind Barcelona"), form (last five),
+  the next matches of every followed competition, headlines; *Season → calendar* puts every coming match (with a reminder) into your
+  calendar app; *Live stats* during a match; a match-day card two hours before kick-off; when your team scores, the GOAL banner and
+  the confetti are in your team's colours (gold for an all-white kit).

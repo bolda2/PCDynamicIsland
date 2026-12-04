@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Linq;
 using PCDynamicIsland.Core;
@@ -431,5 +432,104 @@ public class SmoothnessTests
         Assert.True(AppSettings.Load(f).MatchRefreshRate);
         Assert.False(new AppSettings().MatchRefreshRate);
         System.IO.Directory.Delete(dir, true);
+    }
+}
+
+public class GameAndTeamTests
+{
+    [Fact]
+    public void Game_report_only_says_what_was_measured()
+    {
+        var t0 = new DateTime(2026, 12, 4, 20, 0, 0, DateTimeKind.Utc);
+        var s = new GameStats("VALORANT", t0);
+        Assert.Empty(s.Report(t0.AddHours(1), false));
+        s.AddPing(20); s.AddPing(40); s.AddPing(null);
+        s.AddTemps(70, 65); s.AddTemps(78, 999);
+        s.AddGpuLoad(80); s.AddGpuLoad(90);
+        var r = s.Report(t0.AddMinutes(102), boosted: true);
+        Assert.Contains(r, l => l.Contains("30 ms") && l.Contains("worst 40") && l.Contains("1 lost"));
+        Assert.Contains(r, l => l.Contains("CPU 78°") && l.Contains("GPU 65°"));
+        Assert.Contains(r, l => l.Contains("85%"));
+        Assert.Contains(r, l => l.Contains("restored"));
+        Assert.Equal("VALORANT · 1h 42m", s.Headline(t0.AddMinutes(102)));
+    }
+
+    [Fact]
+    public void Games_heat_chip_and_power_plans()
+    {
+        Assert.Equal("VALORANT", GameCenter.Name("VALORANT-Win64-Shipping"));
+        Assert.Equal("VALORANT-Win64-Shipping", GameCenter.RunningGame(new[] { "explorer", "VALORANT-Win64-Shipping", "Discord" }));
+        Assert.Null(GameCenter.RunningGame(new[] { "explorer", "chrome" }));
+        Assert.True(GameCenter.TooHot(null, 86)); Assert.False(GameCenter.TooHot(80, 80));
+        Assert.Equal("🎮 1:12h · 64° · 24 ms", GameCenter.Chip(TimeSpan.FromMinutes(72), 64.2, 23.8));
+        Assert.Equal("🎮 5m", GameCenter.Chip(TimeSpan.FromMinutes(5), null, null));
+        Assert.Equal("381b4222-f694-41f0-9685-ff5bb260df2e", GameCenter.ParseScheme("Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)"));
+        Assert.Null(GameCenter.ParseScheme("nothing here"));
+    }
+
+    [Fact]
+    public void Only_non_essential_heavy_apps_are_offered()
+    {
+        long mb = 1L << 20;
+        var h = GameCenter.HeavyApps(new[] { ("brave", 900 * mb), ("brave", 700 * mb), ("Discord", 900 * mb), ("chrome", 300 * mb), ("VALORANT-Win64-Shipping", 4000 * mb), ("code", 600 * mb) });
+        Assert.Equal(new[] { "brave", "code" }, h.Select(x => x.Name));
+        Assert.Equal("1.6 GB", GameCenter.Size(1600 * mb));
+    }
+
+    private const string Schedule = """
+    {"season":{"name":"2026-27 LALIGA"},"events":[
+      {"id":"2","date":"2026-12-13T20:00Z","seasonType":{"abbreviation":"LALIGA"},"competitions":[{"status":{"type":{"state":"pre"}},"venue":{"fullName":"Santiago Bernabéu"},
+        "competitors":[{"homeAway":"home","team":{"id":"86","abbreviation":"RMA","shortDisplayName":"Real Madrid"}},{"homeAway":"away","team":{"id":"97","abbreviation":"OSA","shortDisplayName":"Osasuna"}}]}]},
+      {"id":"1","date":"2026-12-06T15:15Z","competitions":[{"status":{"type":{"state":"pre"}},"venue":{"fullName":"San Mamés"},
+        "competitors":[{"homeAway":"home","team":{"id":"93","abbreviation":"ATH","shortDisplayName":"Athletic"}},{"homeAway":"away","team":{"id":"86","abbreviation":"RMA","shortDisplayName":"Real Madrid"}}]}]},
+      {"id":"0","date":"2026-08-22T19:30Z","competitions":[{"status":{"type":{"state":"post"}},
+        "competitors":[{"homeAway":"home","team":{"id":"88","abbreviation":"ESP"},"score":{"value":1.0}},{"homeAway":"away","team":{"id":"86","abbreviation":"RMA"},"score":{"value":2.0}}]}]}
+    ]}
+    """;
+
+    [Fact]
+    public void Parses_the_season_and_merges_it()
+    {
+        var f = TeamCenter.ParseSchedule(Schedule, "esp.1");
+        Assert.Equal(3, f.Count);
+        Assert.Equal(2, f[2].AwayScore); Assert.Equal(-1, f[0].HomeScore);
+        var now = new DateTime(2026, 12, 4, 0, 0, 0, DateTimeKind.Utc);
+        var merged = TeamCenter.Merge(f.Concat(f), now);
+        Assert.Equal(new[] { "1", "2" }, merged.Select(x => x.Id));
+        Assert.Contains("Athletic (A)", TeamCenter.Line(merged[0], "RMA"));
+        Assert.Contains("Osasuna (H)", TeamCenter.Line(merged[1], "RMA"));
+        string ics = TeamCenter.SeasonIcs("Real Madrid", merged, now);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(ics, "BEGIN:VEVENT").Count);
+        Assert.Contains("DTSTART:20261206T151500Z", ics);
+        Assert.Contains("TRIGGER:-PT30M", ics);
+        Assert.Contains("LOCATION:San Mamés", ics);
+    }
+
+    [Fact]
+    public void Form_news_and_standing()
+    {
+        const string sum = """
+        {"lastFiveGames":[{"team":{"abbreviation":"ATH"},"events":[{"gameResult":"L"}]},
+          {"team":{"abbreviation":"RMA"},"events":[{"gameResult":"W"},{"gameResult":"W"},{"gameResult":"D"},{"gameResult":"L"},{"gameResult":"W"}]}],
+         "news":{"articles":[{"headline":"Mbappé fit"},{"headline":"Mbappé fit"},{"headline":"Bellingham back"}]}}
+        """;
+        Assert.Equal("W L D W W", TeamCenter.FormText(TeamCenter.ParseForm(sum, "RMA")));
+        Assert.Equal(new[] { "Mbappé fit", "Bellingham back" }, TeamCenter.ParseNews(sum));
+        Assert.Empty(TeamCenter.ParseForm("{}", "RMA"));
+        var rows = new List<TableRow> { new(1, "BAR", "Barcelona", 15, 36, 25, "83"), new(2, "RMA", "Real Madrid", 15, 34, 20, "86"), new(3, "ATM", "Atlético", 15, 30, 12, "1068") };
+        Assert.Equal("2nd in LaLiga · 34 pts · 2 behind Barcelona", TeamCenter.Standing(rows, "86", "LaLiga"));
+        Assert.Equal("1st in LaLiga · 36 pts · 2 ahead of Real Madrid", TeamCenter.Standing(rows, "83", "LaLiga"));
+        var found = TeamCenter.FindInTables(new[] { ("esp.1", (IReadOnlyList<TableRow>)rows) }, "real madrid");
+        Assert.Equal("86", found!.Value.TeamId);
+        Assert.Null(TeamCenter.FindInTables(new[] { ("esp.1", (IReadOnlyList<TableRow>)rows) }, "liverpool"));
+    }
+
+    [Fact]
+    public void Live_stats_card_shows_stats_right_away()
+    {
+        var m = new FootballMatch("9", "esp.1", "Real Madrid", "RMA", 0xFFFFFFFF, 1, "Athletic", "ATH", 0xFFEE2523, 0, "in", "STATUS_IN_PROGRESS", "55'", "", DateTime.UtcNow, Array.Empty<GoalInfo>(), Array.Empty<CardInfo>());
+        var c = MoreCards.LiveStats(m, new[] { new MatchStat("Possession", 62, 38, true) });
+        Assert.True(MatchViewLayout.HasStats(c.Match!));
+        Assert.True(MatchViewLayout.FlipAt(c.Match!) < 1);
     }
 }

@@ -148,6 +148,26 @@ public sealed class FootballModule : IIslandModule
         catch (Exception ex) { Logger.Error($"Line-ups {leagueId}/{eventId} failed", ex); return null; }
     }
 
+    /// <summary>A team's fixtures in one competition (<paramref name="coming"/>: the season still to play; else the matches played).</summary>
+    public async Task<List<TeamFixture>> TeamScheduleAsync(string leagueId, string teamId, bool coming)
+    {
+        if (!teamId.All(char.IsDigit) || teamId.Length == 0) return new List<TeamFixture>();
+        try
+        {
+            string json = await Http.GetStringAsync($"apis/site/v2/sports/soccer/{Uri.EscapeDataString(leagueId)}/teams/{teamId}/schedule{(coming ? "?fixture=true" : "")}");
+            return TeamCenter.ParseSchedule(json, leagueId);
+        }
+        catch (Exception ex) { Logger.Info($"Team schedule {leagueId}/{teamId}: {ex.GetType().Name}"); return new List<TeamFixture>(); }
+    }
+
+    /// <summary>The raw match summary (form, headlines, stats), or null.</summary>
+    public async Task<string?> SummaryJsonAsync(string leagueId, string eventId)
+    {
+        if (!eventId.All(char.IsDigit) || eventId.Length == 0) return null;
+        try { return await Http.GetStringAsync($"apis/site/v2/sports/soccer/{Uri.EscapeDataString(leagueId)}/summary?event={eventId}"); }
+        catch (Exception ex) { Logger.Info($"Summary {leagueId}/{eventId}: {ex.GetType().Name}"); return null; }
+    }
+
     /// <summary>Full-time stats of one match (possession, shots, corners, fouls); empty when unavailable.</summary>
     public async Task<List<MatchStat>> StatsAsync(string leagueId, string eventId)
     {

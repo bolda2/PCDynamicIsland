@@ -50,11 +50,11 @@ public static class MatchViewLayout
     }
 
     /// <summary>Full-time card with stats: after the timeline it flips over to show them.</summary>
-    public static bool HasStats(MatchView v) => v.Tag == "fulltime" && v.Stats is { Count: > 0 };
+    public static bool HasStats(MatchView v) => v.Tag is "fulltime" or "stats" && v.Stats is { Count: > 0 };
     public static int StatRows(MatchView v) => Math.Min(5, v.Stats?.Count ?? 0);
     public const double StatRowH = 17;
     /// <summary>Second at which the full-time card turns over (after the timeline has drawn itself).</summary>
-    public static double FlipAt(MatchView v) => HasTimeline(v) ? 4.4 : 2.2;
+    public static double FlipAt(MatchView v) => v.Tag == "stats" ? 0.5 : HasTimeline(v) ? 4.4 : 2.2;
 
     /// <summary>"59%" / "25" / "6.5".</summary>
     public static string StatText(double x, bool pct) => pct ? Math.Round(x).ToString(System.Globalization.CultureInfo.InvariantCulture) + "%" :

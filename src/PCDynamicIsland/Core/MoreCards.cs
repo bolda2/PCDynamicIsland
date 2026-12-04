@@ -108,6 +108,15 @@ public static class MoreCards
             Match: new MatchView(MatchViewKind.Update, lg, m, new[] { m }, headline, detail, Tag: c.Kind));
     }
 
+    /// <summary>Live stats of a match in play (opened from my team's card): the score bug and the stats right away.</summary>
+    public static IslandRequest LiveStats(FootballMatch m, IReadOnlyList<MatchStat> stats)
+    {
+        var lg = Leagues.Find(m.LeagueId);
+        return new IslandRequest(IslandKind.Football, 2, $"stats:{m.Id}:{m.HomeScore}-{m.AwayScore}:{DateTime.UtcNow.Ticks}", 14, m.ScoreLine, $"Live stats · {lg.Name}",
+            Glyph: "⚽", Fx: MatchFx(m, FxKind.Football),
+            Match: new MatchView(MatchViewKind.Update, lg, m, new[] { m }, "LIVE STATS", $"{m.Home} v {m.Away}", Tag: "stats", Stats: stats));
+    }
+
     /// <summary>The full-time card with the match stats on its back (it turns over after the timeline) and a little longer on screen.</summary>
     public static IslandRequest WithStats(IslandRequest card, IReadOnlyList<MatchStat> stats) =>
         card.Match is { Tag: "fulltime" } v && stats.Count > 0 ? card with { Seconds = Math.Max(card.Seconds, 13), Match = v with { Stats = stats } } : card;
