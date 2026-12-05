@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
@@ -61,6 +63,62 @@ public sealed class WeatherModule : IIslandModule
         _timer?.Dispose();
         _timer = new Timer(state => { _ = FetchAsync(); }, null, 500, (long)minutes * 60_000);
         _sky ??= new Timer(_ => _ = WatchSkyAsync(), null, TimeSpan.FromSeconds(20), Timeout.InfiniteTimeSpan);
+    }
+
+    // ------------------------------------------------------------------ rain map
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(int, int), byte[]> _tiles = new();
+
+    /// <summary>
+    /// The rain map around your place for the next two hours: 63 forecast points in one Open-Meteo request, and the map under them
+    /// (NASA's Earth at Night, free and keyless, kept on disk once fetched). Null when the place isn't known or the forecast can't be reached.
+    /// </summary>
+    public async Task<RainMap?> RainMapAsync(bool demo = false)
+    {
+        try
+        {
+            var loc = await ResolveAsync(_ctx.Settings.WeatherLocation.Trim());
+            if (loc == null) return null;
+            var tileTask = TilesAsync(loc.Value.Lat, loc.Value.Lon);
+            if (demo) return RainMaps.Demo(loc.Value.Lat, loc.Value.Lon, loc.Value.Place, await tileTask);
+            var (lats, lons) = RainMaps.Grid(loc.Value.Lat, loc.Value.Lon);
+            string json = await Http.GetStringAsync($"https://api.open-meteo.com/v1/forecast?latitude={lats}&longitude={lons}&minutely_15=precipitation&forecast_minutely_15=8&timezone=auto");
+            return RainMaps.Parse(json, loc.Value.Lat, loc.Value.Lon, loc.Value.Place, await tileTask);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { Logger.Info("Rain map: forecast unreachable"); return null; }
+        catch (Exception ex) { Logger.Error("Rain map failed", ex); return null; }
+    }
+
+    private static readonly string TileDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PCDynamicIsland", "maptiles");
+
+    /// <summary>The map pictures under the rain, all at once: from memory, else from disk (the picture never changes), else from NASA.</summary>
+    private async Task<List<(int X, int Y, byte[] Png)>> TilesAsync(double lat, double lon)
+    {
+        async Task<byte[]?> One(int x, int y)
+        {
+            if (_tiles.TryGetValue((x, y), out var img)) return img;
+            string file = System.IO.Path.Combine(TileDir, $"lights_{RainMap.Zoom}_{x}_{y}.jpg");
+            try
+            {
+                if (System.IO.File.Exists(file)) { img = await System.IO.File.ReadAllBytesAsync(file); _tiles[(x, y)] = img; return img; }
+            }
+            catch (System.IO.IOException) { }
+            try
+            {
+                using var resp = await Http.GetAsync(RainMaps.TileUrl(x, y));
+                if (!resp.IsSuccessStatusCode || resp.Content.Headers.ContentType?.MediaType != "image/jpeg") return null;
+                img = await resp.Content.ReadAsByteArrayAsync();
+                _tiles[(x, y)] = img;
+                try { System.IO.Directory.CreateDirectory(TileDir); await System.IO.File.WriteAllBytesAsync(file, img); }
+                catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { }
+                return img;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return null; }
+        }
+        var want = RainMaps.TilesFor(lat, lon);
+        var got = await Task.WhenAll(want.Select(t => One(t.X, t.Y)));
+        var res = new List<(int, int, byte[])>();
+        for (int i = 0; i < want.Count; i++) if (got[i] is { } img) res.Add((want[i].X, want[i].Y, img));
+        return res;
     }
 
     // ------------------------------------------------------------------ rain and dust

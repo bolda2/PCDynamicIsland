@@ -124,7 +124,9 @@ public sealed partial class MatchBoard : FrameworkElement
     public void Set(MatchView? v, bool expanded, bool reduced)
     {
         string key = v == null ? "" : $"{v.Kind}|{v.Tag}|{v.Match?.Id}|{v.Match?.HomeScore}-{v.Match?.AwayScore}|{v.League.Id}|{v.Rows.Count}|{v.Match?.HomeId}|{v.Match?.AwayId}|{v.Table?.Count}";
-        if (key != _key) { _key = key; _t = 0; _photo = null; _photoAt = -1; _homeLogo = _awayLogo = null; _texts.Clear(); _confetti = null; }
+        bool fresh = key != _key;
+        if (fresh) { _key = key; _t = 0; _photo = null; _photoAt = -1; _homeLogo = _awayLogo = null; _texts.Clear(); _confetti = null; }
+        NoteArrivals(v, fresh);
         // the scorer filled in on a goal already on show: same timeline, new face
         if (v?.Goal?.Scorer != _v?.Goal?.Scorer && _photo != null && v?.Kind == MatchViewKind.Goal) { _photo = null; _photoAt = -1; }
         _v = v; _expanded = expanded; _reduced = reduced;
@@ -158,7 +160,7 @@ public sealed partial class MatchBoard : FrameworkElement
         }
     }
 
-    private bool InIntro => _t < IntroEnd || (_photoAt >= 0 && _t - _photoAt < 0.8);
+    private bool InIntro => _t < IntroEnd || (_photoAt >= 0 && _t - _photoAt < 0.8) || ArrivalMoving;
     private double SlowGap => NeedsPulse ? 1.0 / 15 : _v?.Kind == MatchViewKind.Prematch || _v?.Tag == "pre" ? 0.25 : double.PositiveInfinity;
 
     private readonly System.Windows.Threading.DispatcherTimer _slow = new(System.Windows.Threading.DispatcherPriority.Render);
@@ -259,6 +261,7 @@ public sealed partial class MatchBoard : FrameworkElement
             case MatchViewKind.Prematch: DrawPrematch(dc, v, w); break;
             case MatchViewKind.Table: DrawTable(dc, v, w); break;
             case MatchViewKind.Live: DrawLive(dc, v, w); break;
+            case MatchViewKind.Shootout: DrawShootout(dc, v, w); break;
             default: DrawBoard(dc, v, w); break;
         }
     }
@@ -513,6 +516,9 @@ public sealed partial class MatchBoard : FrameworkElement
             TextAt(dc, v.League.Name.ToUpperInvariant(), 9.5, w - 16, 112, 700, Faint, 0, 1);
             dc.Pop();
         }
+
+        // how it came about: the moments before the goal, once the commentary has them
+        DrawBuildUp(dc, v, m, w);
 
         // the crest: out of the score bug, spinning to the centre, then on to the scorer's badge
         if (crest == null) return;

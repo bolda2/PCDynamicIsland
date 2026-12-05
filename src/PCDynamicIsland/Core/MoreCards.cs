@@ -104,6 +104,7 @@ public static class MoreCards
         string headline = c.Kind switch { "kickoff" => "KICK-OFF", "halftime" => "HALF-TIME", "fulltime" => "FULL-TIME", "red" => "RED CARD", "yellow" => "YELLOW CARD", "penmiss" => "PENALTY MISSED", "var" => "GOAL DISALLOWED", _ => m.Status.ToUpperInvariant() };
         string detail = c.Kind is "red" or "yellow" or "penmiss" && c.Card != null ? $"{c.Card.Player} {c.Card.Minute} · {(c.Card.ForHome ? m.Home : m.Away)}".Trim()
             : c.Kind == "var" && c.Goal != null ? $"{(c.Goal.Scorer.Length > 0 ? c.Goal.Scorer + "'s goal" : "The goal")} ruled out · {(c.Goal.ForHome ? m.Home : m.Away)}"
+            : c.Kind == "fulltime" && m.HomePens >= 0 && m.AwayPens >= 0 ? $"{(m.HomePens > m.AwayPens ? m.Home : m.Away)} win {Math.Max(m.HomePens, m.AwayPens)}–{Math.Min(m.HomePens, m.AwayPens)} on penalties"
             : c.Kind is "halftime" or "fulltime" ? string.Join("   ", new[] { MatchViewLayout.Scorers(m, true), MatchViewLayout.Scorers(m, false) }.Where(x => x.Length > 0))
             : $"{m.Home} v {m.Away}";
         if (detail.Length == 0) detail = $"{m.Home} v {m.Away}";
@@ -138,6 +139,17 @@ public static class MoreCards
             Expandable: lines > 3, Fx: MatchFx(m, FxKind.Football),
             Action1: stats != null ? "Stats" : "", OnAction1: stats,
             Match: new MatchView(MatchViewKind.Live, lg, m, new[] { m }, "LIVE", $"{m.Home} v {m.Away}", Plays: plays, Pressure: pressure));
+    }
+
+    /// <summary>The penalty shootout, kick by kick: a dot per kick (scored / missed / still to take) and the shootout score.</summary>
+    public static IslandRequest Shootout(FootballMatch m, IReadOnlyList<Kick> kicks)
+    {
+        var lg = Leagues.Find(m.LeagueId);
+        int hp = Math.Max(0, m.HomePens), ap = Math.Max(0, m.AwayPens);
+        string state = m.Finished ? (hp > ap ? $"{m.Home} win {hp}–{ap} on penalties" : $"{m.Away} win {ap}–{hp} on penalties") : $"Penalties · {m.HomeTag} {hp}–{ap} {m.AwayTag}";
+        return new IslandRequest(IslandKind.Football, 3, "pens:" + m.Id, m.Finished ? 14 : 30, $"{m.Home} v {m.Away}", state, Glyph: "⚽",
+            Fx: MatchFx(m, FxKind.Football),
+            Match: new MatchView(MatchViewKind.Shootout, lg, m, new[] { m }, "PENALTIES", state, Kicks: kicks));
     }
 
     /// <summary>Full time: the player of the match on the card and a button for the highlights.</summary>

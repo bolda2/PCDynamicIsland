@@ -277,6 +277,7 @@ public sealed partial class App : Application
             string shown = _island.ShowingKey;
             if ((shown.StartsWith("fb:", StringComparison.Ordinal) || shown.StartsWith("tbl:", StringComparison.Ordinal)) && (!_fbTable || _fbRowsLeague == CurrentLeague().Id)) _island.RefreshWidget(FootballCard());
             RefreshCentre();
+            FollowShootout();
             UpdateBadge();
         }));
         _bus.Subscribe<ThermalChanged>(t => UI(() => { if (_island.IsShowingWidget(IslandKind.Thermal)) _island.RefreshWidget(MoreCards.Thermal(t.Reading)); }));
@@ -452,7 +453,9 @@ public sealed partial class App : Application
                 if (!_s.NetworkWidget) return WidgetCards.Disabled(k, "Network widget");
                 return _speed != null ? WidgetCards.NetSpeed(_speed) : WidgetCards.NetworkMeasuring(_network.Online, _network.NetworkKind, _network.NetworkName);
             case IslandKind.Weather:
-                return _s.WeatherWidget ? WidgetCards.Weather(_weather.Latest, _weather.LastError, _s.WeatherFahrenheit, _s.ColoredWeatherIcons) : WidgetCards.Disabled(k, "Weather widget");
+                if (!_s.WeatherWidget) return WidgetCards.Disabled(k, "Weather widget");
+                var wc = WidgetCards.Weather(_weather.Latest, _weather.LastError, _s.WeatherFahrenheit, _s.ColoredWeatherIcons);
+                return _weather.Latest != null && wc.Action1.Length == 0 ? wc with { Action1 = "Rain map", OnAction1 = () => ShowRainMap(false) } : wc;
             case IslandKind.Clipboard:
                 if (!_s.ClipboardPreview) return WidgetCards.Disabled(k, "Clipboard preview");
                 if (_clip.Latest is { } t) return WidgetCards.Clipboard(t, () => _clip.CopyAgain(t));
@@ -525,6 +528,8 @@ public sealed partial class App : Application
             case "predictions": ShowPredictions(); break;
             case var oc when oc.StartsWith("occasion", StringComparison.Ordinal): DemoOccasion(oc); break;
             case var sk when sk.StartsWith("sky-", StringComparison.Ordinal): DemoSky(sk); break;
+            case "rainmap": ShowRainMap(false); break;
+            case "rainmap-demo": ShowRainMap(true); break;
             case "centre": if ((_tickerMatch is { Live: true } tm ? tm : AllMatches().FirstOrDefault(m => m.Live)) is { } cm) ShowMatchCentre(Fresh(cm)); break;
             case "freeram": ShowFreeRam(); break;
             case "netuse": WhoUsesTheInternet(); break;
@@ -1181,11 +1186,12 @@ public sealed partial class App : Application
             var upd = MoreCards.Goal(c.Match, c.Goal);
             if (upd.Match != null && Football.IsFollowed(c.Goal.ForHome ? c.Match with { Away = "", AwayTag = "" } : c.Match with { Home = "", HomeTag = "" }, _s.FootballTeams))
                 upd = upd with { Match = upd.Match with { Tag = "mine" } };
-            _mgr.Refresh(upd);
+            _mgr.Refresh(WithBuildUp(upd));
             return;
         }
         if (!_s.FootballEnabled || (!_s.FootballAlertAll && !mine)) return;
         if (c.Kind == "yellow" && !mine) return;                 // yellow cards only from my team's matches
+        if (c.Kind == "shootout") { StartShootout(c.Match); return; }
         // playing a game: the moment slides into the in-game bar (the island rests behind the game)
         if (BarOn && (mine || c.Kind is "goal" or "var") && GameBarLogic.Football(c) is { } gf) _bar!.Flash(gf);
         // RGB: the moment on the keys (my team's matches)
@@ -1245,6 +1251,7 @@ public sealed partial class App : Application
         }
         Play(c.Kind == "goal" ? Cue.Goal : c.Kind is "kickoff" or "fulltime" ? Cue.Whistle : Cue.Pop);
         _mgr.Submit(card);
+        if (c.Kind == "goal" && c.Goal != null) _ = AddBuildUpAsync(card, c.Match, c.Goal);
         UpdateBadge();
     }
 

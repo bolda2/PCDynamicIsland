@@ -41,9 +41,30 @@ public sealed partial class App
         bool big = a.Key is "storm" or "dust";
         var fx = c.Now.State switch { Sky.Storm => FxKind.Storm, Sky.Rain => FxKind.Rain, Sky.Dust => FxKind.Fog, _ => c.Now.RainInMinutes != null ? FxKind.Rain : FxKind.Cloud };
         uint col = c.Now.State == Sky.Dust ? 0xFFE0A860u : 0xFF5AC8FAu;
-        _mgr.Submit(new IslandRequest(IslandKind.Weather, big ? 3 : 2, "sky:" + a.Key + ":" + DateTime.Now.ToString("yyyyMMddHH", System.Globalization.CultureInfo.InvariantCulture), big ? 12 : 8,
+        var skyCard = new IslandRequest(IslandKind.Weather, big ? 3 : 2, "sky:" + a.Key + ":" + DateTime.Now.ToString("yyyyMMddHH", System.Globalization.CultureInfo.InvariantCulture), big ? 12 : 8,
             a.Title, a.Subtitle, Glyph: "☁", EmojiGlyph: true, IconKey: c.Now.State switch { Sky.Storm => "wx:storm", Sky.Dust => "wx:fog", Sky.Rain => "wx:rain", _ => c.Now.RainInMinutes != null ? "wx:rain" : "wx:cloud" },
-            Fx: new FxSpec(fx), Tint: Color.FromRgb((byte)(col >> 16), (byte)(col >> 8), (byte)col)));
+            Fx: new FxSpec(fx), Tint: Color.FromRgb((byte)(col >> 16), (byte)(col >> 8), (byte)col));
+        _mgr.Submit(skyCard);
+        // rain coming, raining or a storm: the map joins the card as soon as it's ready (dust has no rain to show)
+        if (a.Key is "rainsoon" or "rain" or "storm") _ = AttachRainMapAsync(skyCard);
+    }
+
+    private async System.Threading.Tasks.Task AttachRainMapAsync(IslandRequest card)
+    {
+        var map = await _weather.RainMapAsync();
+        if (map == null) return;
+        var upd = card with { Rain = map, Seconds = Math.Max(card.Seconds, 20), Subtitle = RainMaps.Verdict(map) };
+        if (_island.ShowingKey == card.Key) _island.RefreshWidget(upd); else if (!_mgr.Refresh(upd)) { }
+    }
+
+    /// <summary>The weather card's "Rain map" (and terminal "rainmap" / "rainmap-demo"): the next two hours of rain around you.</summary>
+    private async void ShowRainMap(bool demo)
+    {
+        _mgr.Show(new IslandRequest(IslandKind.Weather, 2, "rainmap:loading", 6, "Rain map", "Loading the next two hours…", Glyph: "☁", EmojiGlyph: true), true);
+        var map = await _weather.RainMapAsync(demo);
+        if (map == null) { _mgr.Show(new IslandRequest(IslandKind.Weather, 2, "rainmap:none", 6, "Rain map", "The forecast can't be reached right now - try again in a minute", Glyph: "☁", EmojiGlyph: true), true); return; }
+        _mgr.Show(new IslandRequest(IslandKind.Weather, 2, "rainmap:" + DateTime.Now.Ticks, 25, $"Rain map · {map.Place}", RainMaps.Verdict(map),
+            Glyph: "☂", EmojiGlyph: true, IconKey: "wx:rain", Rain: map), true);
     }
 
     /// <summary>Terminal "sky-rain" / "sky-storm" / "sky-dust" / "sky-clear": shows a look now, for trying it.</summary>

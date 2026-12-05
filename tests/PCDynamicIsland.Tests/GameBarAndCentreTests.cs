@@ -418,3 +418,107 @@ public class LayoutCodesBigEpicTempTests
         Assert.Equal((21.4, 9.0, 19.0, 6.2), (d.TodayMax, d.TodayMin, d.TomorrowMax, d.TomorrowMin));
     }
 }
+
+public class BuildUpShootoutRainTests
+{
+    private static FootballMatch Wc() => new("633850", "fifa.world", "Argentina", "ARG", 0xFF75AADB, 3, "France", "FRA", 0xFF21304D, 3,
+        "post", "STATUS_FINAL_PEN", "120'", "FT-Pens", DateTime.UtcNow, Array.Empty<GoalInfo>(), Array.Empty<CardInfo>(), "202", "478", HomePens: 4, AwayPens: 2);
+
+    [Fact]
+    public void TheLineOnTopStaysVisibleForDarkTeamColours()
+    {
+        static double Lum(uint c) => (0.2126 * ((c >> 16) & 0xFF) + 0.7152 * ((c >> 8) & 0xFF) + 0.0722 * (c & 0xFF)) / 255;
+        Assert.True(Lum(CardColors.Line(0xFF000000)) > 0.45);        // black (Juventus) becomes a clear grey
+        Assert.True(Lum(CardColors.Line(0xFF21304D)) > 0.3);         // France's navy gets lighter
+        Assert.Equal(0xFF75AADBu, CardColors.Line(0xFF75AADB));      // Argentina's sky blue stays as it is
+        Assert.Equal(0xFF75AADBu, CardColors.Line(0x0075AADB));      // a colour given without alpha comes back opaque
+    }
+
+    [Fact]
+    public void ShootoutComesKickByKickFromTheRealFinal()
+    {
+        string json = System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "wcfinal-shootout.json"));
+        var kicks = MatchCentre.ParseShootout(json, Wc());
+        Assert.Equal(8, kicks.Count);
+        Assert.False(kicks[0].Home);                          // Mbappé took the first one, for France (away)
+        Assert.True(kicks[0].Scored);
+        Assert.False(kicks[2].Scored);                         // Coman's was saved
+        Assert.Equal(4, kicks.Count(k => k.Home && k.Scored));
+        Assert.Equal(2, kicks.Count(k => !k.Home && k.Scored));
+        // the shootout is not part of the match's commentary lines
+        Assert.DoesNotContain(MatchCentre.ParseCommentary(json, Wc()), p => p.Clock == "120'" && p.Kind == PlayKind.Goal);
+        var card = MoreCards.Shootout(Wc(), kicks);
+        Assert.Equal("pens:633850", card.Key);
+        Assert.Equal("Argentina win 4–2 on penalties", card.Subtitle);
+        Assert.True(Wc().Shootout);
+        Assert.Equal(5, MatchViewLayout.KickSlots(kicks));
+    }
+
+    [Fact]
+    public void ShootoutKicksAreNotGoals()
+    {
+        string sb = """
+        { "events": [ { "id": "1", "date": "2026-12-06T20:00Z", "status": { "type": { "state": "in", "name": "STATUS_SHOOTOUT", "shortDetail": "Pens" }, "displayClock": "120'" },
+          "competitions": [ { "competitors": [
+            { "homeAway": "home", "score": "1", "shootoutScore": 2.0, "team": { "id": "86", "shortDisplayName": "Real Madrid", "abbreviation": "RMA" } },
+            { "homeAway": "away", "score": "1", "shootoutScore": 1.0, "team": { "id": "83", "shortDisplayName": "Barcelona", "abbreviation": "BAR" } } ],
+            "details": [ { "type": { "text": "Goal" }, "scoringPlay": true, "clock": { "displayValue": "30'" }, "team": { "id": "86" }, "athletesInvolved": [ { "displayName": "Mbappé" } ] },
+                         { "type": { "text": "Goal" }, "scoringPlay": true, "clock": { "displayValue": "70'" }, "team": { "id": "83" }, "athletesInvolved": [ { "displayName": "Yamal" } ] },
+                         { "type": { "text": "Penalty - Scored" }, "scoringPlay": true, "shootout": true, "penaltyKick": true, "clock": { "displayValue": "120'" }, "team": { "id": "86" } },
+                         { "type": { "text": "Penalty - Scored" }, "scoringPlay": true, "shootout": true, "penaltyKick": true, "clock": { "displayValue": "120'" }, "team": { "id": "83" } } ] } ] } ] }
+        """;
+        var m = Assert.Single(Football.ParseScoreboard(sb, "esp.1"));
+        Assert.Equal(2, m.Goals.Count);                       // the two real goals only
+        Assert.Equal((2, 1), (m.HomePens, m.AwayPens));
+        var before = m with { HomePens = -1, AwayPens = -1, StatusName = "STATUS_IN_PROGRESS" };
+        var changes = Football.Diff(before, m);
+        Assert.Contains(changes, c => c.Kind == "shootout");
+        Assert.DoesNotContain(changes, c => c.Kind == "goal");
+    }
+
+    [Fact]
+    public void BuildUpIsTheGoalAndTheMomentsBefore()
+    {
+        var m = GameBarTests.TestMatch();
+        var plays = new List<PlayEvent>
+        {
+            new(50, "50'", PlayKind.Corner, false, "", "", "Corner · ARS"),
+            new(64, "64'", PlayKind.Corner, true, "", "", "Corner · LIV"),
+            new(65, "65'", PlayKind.ShotBlocked, true, "Mohamed Salah", "", "Shot blocked · Salah"),
+            new(66, "66'", PlayKind.Sub, false, "A", "B", "Sub · A on for B"),
+            new(67, "67'", PlayKind.Goal, true, "Cody Gakpo", "Mohamed Salah", "Goal · Gakpo (assist Salah)"),
+        };
+        var bu = MatchCentre.BuildUp(plays, new GoalInfo("Cody Gakpo", "67'", true, false, false));
+        Assert.Equal(new[] { "Corner · LIV", "Shot blocked · Salah", "Goal · Gakpo (assist Salah)" }, bu.Select(p => p.Line));
+        Assert.Empty(MatchCentre.BuildUp(plays, new GoalInfo("", "80'", false, false, false)));   // not in the commentary yet
+        var card = MoreCards.Goal(m, new GoalInfo("Cody Gakpo", "67'", true, false, false));
+        Assert.True(MatchViewLayout.Size(card.Match! with { Plays = bu }, false).H > MatchViewLayout.Size(card.Match!, false).H);
+    }
+
+    [Fact]
+    public void RainMapGridAndVerdict()
+    {
+        var (lats, lons) = RainMaps.Grid(29.3, 30.84);
+        Assert.Equal(RainMap.Cols * RainMap.Rows, lats.Split(',').Length);
+        Assert.Equal(lats.Split(',').Length, lons.Split(',').Length);
+        Assert.NotEmpty(RainMaps.TilesFor(29.3, 30.84));
+        // Fayoum sits in tile (74, 53) at zoom 7; NASA's address takes the row before the column
+        Assert.Contains((74, 53), RainMaps.TilesFor(29.3, 30.84));
+        Assert.EndsWith("/GoogleMapsCompatible_Level8/7/53/74.jpg", RainMaps.TileUrl(74, 53));
+        Assert.StartsWith("https://gibs.earthdata.nasa.gov/", RainMaps.TileUrl(74, 53));
+        var demo = RainMaps.Demo(29.3, 30.84, "El Fayoum", Array.Empty<(int, int, byte[])>());
+        Assert.Equal(8, demo.Frames);
+        Assert.StartsWith("Rain is coming your way", RainMaps.Verdict(demo));
+        var dry = demo with { Values = new float[demo.Values.Length] };
+        Assert.Equal("No rain around you in the next two hours", RainMaps.Verdict(dry));
+        Assert.Equal(0u, RainMaps.Color(0));
+        Assert.NotEqual(RainMaps.Color(0.5), RainMaps.Color(8));
+        // Open-Meteo's answer: one entry per grid point
+        string one = """{ "minutely_15": { "time": ["2026-12-06T14:00","2026-12-06T14:15"], "precipitation": [0.0, 0.4] } }""";
+        string json = "[" + string.Join(",", Enumerable.Repeat(one, RainMap.Cols * RainMap.Rows)) + "]";
+        var map = RainMaps.Parse(json, 29.3, 30.84, "El Fayoum", Array.Empty<(int, int, byte[])>())!;
+        Assert.Equal(2, map.Frames);
+        Assert.Equal(0.4f, map.At(1, 4, 3), 3);
+        Assert.Null(RainMaps.Parse("[]", 29.3, 30.84, "x", Array.Empty<(int, int, byte[])>()));
+    }
+}

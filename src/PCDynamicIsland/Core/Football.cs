@@ -43,8 +43,10 @@ public sealed record CardInfo(string Player, string Minute, bool ForHome);
 public sealed record FootballMatch(string Id, string LeagueId, string Home, string HomeTag, uint HomeArgb, int HomeScore,
     string Away, string AwayTag, uint AwayArgb, int AwayScore, string State, string StatusName, string Clock, string Detail,
     DateTime StartUtc, IReadOnlyList<GoalInfo> Goals, IReadOnlyList<CardInfo> RedCards, string HomeId = "", string AwayId = "",
-    IReadOnlyList<CardInfo>? YellowCards = null, IReadOnlyList<CardInfo>? MissedPenalties = null)
+    IReadOnlyList<CardInfo>? YellowCards = null, IReadOnlyList<CardInfo>? MissedPenalties = null, int HomePens = -1, int AwayPens = -1)
 {
+    /// <summary>A penalty shootout has started (or decided the match): ESPN's shootout score is there, or the status says so.</summary>
+    public bool Shootout => HomePens >= 0 || AwayPens >= 0 || StatusName.Contains("SHOOTOUT", StringComparison.OrdinalIgnoreCase);
     public IReadOnlyList<CardInfo> Yellows => YellowCards ?? Array.Empty<CardInfo>();
     public IReadOnlyList<CardInfo> PenaltyMisses => MissedPenalties ?? Array.Empty<CardInfo>();
     /// <summary>Team crest (ESPN CDN, 500 px); empty without a team id.</summary>
@@ -91,6 +93,8 @@ public static class Football
                 if (c.TryGetProperty("details", out var det) && det.ValueKind == JsonValueKind.Array)
                     foreach (var d in det.EnumerateArray())
                     {
+                        // shootout kicks are listed as "scoring plays" too: they are not goals (the shootout card shows them)
+                        if (Bool(d, "shootout")) continue;
                         bool hasAth = d.TryGetProperty("athletesInvolved", out var ath) && ath.ValueKind == JsonValueKind.Array && ath.GetArrayLength() > 0;
                         string who = hasAth ? Str(ath[0], "displayName") : "";
                         string athId = hasAth ? Str(ath[0], "id") : "";
@@ -115,7 +119,7 @@ public static class Football
                     TeamName(home.Value), Tag(home.Value), Color(home.Value), Score(home.Value),
                     TeamName(away.Value), Tag(away.Value), Color(away.Value), Score(away.Value),
                     Str(type, "state"), Str(type, "name"), Str(st, "displayClock"), Str(type, "shortDetail"),
-                    start, goals, reds, homeId, Str(away.Value.GetProperty("team"), "id"), yellows, misses));
+                    start, goals, reds, homeId, Str(away.Value.GetProperty("team"), "id"), yellows, misses, Pens(home.Value), Pens(away.Value)));
             }
             catch (Exception) { /* one malformed event must not hide the others */ }
         }
@@ -173,6 +177,8 @@ public static class Football
             }
         }
         if (!old.HalfTime && now.HalfTime) res.Add(new MatchChange(now, "halftime"));
+        // penalties: once when the shootout starts (the shootout card then follows every kick)
+        if (!old.Shootout && now.Shootout && now.State == "in") res.Add(new MatchChange(now, "shootout"));
         if (old.State == "in" && now.State == "post") res.Add(new MatchChange(now, "fulltime"));
         return res;
     }
@@ -242,6 +248,8 @@ public static class Football
     private static string Str(JsonElement e, string p) => e.TryGetProperty(p, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
     private static bool Bool(JsonElement e, string p) => e.TryGetProperty(p, out var v) && v.ValueKind == JsonValueKind.True;
     private static int Score(JsonElement t) => int.TryParse(Str(t, "score"), out var s) ? s : 0;
+    /// <summary>ESPN's "shootoutScore" (a number), or -1 when there is no shootout.</summary>
+    private static int Pens(JsonElement t) => t.TryGetProperty("shootoutScore", out var v) && v.ValueKind == JsonValueKind.Number ? (int)Math.Round(v.GetDouble()) : -1;
     private static string TeamName(JsonElement t) { var tm = t.GetProperty("team"); var n = Str(tm, "shortDisplayName"); return n.Length > 0 ? n : Str(tm, "displayName"); }
     private static string Tag(JsonElement t) { var a = Str(t.GetProperty("team"), "abbreviation"); return a.Length > 0 ? a : TeamName(t)[..Math.Min(3, TeamName(t).Length)].ToUpperInvariant(); }
 

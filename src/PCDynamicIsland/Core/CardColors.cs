@@ -29,6 +29,16 @@ public static class CardColors
         _ => 0,
     };
 
+    /// <summary>
+    /// A team's or competition's colour made bright enough to read as a thin line on the dark card: dark colours (France's navy,
+    /// Juventus' black) move toward white, the darker the more; bright ones stay as they are.
+    /// </summary>
+    public static uint Line(uint argb)
+    {
+        double lum = (0.2126 * ((argb >> 16) & 0xFF) + 0.7152 * ((argb >> 8) & 0xFF) + 0.0722 * (argb & 0xFF)) / 255;
+        return lum >= 0.32 ? 0xFF000000 | argb : Light(argb, (0.32 - lum) / 0.32 * 0.55);
+    }
+
     /// <summary>The colour mixed toward white (for a glyph on its own tinted tile).</summary>
     public static uint Light(uint argb, double t)
     {

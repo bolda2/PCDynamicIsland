@@ -538,6 +538,7 @@ public sealed class SettingsWindow : Window
         Toggle("12-hour clock (8:30 PM instead of 20:30: kick-off times, meetings, reminders and the in-game bar)", () => _s.Clock12h, v => _s.Clock12h = v);
         Toggle("Colours from my wallpaper (the island takes a soft colour from your desktop picture and changes with it; the album's colour still wins while music plays)", () => _s.WallpaperColors, v => _s.WallpaperColors = v);
         Toggle("Liquid glass (a see-through island with light catching its edges; the desktop shows through a little)", () => _s.LiquidGlass, v => _s.LiquidGlass = v);
+        Toggle("Colour line on top of cards (a thin line in each card's colour: blue for weather, green for batteries, the team's colour for a goal...)", () => _s.CardTopBar, v => _s.CardTopBar = v);
         Toggle("Occasions (once a day, a short moment for the season: snow in winter, lanterns in Ramadan, Eid, New Year, Champions League nights)", () => _s.Occasions, v => _s.Occasions = v);
         Combo("Island skin (the resting bar while music plays: artwork, a live wave and a progress ring you can click to play / pause)", IslandSkins.Names.ToList(),
             Math.Clamp(_s.IslandSkinMode, 0, IslandSkins.Names.Count - 1), i => _s.IslandSkinMode = i);

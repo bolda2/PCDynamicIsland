@@ -58,6 +58,7 @@ public sealed class AppSettings
     public bool FootballBigMatches { get; set; } = true;  // clasicos, derbies and top clashes: a reminder before kick-off and an evening card
     public bool EpicFreeGames { get; set; } = true;       // the week's free games on the Epic Games Store
     public bool LiquidGlass { get; set; } = true;
+    public bool CardTopBar { get; set; } = true;          // a thin line in the card's colour along the top of every open card
     public string EpicFreeSeen { get; set; } = "";       // the free games already announced
     public string BigMatchesDay { get; set; } = "";      // the evening card of big matches: shown for this day
     public string TempAlertShown { get; set; } = "";     // heat / cold alerts already shown (key:day)         // see-through island with light catching its edges       // the next song in your Spotify queue on the music card (needs your own Spotify app's Client ID)

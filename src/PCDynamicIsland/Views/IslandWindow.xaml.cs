@@ -26,13 +26,30 @@ public partial class IslandWindow : Window, IIslandPresenter
     private MediaInfo _info = MediaInfo.Idle;
     private Color? _dynamicAccent, _wallAccent;
 
-    /// <summary>The colour picked from the desktop wallpaper (null = none): used when no album colour applies.</summary>
     /// <summary>Set by the app once a day: the next card that opens plays this occasion's moment.</summary>
     public Occasion PendingOccasion { get; set; }
     public event Action<Occasion>? OccasionPlayed;
 
     /// <summary>The live weather look (rain, storm, dust; Clear = none).</summary>
     public void SetSky(Sky s) => SkyLayer.State = s;
+
+    private Color _topColor = Color.FromRgb(0x5A, 0xC8, 0xFA);
+
+    /// <summary>The thin colour line along the top of an open card (cards, notifications, the music card); none while resting.</summary>
+    private void UpdateTopBar()
+    {
+        bool on = _s.CardTopBar && _mode is IslandMode.Widget or IslandMode.Notice or IslandMode.Media;
+        CardTopBar.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        if (!on) return;
+        var c = _mode == IslandMode.Media ? _accent.Color : _topColor;
+        var fill = new LinearGradientBrush(new GradientStopCollection
+        {
+            new(Color.FromArgb(0, c.R, c.G, c.B), 0), new(Color.FromArgb(0xE6, c.R, c.G, c.B), 0.18),
+            new(Color.FromArgb(0xE6, c.R, c.G, c.B), 0.82), new(Color.FromArgb(0, c.R, c.G, c.B), 1)
+        }, 0);
+        fill.Freeze();
+        CardTopBar.Fill = fill;
+    }
 
     // ------------------------------------------------------------------ Spotify: up next
     private string? _upNext;
@@ -697,7 +714,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// these (update check, profile memory, ...) re-applies nothing, so the island never jolts for a background save.</summary>
     private string LookKey() => string.Join("|", _s.IslandScale, _s.Position, _s.DockToTop, _s.Ambience, _s.CompactStyleMode, _s.AppAwareLook, _s.CalmLook,
         _s.DepthEffects, _s.IslandSkinMode, _s.SettingsTheme, _s.ThemeName, _s.CustomAccentHex, _s.DynamicThemes, _s.ClickThrough, _s.SmartGlowEnabled,
-        _s.AnimationSpeed, _s.LiveBubble, _s.HideWhenIdle, _s.SmartAwareness, _s.CardSize, _s.LiquidGlass);
+        _s.AnimationSpeed, _s.LiveBubble, _s.HideWhenIdle, _s.SmartAwareness, _s.CardSize, _s.LiquidGlass, _s.CardTopBar);
 
     public void ApplySettings()
     {
@@ -757,6 +774,11 @@ public partial class IslandWindow : Window, IIslandPresenter
 
     private void PresentNow(IslandRequest r)
     {
+        // the card's colour for the line along its top: a goal in the scoring side's colour, other match cards in the competition's,
+        // everything else in its kind's colour (an alert's own tint first)
+        _topColor = r.Match is { } mv
+            ? C(0xFF000000 | CardColors.Line(mv.Kind == MatchViewKind.Goal && mv.Goal is { } g && mv.Match is { } gm ? (g.ForHome ? gm.HomeArgb : gm.AwayArgb) : mv.League.Argb))
+            : r.Tint ?? (CardColors.For(r.Kind) is var kc and not 0 ? C(kc) : _accent.Color);
         // morphing UI: a level becomes a circle with a ring, a short glance becomes a small card
         if (_s.MorphingUI && (r.Shape != IslandShape.Auto || r.Kind is IslandKind.Volume or IslandKind.Device))
         {
@@ -1748,6 +1770,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         var before = _mode;
         _mode = m; _lastTarget = target;
         if (modeChanged) RefreshUpNext();
+        UpdateTopBar();
         if (modeChanged && m == IslandMode.Media && before == IslandMode.Compact) MorphArtIn();
         if (modeChanged && m == IslandMode.Compact && before == IslandMode.Media) MorphArtOut();
         if (modeChanged) RefreshTint();
@@ -1846,7 +1869,11 @@ public partial class IslandWindow : Window, IIslandPresenter
 
         double h = 68 + (hasBar ? 14 : 0);
         if (hasBody) h += (_widgetExpanded ? Math.Min(150, 18 * Math.Max(2, WidgetCards.BodyLines(r.Body))) : 34) + 8;
-        _widgetH = Math.Min(h, 250);
+        // the rain map under the text: a wider card, 160 px taller
+        RainMapView.Map = r.Rain;
+        RainMapView.Visibility = r.Rain != null ? Visibility.Visible : Visibility.Collapsed;
+        if (r.Rain != null) { h += 160; _widgetW = Math.Max(_widgetW, 420); WidgetPanel.Width = _widgetW; }
+        _widgetH = Math.Min(h, r.Rain != null ? 420 : 250);
         WidgetPanel.Height = _widgetH;
     }
 
@@ -2041,6 +2068,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         ShimmerBorder.CornerRadius = Docked ? new CornerRadius(0, 0, ir, ir) : new CornerRadius(ir);
         CardFxBack.Corner = ir;
         CardGlow.RadiusX = CardGlow.RadiusY = ir;
+        CardTopBar.Margin = new Thickness(ir * 0.8 + 6, 1, ir * 0.8 + 6, 0);
         OccFx.Corner = ir;
         GlassLayer.CornerRadius = Docked ? new CornerRadius(0, 0, Math.Max(0, ir - 1), Math.Max(0, ir - 1)) : new CornerRadius(Math.Max(0, ir - 1));
         SkyLayer.Corner = ir;

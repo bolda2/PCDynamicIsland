@@ -11,6 +11,9 @@ public sealed record PlayEvent(double Minute, string Clock, PlayKind Kind, bool 
 
 public enum PlayKind { Goal, ShotOnTarget, ShotWide, ShotBlocked, Woodwork, Corner, Yellow, Red, Sub, Offside, PenaltyMissed, Var, Whistle, Other }
 
+/// <summary>One kick of a penalty shootout, in order.</summary>
+public sealed record Kick(bool Home, bool Scored, string Player);
+
 /// <summary>The player who made the match: goals, assists and shots added up.</summary>
 public sealed record StarPlayer(string Name, bool Home, string Line);
 
@@ -44,6 +47,7 @@ public static class MatchCentre
             foreach (var c in com.EnumerateArray())
             {
                 if (!c.TryGetProperty("play", out var play) || play.ValueKind != JsonValueKind.Object) continue;
+                if (Period(play) == 5) continue;           // the penalty shootout has its own card
                 string type = play.TryGetProperty("type", out var t) && t.TryGetProperty("type", out var tt) ? tt.GetString() ?? "" : "";
                 var kind = KindOf(type);
                 if (kind == PlayKind.Other) continue;
@@ -63,6 +67,75 @@ public static class MatchCentre
         catch (JsonException) { }
         // the feed repeats a play as two lines ("X wins a free kick" / "Foul by Y"); one line per moment
         return res.Where((e, i) => i == 0 || !(e.Kind == res[i - 1].Kind && e.Clock == res[i - 1].Clock && e.Player == res[i - 1].Player)).ToList();
+    }
+
+    private static int Period(JsonElement play) =>
+        play.TryGetProperty("period", out var p) ? p.ValueKind == JsonValueKind.Object && p.TryGetProperty("number", out var n) && n.TryGetInt32(out int pn) ? pn
+            : p.ValueKind == JsonValueKind.Number && p.TryGetInt32(out int pv) ? pv : 0 : 0;
+
+    /// <summary>The penalty shootout kick by kick (the commentary's fifth period), in the order they were taken.</summary>
+    public static List<Kick> ParseShootout(string summaryJson, FootballMatch m)
+    {
+        var res = new List<Kick>();
+        try
+        {
+            using var doc = JsonDocument.Parse(summaryJson);
+            if (!doc.RootElement.TryGetProperty("commentary", out var com) || com.ValueKind != JsonValueKind.Array) return res;
+            var names = TeamNames(doc.RootElement);
+            foreach (var c in com.EnumerateArray())
+            {
+                if (!c.TryGetProperty("play", out var play) || play.ValueKind != JsonValueKind.Object || Period(play) != 5) continue;
+                string type = play.TryGetProperty("type", out var t) && t.TryGetProperty("type", out var tt) ? (tt.GetString() ?? "").ToLowerInvariant() : "";
+                if (!type.StartsWith("penalty---", StringComparison.Ordinal)) continue;
+                string team = play.TryGetProperty("team", out var te) && te.TryGetProperty("displayName", out var tn) ? tn.GetString() ?? "" : "";
+                string text = c.TryGetProperty("text", out var tx) ? tx.GetString() ?? "" : "";
+                string who = play.TryGetProperty("participants", out var ps) && ps.ValueKind == JsonValueKind.Array && ps.GetArrayLength() > 0
+                    && ps[0].TryGetProperty("athlete", out var a) && a.TryGetProperty("displayName", out var an) ? an.GetString() ?? "" : "";
+                bool home = team.Length > 0 && names.TryGetValue(Norm(team), out bool known) ? known : IsHome(team, text, m);
+                res.Add(new Kick(home, type == "penalty---scored", who));
+            }
+        }
+        catch (JsonException) { }
+        return res;
+    }
+
+    /// <summary>Both sides' names as the summary's header has them (full, short, abbreviation) -> home?</summary>
+    private static Dictionary<string, bool> TeamNames(JsonElement root)
+    {
+        var names = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        if (root.TryGetProperty("header", out var hd) && hd.TryGetProperty("competitions", out var comps) && comps.ValueKind == JsonValueKind.Array)
+            foreach (var comp in comps.EnumerateArray())
+                if (comp.TryGetProperty("competitors", out var cs) && cs.ValueKind == JsonValueKind.Array)
+                    foreach (var cp in cs.EnumerateArray())
+                    {
+                        bool isHome = cp.TryGetProperty("homeAway", out var ha) && ha.GetString() == "home";
+                        if (!cp.TryGetProperty("team", out var tm0)) continue;
+                        foreach (var key in new[] { "displayName", "name", "shortDisplayName", "location", "abbreviation" })
+                            if (tm0.TryGetProperty(key, out var nm) && nm.GetString() is { Length: > 0 } s) names[Norm(s)] = isHome;
+                    }
+        return names;
+    }
+
+    /// <summary>
+    /// How a goal came about: the goal's own line (with the assist) and up to two moments just before it, from the same side or the
+    /// other, within four minutes. Empty while the commentary hasn't got the goal yet.
+    /// </summary>
+    public static List<PlayEvent> BuildUp(IReadOnlyList<PlayEvent> plays, GoalInfo goal)
+    {
+        double gm = MatchViewLayout.MinuteOf(goal.Minute);
+        int gi = -1;
+        for (int i = plays.Count - 1; i >= 0; i--)
+        {
+            var p = plays[i];
+            if (p.Kind != PlayKind.Goal) continue;
+            if (gm >= 0 && Math.Abs(p.Minute - gm) > 2) continue;
+            if (p.Home != goal.ForHome && !goal.OwnGoal) continue;
+            gi = i; break;
+        }
+        if (gi < 0) return new List<PlayEvent>();
+        var g = plays[gi];
+        var before = plays.Take(gi).Where(p => p.Kind is not (PlayKind.Whistle or PlayKind.Sub) && p.Minute >= g.Minute - 4).TakeLast(2);
+        return before.Append(g).ToList();
     }
 
     public static PlayKind KindOf(string type)

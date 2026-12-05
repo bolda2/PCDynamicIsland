@@ -255,6 +255,20 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.14 — how the goal came about, penalties kick by kick, the rain map, a colour line on every card
+
+- **How the goal came about**: a few seconds after a goal card opens, the last moments before the goal (the corner, the blocked shot,
+  the cross...) slide in under it with their minutes, ending with the goal and its assist, from ESPN's commentary.
+- **Penalty shootout live**: when a match goes to penalties, a card follows it kick by kick: a row of circles for each side, a tick for a
+  goal and a cross for a miss or a save, the newest one popping in, and the shootout score on the right. Shootout kicks no longer
+  set off goal celebrations, and the full-time card says who won on penalties.
+- **Rain map**: the weather card has a *Rain map* button, and rain warnings open with the map: the next two hours of rain around you
+  playing as a loop in radar colours over NASA's Earth at Night map (the forecast is Open-Meteo's, which covers Egypt where weather
+  radar doesn't), with a line saying whether the rain is coming your way, passing by or easing off. The map pictures are kept on
+  disk, so they are only downloaded once.
+- **Colour line on top** (Settings > Appearance, on by default): every open card has a thin line along its top in its kind's colour:
+  blue for weather, green for batteries, the scoring team's colour for a goal, the competition's for other match cards.
+
 ## v1.13 — liquid glass, real app icons, codes, the keyboard language, big matches, Epic, heat and cold
 
 - **Liquid glass** (Settings > Appearance, on by default): the island is see-through with light catching its edges - bright at the
