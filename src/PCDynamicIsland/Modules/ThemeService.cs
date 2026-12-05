@@ -51,6 +51,9 @@ public static class ThemeService
         return Themes.TryGetValue(name, out var c) ? c : Themes["Aurora"];
     }
 
-    public static Color Resolve(AppSettings s, Color? dynamicAccent) =>
-        s.DynamicThemes && dynamicAccent.HasValue ? dynamicAccent.Value : Get(s.ThemeName, s.CustomAccentHex);
+    /// <summary>The colour now: the album's while music plays (dynamic themes), else the wallpaper's (colours from the wallpaper), else the theme.</summary>
+    public static Color Resolve(AppSettings s, Color? dynamicAccent, Color? wallpaper = null) =>
+        s.DynamicThemes && dynamicAccent.HasValue ? dynamicAccent.Value
+        : s.WallpaperColors && wallpaper.HasValue ? wallpaper.Value
+        : Get(s.ThemeName, s.CustomAccentHex);
 }

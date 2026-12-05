@@ -24,7 +24,14 @@ public partial class IslandWindow : Window, IIslandPresenter
     private IslandMode _mode = IslandMode.Compact;
     private Size _lastTarget = new(0, 0);
     private MediaInfo _info = MediaInfo.Idle;
-    private Color? _dynamicAccent;
+    private Color? _dynamicAccent, _wallAccent;
+
+    /// <summary>The colour picked from the desktop wallpaper (null = none): used when no album colour applies.</summary>
+    /// <summary>Set by the app once a day: the next card that opens plays this occasion's moment.</summary>
+    public Occasion PendingOccasion { get; set; }
+    public event Action<Occasion>? OccasionPlayed;
+
+    public void SetWallpaperAccent(Color? c) { if (c == _wallAccent) return; _wallAccent = c; ApplyAccent(); }
     private ImageSource? _shownArt;
     private readonly SolidColorBrush _accent = new(Color.FromRgb(0x5A, 0xC8, 0xFA));
     private readonly SolidColorBrush _border = new(Color.FromArgb(0x70, 0x5A, 0xC8, 0xFA));
@@ -372,7 +379,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         _look = look;
         CompactViz.Shape = MediaViz.Shape = look.Viz;
         CompactViz.InvalidateVisual(); MediaViz.InvalidateVisual();
-        ApplyBackdrop(ThemeService.Resolve(_s, _dynamicAccent));
+        ApplyBackdrop(ThemeService.Resolve(_s, _dynamicAccent, _wallAccent));
         ApplyCorners();
     }
 
@@ -618,7 +625,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// these (update check, profile memory, ...) re-applies nothing, so the island never jolts for a background save.</summary>
     private string LookKey() => string.Join("|", _s.IslandScale, _s.Position, _s.DockToTop, _s.Ambience, _s.CompactStyleMode, _s.AppAwareLook, _s.CalmLook,
         _s.DepthEffects, _s.IslandSkinMode, _s.SettingsTheme, _s.ThemeName, _s.CustomAccentHex, _s.DynamicThemes, _s.ClickThrough, _s.SmartGlowEnabled,
-        _s.AnimationSpeed, _s.LiveBubble, _s.HideWhenIdle, _s.SmartAwareness);
+        _s.AnimationSpeed, _s.LiveBubble, _s.HideWhenIdle, _s.SmartAwareness, _s.CardSize);
 
     public void ApplySettings()
     {
@@ -632,6 +639,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         bool mediaChanged = media != _appliedMedia;
         _appliedLook = look; _appliedMedia = media;
         RootScale.ScaleX = RootScale.ScaleY = Math.Clamp(_s.IslandScale, 0.6, 2.0);
+        ApplyCardScale();
         // the pill hugs the anchored corner, so it grows away from it (upward for bottom positions)
         bool bottom = IslandPlacement.IsBottom(_s.Position);
         int hz = IslandPlacement.Horizontal(_s.Position);
@@ -1621,7 +1629,23 @@ public partial class IslandWindow : Window, IIslandPresenter
     public void PresentMedia() => Transition(IslandMode.Media);
     public void Collapse() => Transition(IslandMode.Compact);
 
-    private Size PillSize(IslandMode m) => m switch
+    /// <summary>Open cards at the chosen size (small by default): the content scales and the pill follows. The resting pill keeps its size.</summary>
+    public static double CardScaleFor(int setting) => setting switch { 1 => 1.0, 2 => 1.1, _ => 0.88 };
+    private double CardK => CardScaleFor(_s.CardSize);
+
+    private Size PillSize(IslandMode m)
+    {
+        var s = BasePillSize(m);
+        return m == IslandMode.Compact ? s : new Size(Math.Round(s.Width * CardK), Math.Round(s.Height * CardK));
+    }
+
+    private void ApplyCardScale()
+    {
+        foreach (var (mode, panel) in _panels)
+            panel.LayoutTransform = mode == IslandMode.Compact || Math.Abs(CardK - 1) < 0.001 ? Transform.Identity : new ScaleTransform(CardK, CardK);
+    }
+
+    private Size BasePillSize(IslandMode m) => m switch
     {
         IslandMode.Media => new Size(420, 148),
         IslandMode.Volume => new Size(300, 76),
@@ -1653,6 +1677,12 @@ public partial class IslandWindow : Window, IIslandPresenter
 
         if (modeChanged) { _swapToken++; ApplyPillChrome(m == IslandMode.Compact); if (m != IslandMode.Compact) ShowEyes(false); }
         if (modeChanged && m != IslandMode.Compact && target.Width * target.Height > Pill.ActualWidth * Pill.ActualHeight + 1) PlayShimmer();
+        if (modeChanged && m != IslandMode.Compact && PendingOccasion != Occasion.None && !_effectsReduced)
+        {
+            // the first card of the day carries the occasion's moment
+            var o = PendingOccasion; PendingOccasion = Occasion.None;
+            OccFx.Play(o); OccasionPlayed?.Invoke(o);
+        }
         AnimatePill(target, () => { });
         UpdateIdleVisibility();
         UpdateTimers();
@@ -1932,6 +1962,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         ShimmerBorder.CornerRadius = Docked ? new CornerRadius(0, 0, ir, ir) : new CornerRadius(ir);
         CardFxBack.Corner = ir;
         CardGlow.RadiusX = CardGlow.RadiusY = ir;
+        OccFx.Corner = ir;
         AmbienceGlow.RadiusX = AmbienceGlow.RadiusY = BeatGlow.RadiusX = BeatGlow.RadiusY = ir;
         Backdrop.RadiusX = Backdrop.RadiusY = AmbientArt.RadiusX = AmbientArt.RadiusY = AmbientShade.RadiusX = AmbientShade.RadiusY = ir;
     }
@@ -2176,7 +2207,7 @@ public partial class IslandWindow : Window, IIslandPresenter
 
     private void ApplyAccent()
     {
-        var c = ThemeService.Resolve(_s, _dynamicAccent);
+        var c = ThemeService.Resolve(_s, _dynamicAccent, _wallAccent);
         var dur = TimeSpan.FromMilliseconds(600 / Speed);
         _accent.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(c, dur));
         // calm look: a barely visible neutral hairline instead of a coloured outline that glows around the pill

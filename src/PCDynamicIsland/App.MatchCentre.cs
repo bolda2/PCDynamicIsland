@@ -10,6 +10,8 @@ namespace PCDynamicIsland;
 public sealed partial class App
 {
     private FootballMatch? _tickerMatch;
+    private string _goalFocusId = "";
+    private DateTime _goalFocusUntil = DateTime.MinValue;
     private string _centreId = "";
     private readonly Dictionary<string, (DateTime At, List<PlayEvent> Plays)> _plays = new();
     private bool _centreBusy;

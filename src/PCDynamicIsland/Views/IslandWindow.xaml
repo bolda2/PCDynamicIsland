@@ -426,6 +426,8 @@
                         </LinearGradientBrush>
                     </Border.BorderBrush>
                 </Border>
+                <!-- the occasion's moment (winter snow, Ramadan lanterns, Eid, New Year, Champions League night): once a day, a few seconds -->
+                <v:OccasionFx x:Name="OccFx"/>
             </Grid>
         </Border>
     </Grid>

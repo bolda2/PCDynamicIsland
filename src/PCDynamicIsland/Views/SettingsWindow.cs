@@ -534,6 +534,8 @@ public sealed class SettingsWindow : Window
         Section("Appearance", "", "How the island looks, moves and changes over time.");
         ThemePicker();
         Toggle("12-hour clock (8:30 PM instead of 20:30: kick-off times, meetings, reminders and the in-game bar)", () => _s.Clock12h, v => _s.Clock12h = v);
+        Toggle("Colours from my wallpaper (the island takes a soft colour from your desktop picture and changes with it; the album's colour still wins while music plays)", () => _s.WallpaperColors, v => _s.WallpaperColors = v);
+        Toggle("Occasions (once a day, a short moment for the season: snow in winter, lanterns in Ramadan, Eid, New Year, Champions League nights)", () => _s.Occasions, v => _s.Occasions = v);
         Combo("Island skin (the resting bar while music plays: artwork, a live wave and a progress ring you can click to play / pause)", IslandSkins.Names.ToList(),
             Math.Clamp(_s.IslandSkinMode, 0, IslandSkins.Names.Count - 1), i => _s.IslandSkinMode = i);
         var lookItems = new List<string> { "A new look with every song", "A new look every hour", "A new look every day" };
@@ -596,6 +598,7 @@ public sealed class SettingsWindow : Window
         names.AddRange(screens.Select((sc, i) => $"Monitor {i + 1} ({sc.Bounds.Width}×{sc.Bounds.Height})"));
         Combo("Monitor", names, Math.Clamp(_s.MonitorIndex + 1, 0, names.Count - 1), i => _s.MonitorIndex = i - 1);
         Slider("Island size", 0.7, 1.6, 0.05, () => _s.IslandScale, v => _s.IslandScale = v, "{0:0.00}×");
+        Combo("Card size (open cards only; the resting island keeps its size)", new List<string> { "Small", "Normal", "Large" }, Math.Clamp(_s.CardSize, 0, 2), i => _s.CardSize = i);
         Toggle("Notch style (top centre only: attach the island to the top edge of the screen)", () => _s.DockToTop, v => _s.DockToTop = v);
         Toggle("Allow drag to reposition (drag the island)", () => _s.AllowDrag, v => _s.AllowDrag = v);
         Button("Reset position", () => { _s.OffsetX = 0; _s.OffsetY = 0; });

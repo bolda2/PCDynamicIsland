@@ -11,8 +11,9 @@ namespace PCDynamicIsland.Views;
 /// </summary>
 public sealed partial class MatchBoard
 {
-    /// <summary>When the score bug's GOAL takeover comes in and goes out (seconds on the goal card's timeline).</summary>
-    private const double TakeIn = 0.5, TakeOut = 3.3;
+    /// <summary>When the GOAL panel comes in on the scoring side and goes out again (seconds on the goal card's timeline). The score in
+    /// the middle stays in view all along: it changes at once (see ScoreBug's slam).</summary>
+    private const double TakeIn = 0.95, TakeOut = 3.6;
 
     private void GoalTakeover(DrawingContext dc, MatchView v, FootballMatch m, bool home, double cx, double y)
     {
@@ -24,58 +25,36 @@ public sealed partial class MatchBoard
 
         uint team = Visible(home ? m.HomeArgb : m.AwayArgb);
         bool darkText = MatchViewLayout.DarkText(team);
-        uint ink = darkText ? 0xFF0E0E12 : White;
-        // the accent of the word: a bright lime on dark colours (the broadcast look), the deep shade on light ones
+        // the word: a bright lime on dark colours (the broadcast look), the deep shade of the colour on light ones
         uint word = darkText ? Shade(team, 0.35) : 0xFFE4F25A;
 
-        // the panel sweeps in from the scoring side and leaves toward the other side
-        double dir = home ? 1 : -1;
-        double lead = W * kin, trail = W * kout;
-        double left = home ? x + trail : x + W - lead, right = home ? x + lead : x + W - trail;
+        // the scoring side of the bug (crest and tag) turns into the GOAL panel: it slides in from the outer edge and back out
+        double inner = 42, sideW = W / 2 - inner;
+        double sx0 = home ? x : cx + inner;
+        double shown = sideW * (kin - kout);
+        double left = home ? sx0 : sx0 + sideW - shown, right = home ? sx0 + shown : sx0 + sideW;
         if (right - left <= 0.5) return;
         var bug = new Rect(x, y, W, H);
         dc.PushClip(new RectangleGeometry(bug, rad, rad));
         dc.PushClip(new RectangleGeometry(new Rect(left, y, right - left, H)));
-        dc.DrawRectangle(Frozen(new LinearGradientBrush(new GradientStopCollection
-        {
-            new(Shade(team, 0.55).ToColor(), 0), new(Shade(team, 0.95).ToColor(), 0.5), new(Shade(team, 0.55).ToColor(), 1)
-        }, 0)), null, bug);
-        dc.DrawRectangle(BugSheen, null, new Rect(x, y, W, H * 0.5));
-        // a bright edge on the moving front
-        if (kin < 1 || kout > 0)
-        {
-            double edgeX = kin < 1 ? (home ? right : left) : (home ? left : right);
-            dc.DrawRectangle(B(0x8CFFFFFF), null, new Rect(edgeX - 1, y, 2, H));
-        }
+        dc.DrawRectangle(Frozen(new LinearGradientBrush(Shade(team, home ? 0.6 : 1.0).ToColor(), Shade(team, home ? 1.0 : 0.6).ToColor(), 0)), null, new Rect(sx0, y, sideW, H));
+        dc.DrawRectangle(BugSheen, null, new Rect(sx0, y, sideW, H * 0.5));
+        dc.DrawRectangle(B(0x8CFFFFFF), null, new Rect(home ? right - 1.5 : left - 0.5, y, 2, H));     // the bright front edge
 
-        // G ⚽ A L  ·  crest  TAG   (centred; the letters arrive one after another, the ball rolls in)
-        double size = 22, gap = 14;
-        var g = Txt("G", size, 900, word); var al = Txt("AL", size, 900, word); var tag = Txt(home ? m.HomeTag : m.AwayTag, 18, 800, ink);
-        double ballR = size * 0.36, crestR = 13;
+        // [crest] G⚽AL on the home side, G⚽AL [crest] on the away side: the crest stays where the team's crest always is
+        double size = 20, crestR = 11.5, gap = 9;
+        var g = Txt("G", size, 900, word); var al = Txt("AL", size, 900, word);
+        double ballR = size * 0.36;
         double wordW = g.WidthIncludingTrailingWhitespace + ballR * 2 + 3 + al.WidthIncludingTrailingWhitespace;
-        double total = wordW + gap + crestR * 2 + 7 + tag.WidthIncludingTrailingWhitespace;
-        double lx = cx - total / 2, cy = y + H / 2;
-        double l1 = OutBack(P(TakeIn + 0.18, 0.35)), l2 = OutCubic(P(TakeIn + 0.26, 0.5)), l3 = OutBack(P(TakeIn + 0.42, 0.35)), l4 = OutCubic(P(TakeIn + 0.62, 0.4));
+        double total = crestR * 2 + gap + wordW;
+        double lx = sx0 + (sideW - total) / 2, cy = y + H / 2, dir = home ? 1 : -1;
+        double wx = home ? lx + crestR * 2 + gap : lx;
+        var cp = new Point(home ? lx + crestR : lx + wordW + gap + crestR, cy);
+        double l1 = OutBack(P(TakeIn + 0.12, 0.35)), l2 = OutCubic(P(TakeIn + 0.2, 0.5)), l3 = OutBack(P(TakeIn + 0.34, 0.35)), l4 = OutBack(P(TakeIn + 0.05, 0.45));
 
-        dc.PushOpacity(C01(l1 * 1.5));
-        dc.DrawText(g, new Point(lx - (1 - l1) * 20 * dir, cy - g.Height / 2));
-        dc.Pop();
-        double bx = lx + g.WidthIncludingTrailingWhitespace + 1.5 + ballR;
-        // the ball rolls in from the scoring side and spins to a stop
-        double rollFrom = 60 * dir;
-        double ballX = bx - rollFrom * (1 - l2);
-        Ball(dc, new Point(ballX, cy + 1), ballR, (1 - l2) * -540 * dir + (_t - TakeIn) * 25 * dir, C01(l2 * 2));
-        dc.PushOpacity(C01(l3 * 1.5));
-        dc.DrawText(al, new Point(bx + ballR + 1.5 + (1 - l3) * 16 * dir, cy - al.Height / 2));
-        dc.Pop();
-
-        // the team: crest and tag
-        double tx = lx + wordW + gap;
-        dc.PushOpacity(l4);
-        dc.DrawRectangle(B(Alpha(ink, 0.35)), null, new Rect(tx - gap / 2 - 0.5, cy - 11, 1, 22));
         var crest = home ? _homeLogo : _awayLogo;
-        var cp = new Point(tx + crestR + (1 - l4) * 10, cy);
-        double cs = 0.6 + 0.4 * l4;
+        double cs = 0.4 + 0.6 * l4;
+        dc.PushOpacity(C01(l4 * 2));
         dc.PushTransform(new ScaleTransform(cs, cs, cp.X, cp.Y));
         // on its team's own colour a crest can vanish (red on red): it sits on a small white disc here
         if (crest != null)
@@ -85,8 +64,16 @@ public sealed partial class MatchBoard
             Img(dc, crest, new Rect(cp.X - crestR * 0.74, cp.Y - crestR * 0.74, crestR * 1.48, crestR * 1.48));
         }
         else NoCrest(dc, cp, crestR, team, home ? m.HomeTag : m.AwayTag);
+        dc.Pop(); dc.Pop();
+
+        dc.PushOpacity(C01(l1 * 1.5));
+        dc.DrawText(g, new Point(wx - (1 - l1) * 16 * dir, cy - g.Height / 2));
         dc.Pop();
-        dc.DrawText(tag, new Point(tx + crestR * 2 + 7 + (1 - l4) * 14, cy - tag.Height / 2));
+        double bx = wx + g.WidthIncludingTrailingWhitespace + 1.5 + ballR;
+        // the ball rolls in and spins to a stop
+        Ball(dc, new Point(bx - 46 * dir * (1 - l2), cy + 1), ballR, (1 - l2) * -540 * dir + (_t - TakeIn) * 25 * dir, C01(l2 * 2));
+        dc.PushOpacity(C01(l3 * 1.5));
+        dc.DrawText(al, new Point(bx + ballR + 1.5 + (1 - l3) * 14 * dir, cy - al.Height / 2));
         dc.Pop();
 
         dc.Pop(); dc.Pop();

@@ -124,12 +124,12 @@ public sealed partial class App : Application
         _predictions = new PredictionStore(System.IO.Path.Combine(Logger.Dir, "predictions.json"));
         _sysStats = new SystemStatsModule(); _privacy = new PrivacyModule(); _reminders = new ReminderModule();
         _update = new UpdateModule(); _adaptive = new AdaptiveModule(); _gpu = new GpuStatsModule(); _bright = new BrightnessModule(); _mouse = new MouseBatteryModule(); _headset = new HeadsetBatteryModule();
-        _calendar = new CalendarModule(); _lyrics = new LyricsModule(); _football = new FootballModule(); _thermal = new ThermalModule(); var appAware = new AppAwareModule(); _usage = new UsageModule(); _discord = new DiscordVoiceModule(); _assist = new AutoAssistModule(); var care = new SystemCareModule(); var away = new AwayModule(); var spectrum = new SpectrumModule(); _games = new GameCenterModule(_thermal, _gpu); _nethog = new NetHogModule(_games); _lights = new LightingModule();
+        _calendar = new CalendarModule(); _lyrics = new LyricsModule(); _football = new FootballModule(); _thermal = new ThermalModule(); var appAware = new AppAwareModule(); _usage = new UsageModule(); _discord = new DiscordVoiceModule(); _assist = new AutoAssistModule(); var care = new SystemCareModule(); var away = new AwayModule(); var spectrum = new SpectrumModule(); _games = new GameCenterModule(_thermal, _gpu); _nethog = new NetHogModule(_games); _lights = new LightingModule(); var wall = new WallpaperModule();
         _arbiter = new MediaArbiter(_bus);
         _arbiter.Register(SpotifyModule.ProviderId, spotify);
         _arbiter.Register(VlcModule.ProviderId, vlc);
         _arbiter.Register(BraveBridgeModule.ProviderId, brave);
-        _modules = new IIslandModule[] { spotify, vlc, brave, volume, toast, _battery, _network, _weather, _clip, _focus, _sysStats, _privacy, _reminders, _adaptive, _update, _gpu, _bright, _mouse, _headset, _calendar, _lyrics, _football, _thermal, appAware, _usage, _discord, _assist, care, away, spectrum, _games, _nethog, _lights };
+        _modules = new IIslandModule[] { spotify, vlc, brave, volume, toast, _battery, _network, _weather, _clip, _focus, _sysStats, _privacy, _reminders, _adaptive, _update, _gpu, _bright, _mouse, _headset, _calendar, _lyrics, _football, _thermal, appAware, _usage, _discord, _assist, care, away, spectrum, _games, _nethog, _lights, wall };
 
         _island = new IslandWindow(_s, _arbiter) { PeakProvider = volume.GetPeak, AppPeakProvider = volume.GetPeakFor, BandsProvider = spectrum.Bands };
         _island.SpectrumWanted += spectrum.SetActive;
@@ -158,7 +158,7 @@ public sealed partial class App : Application
         _island.FilesDropped += OnFilesDropped;
         _island.DragOutProvider = k => k == IslandKind.Shelf && _shelf.Count > 0 ? new DataObject(DataFormats.FileDrop, _shelf.Items.ToArray()) : null;
         _timerTick.Tick += (_, _) => OnTimerTick();
-        _minuteTick.Tick += (_, _) => { UpdateLook(false); UpdateBadge(); AdaptScreen(); CheckMatchDay(); };
+        _minuteTick.Tick += (_, _) => { UpdateLook(false); UpdateBadge(); AdaptScreen(); CheckMatchDay(); CheckOccasion(); };
         _minuteTick.Start();
         UpdateLook(false);
 
@@ -176,6 +176,7 @@ public sealed partial class App : Application
             try { m.Start(ctx); Logger.Info($"Module started: {m.Name}"); }
             catch (Exception ex) { Logger.Error($"Module {m.Name} failed to start", ex); }
         }
+        CheckOccasion();
 
         _tray = new TrayManager(_s, ShowSettings, h => { _userHidden = h; UpdateVisibility(); }, Quit, c => UI(() => WidgetCommand(c)),
             () => _profiles.List(), () => _s.ActiveProfile, SwitchProfile,
@@ -304,6 +305,7 @@ public sealed partial class App : Application
             $"{h.Part} is running hot · {Math.Round(h.Temp)}°", "Check the fans or lower the graphics a notch", Glyph: "\uE7BA",
             Tint: Color.FromRgb(0xFF, 0x45, 0x3A), Motion: "shake")); }));
         _bus.Subscribe<GameEnded>(g => UI(() => OnGameEnded(g)));
+        _bus.Subscribe<WallpaperAccentChanged>(w => UI(() => _island.SetWallpaperAccent(w.Accent)));
         _bus.Subscribe<NetHogFound>(h => UI(() => ShowHog(h.Verdict, h.InGame, h.AutoPaused)));
         _bus.Subscribe<NetHogFound>(_ => _lights.Trigger(LightCue.Alert));
         _bus.Subscribe<ThermalAlert>(_ => _lights.Trigger(LightCue.Hot));
@@ -506,6 +508,7 @@ public sealed partial class App : Application
             case "snap": Logger.Info("Snapshot: " + _island.SaveSnapshot(System.IO.Path.Combine(Logger.Dir, "island.png"))); break;
             case "team": ShowTeam(false); break;
             case "predictions": ShowPredictions(); break;
+            case var oc when oc.StartsWith("occasion", StringComparison.Ordinal): DemoOccasion(oc); break;
             case "centre": if ((_tickerMatch is { Live: true } tm ? tm : AllMatches().FirstOrDefault(m => m.Live)) is { } cm) ShowMatchCentre(Fresh(cm)); break;
             case "freeram": ShowFreeRam(); break;
             case "netuse": WhoUsesTheInternet(); break;
@@ -677,6 +680,8 @@ public sealed partial class App : Application
             {
                 bool mineFirst = Football.IsFollowed(lineup[0], _s.FootballTeams);
                 var lm = lineup[LiveTicker.Index(lineup.Count, mineFirst, now)];
+                // a goal just went in: that match stays on the island for a while, whatever its turn in the rotation
+                if (now < _goalFocusUntil && lineup.FirstOrDefault(x => x.Id == _goalFocusId) is { } gm) lm = gm;
                 _tickerMatch = lm;
                 acts.Add(new LiveActivity("match", LiveTicker.Text(lm, now - _fbPolledAt), -1, lm.HomeArgb, Crest(lm), true, IslandKind.Football, "⚽"));
             }
@@ -1202,6 +1207,12 @@ public sealed partial class App : Application
             card = card with { Match = card.Match with { Tag = "mine" } };
         // full time: the stats on the back of the card, the player of the match and the highlights button (a few seconds at most)
         if (c.Kind == "fulltime") card = await FullTimeSummaryAsync(card, c.Match);
+        if (c.Kind is "goal" or "var")
+        {
+            // the resting island jumps to this match at once, so the new score shows there too
+            _goalFocusId = c.Match.Id; _goalFocusUntil = DateTime.UtcNow.AddSeconds(45);
+            UpdateBadge();
+        }
         if (c.Kind == "goal") _history.Add(card.Title, card.Subtitle, "football");
         if (c.Kind == "goal" && c.Goal != null)
         {

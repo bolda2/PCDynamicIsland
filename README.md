@@ -255,6 +255,18 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.11 — the score at once, colours from your wallpaper, occasions, smaller cards
+
+- **A goal changes the score at once**: the old number flies off and the new one slams in with a ring in the scoring team's
+  colour, under a second after the card opens; "G⚽AL" with the team's crest now takes over only the scoring side, so the score stays
+  in view. The live score on the resting island jumps straight to the match that just scored.
+- **Colours from your wallpaper** (Settings > Appearance, on by default): the island takes a soft, readable colour from your desktop
+  picture and changes with it (slideshows too); the album's colour still wins while music plays.
+- **Occasions** (on by default): once a day the first card that opens carries a short moment - snow in winter, lanterns and a
+  crescent in Ramadan, gold and green sparkles for Eid, fireworks at New Year, stars on Champions League nights; Ramadan, Eid and
+  New Year also get a greeting card. Try them from a terminal: `PCDynamicIsland.exe --widget occasion-ramadan`.
+- **Smaller cards** by default (Settings > Appearance > Card size: small, normal, large); the resting island keeps its size.
+
 ## v1.10 — in-game bar, match centre, player of the match, lighter and more colourful
 
 - **In-game bar**: over a fullscreen game a slim, see-through capsule shows FPS, CPU and GPU load and heat (with Argus Monitor's data

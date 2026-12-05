@@ -231,3 +231,43 @@ public class UpdatePackTests
         Assert.Null(UpdateLogic.PackFor(r, "4c2096572f"));
     }
 }
+
+public class OccasionAndLookTests
+{
+    [Fact]
+    public void OccasionsFollowTheCalendar()
+    {
+        var cal = new System.Globalization.UmAlQuraCalendar();
+        DateTime Hijri(int y, int m, int d) => cal.ToDateTime(y, m, d, 20, 0, 0, 0);
+        Assert.Equal(Occasion.Ramadan, Occasions.For(Hijri(1448, 9, 10), false));
+        Assert.Equal(Occasion.EidFitr, Occasions.For(Hijri(1448, 10, 1), false));
+        Assert.Equal(Occasion.EidAdha, Occasions.For(Hijri(1448, 12, 10), false));
+        Assert.Equal(Occasion.NewYear, Occasions.For(new DateTime(2026, 12, 31, 21, 0, 0), true));
+        Assert.Equal(Occasion.ChampionsNight, Occasions.For(new DateTime(2026, 12, 8, 21, 0, 0), true));
+        Assert.Equal(Occasion.Winter, Occasions.For(new DateTime(2026, 12, 8, 10, 0, 0), true));   // a morning: no match night yet
+        Assert.Equal(Occasion.None, Occasions.For(new DateTime(2026, 6, 15, 10, 0, 0), false));
+        Assert.NotNull(Occasions.Greeting(Occasion.Ramadan));
+        Assert.Null(Occasions.Greeting(Occasion.Winter));
+        Assert.Equal("Winter:2026-12-05", Occasions.DayKey(Occasion.Winter, new DateTime(2026, 12, 5, 23, 0, 0)));
+    }
+
+    [Fact]
+    public void CardsAreSmallerByDefault()
+    {
+        Assert.Equal(0, new AppSettings().CardSize);
+        Assert.True(PCDynamicIsland.Views.IslandWindow.CardScaleFor(0) < 1);
+        Assert.Equal(1.0, PCDynamicIsland.Views.IslandWindow.CardScaleFor(1));
+        Assert.True(PCDynamicIsland.Views.IslandWindow.CardScaleFor(2) > 1);
+    }
+
+    [Fact]
+    public void WallpaperColourComesAfterTheAlbumAndBeforeTheTheme()
+    {
+        var s = new AppSettings { DynamicThemes = true, WallpaperColors = true, ThemeName = "Mint" };
+        var album = System.Windows.Media.Color.FromRgb(1, 2, 3); var wall = System.Windows.Media.Color.FromRgb(4, 5, 6);
+        Assert.Equal(album, PCDynamicIsland.Modules.ThemeService.Resolve(s, album, wall));
+        Assert.Equal(wall, PCDynamicIsland.Modules.ThemeService.Resolve(s, null, wall));
+        s.WallpaperColors = false;
+        Assert.Equal(PCDynamicIsland.Modules.ThemeService.Themes["Mint"], PCDynamicIsland.Modules.ThemeService.Resolve(s, null, wall));
+    }
+}

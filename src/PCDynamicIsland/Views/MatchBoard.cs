@@ -271,7 +271,7 @@ public sealed partial class MatchBoard : FrameworkElement
     /// the middle with the clock under it, and a hairline in the competition colour along the top. <paramref name="reveal"/> opens it
     /// from the middle out; the scoring side's digit rolls over (<paramref name="roll"/>) and the score glows (<paramref name="flash"/>).
     /// </summary>
-    private void ScoreBug(DrawingContext dc, MatchView v, FootballMatch m, double cx, double y, double reveal, int rollSide, double roll, double flash)
+    private void ScoreBug(DrawingContext dc, MatchView v, FootballMatch m, double cx, double y, double reveal, int rollSide, double roll, double flash, bool slam = false)
     {
         const double W = BugW, H = BugH, rad = H / 2;
         double x = cx - W / 2;
@@ -306,7 +306,28 @@ public sealed partial class MatchBoard : FrameworkElement
         dc.PushClip(new RectangleGeometry(new Rect(cx - 46, y, 92, H)));
         void Digit(int now, int before, double dx, bool rolling)
         {
-            if (rolling && roll < 1 && before >= 0)
+            if (rolling && slam && before >= 0 && roll < 1)
+            {
+                // the goal: the old number flies up and away, the new one drops in big and lands with a bounce
+                double ko = C01(roll / 0.35), kn = C01((roll - 0.12) / 0.55);
+                if (ko < 1)
+                {
+                    double so = 1 - 0.45 * ko;
+                    dc.PushOpacity(1 - ko);
+                    dc.PushTransform(new ScaleTransform(so, so, dx, sy));
+                    TextMid(dc, before.ToString(CultureInfo.InvariantCulture), 23, dx, sy - ko * 26, 800);
+                    dc.Pop(); dc.Pop();
+                }
+                if (kn > 0)
+                {
+                    double sn = 2.3 - 1.3 * OutBack(kn);
+                    dc.PushOpacity(C01(kn * 3));
+                    dc.PushTransform(new ScaleTransform(sn, sn, dx, sy));
+                    TextMid(dc, now.ToString(CultureInfo.InvariantCulture), 23, dx, sy, 800);
+                    dc.Pop(); dc.Pop();
+                }
+            }
+            else if (rolling && roll < 1 && before >= 0)
             {
                 double kk = OutBack(roll);
                 TextMid(dc, before.ToString(CultureInfo.InvariantCulture), 23, dx, sy - kk * H, 800);
@@ -322,6 +343,22 @@ public sealed partial class MatchBoard : FrameworkElement
             dc.DrawRoundedRectangle(B(0x8CFFFFFF), null, new Rect(cx - 3.5, sy - 1, 7, 2.2), 1.1, 1.1);
         }
         dc.Pop();
+        // the landing of the new number: a ring and short rays in the scoring team's colour
+        if (slam && rollSide > 0 && roll is > 0.4 and < 1)
+        {
+            double q = C01((roll - 0.4) / 0.6), dx = cx + (rollSide == 1 ? -19 : 19);
+            uint tc = Visible(rollSide == 1 ? m.HomeArgb : m.AwayArgb);
+            dc.PushOpacity(1 - q);
+            dc.DrawEllipse(Glow(tc, 0.9), null, new Point(dx, sy), 14 + 16 * q, 14 + 16 * q);
+            dc.DrawEllipse(null, new Pen(B(White), 2.2 * (1 - q) + 0.4), new Point(dx, sy), 8 + 22 * OutCubic(q), 8 + 22 * OutCubic(q));
+            var ray = new Pen(B(tc), 2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            for (int i = 0; i < 8; i++)
+            {
+                double a = i * Math.PI / 4 + 0.3, r0 = 10 + 16 * OutCubic(q), r1 = r0 + 7 * (1 - q);
+                dc.DrawLine(ray, new Point(dx + Math.Cos(a) * r0, sy + Math.Sin(a) * r0), new Point(dx + Math.Cos(a) * r1, sy + Math.Sin(a) * r1));
+            }
+            dc.Pop();
+        }
         // the clock under the score
         double ly = y + 33.5;
         if (m.Live && !m.HalfTime)
@@ -373,8 +410,9 @@ public sealed partial class MatchBoard : FrameworkElement
         bool mine = v.Tag == "mine";
         if (!_reduced && h > 0) DrawCelebration(dc, Celebrations.For(v.League.Id), _t - Land, w, h, teamC, home ? m.AwayArgb : m.HomeArgb, v.League.Argb, mine);
         // the score bug: GOAL with the scorers' crest takes it over first, then the new score rolls in underneath
-        double rollAt = _reduced ? 0.6 : TakeOut + 0.1;
-        ScoreBug(dc, v, m, w / 2, BugY, P(0, 0.45), home ? 1 : 2, P(rollAt, 0.5), Math.Max(0, 1 - P(rollAt, 0.8)) * (_t >= rollAt ? 1 : 0));
+        // the new score at once (the old number flies off, the new one slams in); GOAL takes over the scoring side next to it
+        const double rollAt = 0.5;
+        ScoreBug(dc, v, m, w / 2, BugY, P(0, 0.45), home ? 1 : 2, P(rollAt, 0.75), Math.Max(0, 1 - P(rollAt + 0.3, 0.9)) * (_t >= rollAt + 0.3 ? 1 : 0), slam: true);
         if (!_reduced) GoalTakeover(dc, v, m, home, w / 2, BugY);
         var crest = home ? _homeLogo : _awayLogo;
         var centre = new Point(w / 2, 84);
