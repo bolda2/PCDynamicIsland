@@ -49,7 +49,14 @@ public readonly record struct SemVer(int Major, int Minor, int Patch, string Pre
 }
 
 /// <summary>ZipApiUrl: the asset's API address, used (with a token) to download from a private repository.</summary>
-public sealed record ReleaseInfo(string Tag, SemVer Version, string Notes, string PageUrl, string ZipUrl, string ZipName, string Sha256, string Sha256Url, bool Prerelease, string ZipApiUrl = "");
+public sealed record ReleaseInfo(string Tag, SemVer Version, string Notes, string PageUrl, string ZipUrl, string ZipName, string Sha256, string Sha256Url, bool Prerelease, string ZipApiUrl = "",
+    IReadOnlyList<UpdatePack>? Packs = null, long ZipSize = 0);
+
+/// <summary>
+/// A small update package: only the app's own files (about 1 MB), for an install whose bundled .NET runtime has the fingerprint
+/// <paramref name="Base"/>. Laid over the installed folder it gives the full new version without downloading the 70 MB runtime again.
+/// </summary>
+public sealed record UpdatePack(string Name, string Url, string ApiUrl, string Sha256, string Sha256Url, string Base, long Size);
 
 /// <summary>GitHub Releases parsing + download safety rules. Pure; the network call lives in UpdateModule.</summary>
 public static class UpdateLogic
@@ -106,7 +113,21 @@ public static class UpdateLogic
     {
         if (!r.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array) return null;
         var list = assets.EnumerateArray().Where(a => a.ValueKind == JsonValueKind.Object).ToList();
-        var zips = list.Where(a => Str(a, "name").EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && IsTrustedUrl(Str(a, "browser_download_url"))).ToList();
+        var all = list.Where(a => Str(a, "name").EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && IsTrustedUrl(Str(a, "browser_download_url"))).ToList();
+        // small app-only packages ("...-update-...-b<fingerprint>.zip") are listed apart; the full ZIP is never one of them
+        var packs = new List<UpdatePack>();
+        foreach (var a in all)
+        {
+            var pm = PackRx.Match(Str(a, "name"));
+            if (!pm.Success) continue;
+            string pn = Str(a, "name");
+            string psha = Str(a, "digest") is var pd && pd.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? ParseSha256(pd[7..]) ?? "" : "";
+            string pshaUrl = list.Where(x => Str(x, "name").Equals(pn + ".sha256", StringComparison.OrdinalIgnoreCase) && IsTrustedUrl(Str(x, "browser_download_url")))
+                .Select(x => Str(x, "browser_download_url")).FirstOrDefault() ?? "";
+            string papi = Str(a, "url");
+            packs.Add(new UpdatePack(pn, Str(a, "browser_download_url"), IsTrustedUrl(papi) ? papi : "", psha, pshaUrl, pm.Groups[1].Value.ToLowerInvariant(), Long(a, "size")));
+        }
+        var zips = all.Where(a => !PackRx.IsMatch(Str(a, "name"))).ToList();
         static bool IsSource(JsonElement a) => Str(a, "name").Contains("source", StringComparison.OrdinalIgnoreCase);
         int zi = zips.FindIndex(a => Str(a, "name").Contains("win-x64", StringComparison.OrdinalIgnoreCase) && !IsSource(a));
         if (zi < 0) zi = zips.FindIndex(a => !IsSource(a));
@@ -121,7 +142,7 @@ public static class UpdateLogic
         string notes = Str(r, "body");
         if (notes.Length > 1500) notes = notes[..1500];
         string api = Str(zip, "url");
-        return new ReleaseInfo(tag, ver, notes, Str(r, "html_url"), Str(zip, "browser_download_url"), zipName, sha, shaUrl, pre, IsTrustedUrl(api) ? api : "");
+        return new ReleaseInfo(tag, ver, notes, Str(r, "html_url"), Str(zip, "browser_download_url"), zipName, sha, shaUrl, pre, IsTrustedUrl(api) ? api : "", packs, Long(zip, "size"));
     }
 
     public static bool IsNewer(ReleaseInfo? r, string currentVersion) =>
@@ -165,5 +186,22 @@ public static class UpdateLogic
     }
 
     private static string Str(JsonElement e, string n) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+    private static long Long(JsonElement e, string n) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out long l) ? l : 0;
+
+    private static readonly Regex PackRx = new(@"-update-.*-b([0-9a-fA-F]{10})\.zip$", RegexOptions.Compiled);
+
+    /// <summary>The fingerprint of a bundled runtime: .NET and Windows Desktop versions and the Windows SDK projection's file versions,
+    /// hashed (the release workflow computes the same from its build).</summary>
+    public static string RuntimeFingerprint(string netCore, string desktop, string sdkNet, string winRt)
+    {
+        var bytes = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes($"{netCore}|{desktop}|{sdkNet}|{winRt}"));
+        return Convert.ToHexString(bytes)[..10].ToLowerInvariant();
+    }
+
+    /// <summary>The small package that fits this install's runtime, or null (then the full ZIP).</summary>
+    public static UpdatePack? PackFor(ReleaseInfo r, string? localFingerprint) =>
+        string.IsNullOrEmpty(localFingerprint) ? null
+            : r.Packs?.FirstOrDefault(p => p.Base == localFingerprint && IsTrustedUrl(p.Url) && (p.Sha256.Length > 0 || IsTrustedUrl(p.Sha256Url)));
+
     private static bool Bool(JsonElement e, string n) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.True;
 }

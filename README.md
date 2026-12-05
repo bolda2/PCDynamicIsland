@@ -279,6 +279,10 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
   open cards sit on dark glass lit from above instead of flat black.
 - **GOAL in the score bug**: when a goal goes in, the score bug turns into the scoring team's colour and reads "G⚽AL" with that
   team's crest and tag (the broadcast look), then wipes away and the new score rolls in.
+- **Updates that arrive on slow lines**: each release also carries a small package with only the app's own files (about 1 MB
+  instead of 70 MB); the island uses it whenever its bundled .NET runtime is the same, else the full ZIP. Downloads resume where
+  they stopped (across failures and restarts) instead of starting over, have no 5-minute cut-off, and a check that can't reach
+  GitHub is retried after two minutes instead of an hour.
 - **Fixed**: during live matches the scoreboard replaced whatever football card was on show (a goal celebration included) every
   few seconds.
 

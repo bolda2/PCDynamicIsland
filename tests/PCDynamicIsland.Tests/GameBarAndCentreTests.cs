@@ -198,3 +198,36 @@ public class MatchCentreTests
         Assert.Equal(0xFFFFFFFFu, CardColors.Light(0xFF000000, 1));
     }
 }
+
+public class UpdatePackTests
+{
+    private static string Release(string packName, string fullName) => $$"""
+    { "tag_name": "v1.7.30", "html_url": "https://github.com/o/r/releases/tag/v1.7.30", "body": "notes", "assets": [
+      { "name": "{{packName}}", "size": 1048576, "url": "https://api.github.com/repos/o/r/releases/assets/1",
+        "browser_download_url": "https://github.com/o/r/releases/download/v1.7.30/{{packName}}", "digest": "sha256:{{new string('a', 64)}}" },
+      { "name": "{{fullName}}", "size": 73910744, "url": "https://api.github.com/repos/o/r/releases/assets/2",
+        "browser_download_url": "https://github.com/o/r/releases/download/v1.7.30/{{fullName}}", "digest": "sha256:{{new string('b', 64)}}" } ] }
+    """;
+
+    [Fact]
+    public void SmallPackageIsUsedOnlyForTheMatchingRuntime()
+    {
+        string fp = UpdateLogic.RuntimeFingerprint("8.0.34", "8.0.34", "10.0.19041.55", "2.2.0.48161");
+        Assert.Equal("4c2096572f", fp);                      // the same value the release workflow computes
+        var r = UpdateLogic.ParseLatest(Release($"PCDynamicIsland-update-win-x64-v1.7.30-b{fp}.zip", "PCDynamicIsland-full-x64-v1.7.30.zip"), false)!;
+        Assert.Equal("PCDynamicIsland-full-x64-v1.7.30.zip", r.ZipName);   // the full ZIP is never the small package
+        Assert.Equal(73910744, r.ZipSize);
+        var pack = UpdateLogic.PackFor(r, fp)!;
+        Assert.Equal(new string('a', 64), pack.Sha256);
+        Assert.Null(UpdateLogic.PackFor(r, "0000000000"));   // a different runtime: the full ZIP
+        Assert.Null(UpdateLogic.PackFor(r, null));           // not a self-contained install
+    }
+
+    [Fact]
+    public void ReleasesWithoutPackagesStillWork()
+    {
+        var r = UpdateLogic.ParseLatest(Release("notes.zip.txt", "PCDynamicIsland-win-x64-v1.7.30.zip"), false)!;
+        Assert.Equal("PCDynamicIsland-win-x64-v1.7.30.zip", r.ZipName);
+        Assert.Null(UpdateLogic.PackFor(r, "4c2096572f"));
+    }
+}

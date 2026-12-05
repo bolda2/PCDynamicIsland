@@ -41,6 +41,7 @@ jobs:
           exit $LASTEXITCODE
 
       - name: Publish self-contained win-x64
+        id: pub
         shell: pwsh
         run: |
           $v = '${{ steps.v.outputs.ver }}'
@@ -48,11 +49,45 @@ jobs:
             -p:Version=$v -p:AssemblyVersion=$v.0 -p:FileVersion=$v.0 -p:InformationalVersion=$v -p:DebugType=embedded -o out/app
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path out/app/PCDynamicIsland.exe)) { throw 'PCDynamicIsland.exe missing' }
-          $zip = "PCDynamicIsland-win-x64-v$v.zip"
+
+          # fingerprint of the bundled runtime (UpdateLogic.RuntimeFingerprint computes the same on the user's PC)
+          $rc = Get-Content out/app/PCDynamicIsland.runtimeconfig.json -Raw | ConvertFrom-Json
+          $fw = $rc.runtimeOptions.includedFrameworks
+          $nc = ($fw | Where-Object name -eq 'Microsoft.NETCore.App').version
+          $wd = ($fw | Where-Object name -eq 'Microsoft.WindowsDesktop.App').version
+          $sdk = (Get-Item out/app/Microsoft.Windows.SDK.NET.dll).VersionInfo.FileVersion
+          $wrt = (Get-Item out/app/WinRT.Runtime.dll).VersionInfo.FileVersion
+          $baseText = "$nc|$wd|$sdk|$wrt"
+          $sha = [Security.Cryptography.SHA256]::Create()
+          $fp = (([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($baseText)))) -replace '-', '').Substring(0, 10).ToLowerInvariant()
+
+          # the small package: only the app's own files (its own DLL, the NuGet libraries in deps.json, config, the browser extension)
+          $deps = Get-Content out/app/PCDynamicIsland.deps.json -Raw | ConvertFrom-Json
+          $target = $deps.targets.PSObject.Properties | Where-Object { $_.Name -like '*/win-x64' } | Select-Object -First 1
+          $own = @('PCDynamicIsland.exe', 'PCDynamicIsland.dll', 'PCDynamicIsland.deps.json', 'PCDynamicIsland.runtimeconfig.json')
+          foreach ($lib in $target.Value.PSObject.Properties) {
+            if ($lib.Name -like 'runtimepack.*') { continue }
+            foreach ($kind in 'runtime', 'native') { if ($lib.Value.$kind) { $own += $lib.Value.$kind.PSObject.Properties.Name | ForEach-Object { Split-Path $_ -Leaf } } }
+          }
+          $own = $own | Sort-Object -Unique
+          New-Item -ItemType Directory -Force out/pack | Out-Null
+          foreach ($f in $own) { if (Test-Path "out/app/$f") { Copy-Item "out/app/$f" out/pack/ } }
+          if (Test-Path out/app/extension) { Copy-Item out/app/extension out/pack/ -Recurse }
+
+          # updaters up to 1.7.24 take the ZIP named "win-x64": that is the small package only when it fits their runtime
+          $legacy = (Get-Content .github/update-base-legacy.txt -Raw).Trim()
+          if ($fp -eq $legacy) { $pack = "PCDynamicIsland-update-win-x64-v$v-b$fp.zip"; $zip = "PCDynamicIsland-full-x64-v$v.zip" }
+          else { $pack = "PCDynamicIsland-update-x64-v$v-b$fp.zip"; $zip = "PCDynamicIsland-win-x64-v$v.zip" }
           Compress-Archive -Path out/app/* -DestinationPath $zip -Force
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $zip" | Out-File -Encoding ascii "$zip.sha256"
-          "Built $zip ($([math]::Round((Get-Item $zip).Length/1MB,1)) MB) sha256 $hash" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          Compress-Archive -Path out/pack/* -DestinationPath $pack -Force
+          foreach ($z in $zip, $pack) {
+            $hash = (Get-FileHash $z -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $z" | Out-File -Encoding ascii "$z.sha256"
+            "Built $z ($([math]::Round((Get-Item $z).Length/1MB,1)) MB) sha256 $hash" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          }
+          "Runtime $baseText -> $fp; package files: $($own -join ', ')" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          "zip=$zip" | Out-File -Append $env:GITHUB_OUTPUT
+          "pack=$pack" | Out-File -Append $env:GITHUB_OUTPUT
 
       - name: Create release
         shell: pwsh
@@ -60,7 +95,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $v = '${{ steps.v.outputs.ver }}'
-          $zip = "PCDynamicIsland-win-x64-v$v.zip"
+          $zip = '${{ steps.pub.outputs.zip }}'; $pack = '${{ steps.pub.outputs.pack }}'
           $notes = git log -1 --pretty=format:"%s%n%n%b"
-          gh release create "v$v" $zip "$zip.sha256" --title "PC Dynamic Island $v" --notes "$notes" --target $env:GITHUB_SHA
+          gh release create "v$v" $pack "$pack.sha256" $zip "$zip.sha256" --title "PC Dynamic Island $v" --notes "$notes" --target $env:GITHUB_SHA
           exit $LASTEXITCODE
