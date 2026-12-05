@@ -84,16 +84,32 @@ public sealed class WeatherModule : IIslandModule
             if (loc == null) return;
             var now = DateTime.Now;
             string fUrl = FormattableString.Invariant(
-                $"https://api.open-meteo.com/v1/forecast?latitude={loc.Value.Lat:F4}&longitude={loc.Value.Lon:F4}&current=precipitation,weather_code,wind_gusts_10m&minutely_15=precipitation&forecast_minutely_15=8&timezone=auto");
+                $"https://api.open-meteo.com/v1/forecast?latitude={loc.Value.Lat:F4}&longitude={loc.Value.Lon:F4}&current=precipitation,weather_code,wind_gusts_10m&minutely_15=precipitation&forecast_minutely_15=8&daily=temperature_2m_max,temperature_2m_min&forecast_days=2&timezone=auto");
             string aUrl = FormattableString.Invariant(
                 $"https://air-quality-api.open-meteo.com/v1/air-quality?latitude={loc.Value.Lat:F4}&longitude={loc.Value.Lon:F4}&current=dust&timezone=auto");
             var fTask = Http.GetStringAsync(fUrl); var aTask = Http.GetStringAsync(aUrl);
             (double RainNow, int Code, double? Gusts, int? RainIn) f;
-            try { f = WeatherWatch.ParseForecast(await fTask, now); }
+            string fJson;
+            try { fJson = await fTask; f = WeatherWatch.ParseForecast(fJson, now); }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException) { next = TimeSpan.FromMinutes(3); Logger.Info("Sky watch: forecast unreachable"); return; }
             double? dust = null;
             try { dust = WeatherWatch.ParseDust(await aTask); } catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException) { }
             var sky = new SkyNow(WeatherWatch.Classify(f.Code, f.RainNow, dust, f.Gusts), f.RainNow, f.RainIn, dust, f.Gusts, f.Code, loc.Value.Place, DateTime.UtcNow);
+            // heat waves and cold nights, once a day each
+            try
+            {
+                var dly = WeatherWatch.ParseDaily(fJson);
+                if (WeatherWatch.TempAlert(now, dly.TodayMax, dly.TomorrowMax, dly.TomorrowMin, loc.Value.Place) is { } ta)
+                {
+                    string shown = ta.Key + ":" + now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                    if (!_ctx.Settings.TempAlertShown.Contains(shown, StringComparison.Ordinal))
+                    {
+                        _ctx.Dispatcher.Invoke(() => { _ctx.Settings.TempAlertShown = shown; _ctx.Settings.Commit(); });
+                        _ctx.Bus.Publish(new TempAlertDue(ta.Title, ta.Subtitle, ta.Hot));
+                    }
+                }
+            }
+            catch (JsonException) { }
             var before = SkyState;
             SkyState = sky;
             if (before == null || before.State != sky.State || (before.RainInMinutes == null) != (sky.RainInMinutes == null))

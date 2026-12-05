@@ -42,7 +42,7 @@ public sealed record DeviceChanged(string Device, string Kind, bool Headphones =
 /// <summary>Settings asked to forget what Island IQ learned.</summary>
 public sealed record IQResetRequested;
 
-public sealed record NotificationPosted(string Title, string Message, string Source, double Seconds);
+public sealed record NotificationPosted(string Title, string Message, string Source, double Seconds, string AppId = "");
 /// <summary>Ask the reminder module to schedule a reminder from free text such as "10m stretch" or "14:30 stand-up".</summary>
 public sealed record ReminderRequested(string Input);
 public sealed record MediaUpdated(MediaInfo Info);
@@ -59,6 +59,8 @@ public sealed record WeatherSnapshot(double TempC, string Condition, string Icon
 public sealed record WeatherUpdated(WeatherSnapshot? Snapshot, string Error);
 /// <summary>The sky changed (rain, a storm or dust started or ended, or rain is coming).</summary>
 public sealed record SkyChanged(SkyNow? Before, SkyNow Now);
+/// <summary>A heat wave or a cold night/day ahead.</summary>
+public sealed record TempAlertDue(string Title, string Subtitle, bool Hot);
 public sealed record ClipboardCopied(string Text);
 /// <summary>CPU percent is null until two samples exist. Published once per second ONLY while the System widget is on screen.</summary>
 public sealed record SystemStatsChanged(double? CpuPercent, double RamPercent, ulong RamUsedBytes, ulong RamTotalBytes);

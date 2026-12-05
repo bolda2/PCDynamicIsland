@@ -51,7 +51,16 @@ public sealed class AppSettings
     public bool Clock12h { get; set; } = true;
     public bool WallpaperColors { get; set; } = true;
     public bool SkyWatch { get; set; } = true;
-    public bool SpotifyUpNext { get; set; } = true;       // the next song in your Spotify queue on the music card (needs your own Spotify app's Client ID)
+    public bool SpotifyUpNext { get; set; } = true;
+    public bool LayoutFixHotkey { get; set; } = true;     // Ctrl+Alt+K: the selected text typed on the wrong layout comes back right (English <-> Arabic)
+    public bool OtpCodes { get; set; } = true;            // a notification with a one-time code gets a Copy button
+    public bool AppIconsInNotices { get; set; } = true;   // notifications show the app's own icon
+    public bool FootballBigMatches { get; set; } = true;  // clasicos, derbies and top clashes: a reminder before kick-off and an evening card
+    public bool EpicFreeGames { get; set; } = true;       // the week's free games on the Epic Games Store
+    public bool LiquidGlass { get; set; } = true;
+    public string EpicFreeSeen { get; set; } = "";       // the free games already announced
+    public string BigMatchesDay { get; set; } = "";      // the evening card of big matches: shown for this day
+    public string TempAlertShown { get; set; } = "";     // heat / cold alerts already shown (key:day)         // see-through island with light catching its edges       // the next song in your Spotify queue on the music card (needs your own Spotify app's Client ID)
     public string SpotifyClientId { get; set; } = "";            // rain and dust storm alerts, and the island's live rain / dust look while it lasts     // the island's colour comes from the desktop wallpaper (album art still wins while music plays)
     public bool Occasions { get; set; } = true;
     public string OccasionShown { get; set; } = "";      // the last occasion moment shown ("Winter:2026-12-05"): once a day           // a short seasonal moment once a day: winter snow, Ramadan lanterns, Eid, New Year, Champions League nights

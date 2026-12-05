@@ -71,8 +71,12 @@ public sealed class WindowsToastListener : IIslandModule
                 var binding = n.Notification.Visual.GetBinding(KnownNotificationBindings.ToastGeneric);
                 var texts = binding?.GetTextElements().Select(t => t.Text).Where(t => !string.IsNullOrWhiteSpace(t)).ToList() ?? new();
                 string app = n.AppInfo?.DisplayInfo?.DisplayName ?? "Notification";
+                string appId = "";
+                try { appId = n.AppInfo?.AppUserModelId ?? ""; } catch { }
+                if (appId.Length == 0) try { appId = n.AppInfo?.Id ?? ""; } catch { }
+                if (appId.Length > 0 && _ctx.Settings.AppIconsInNotices) await AppIcons.EnsureAsync(appId, n.AppInfo);
                 _ctx.Bus.Publish(new NotificationPosted(texts.Count > 0 ? texts[0] : app,
-                    texts.Count > 1 ? string.Join(" ", texts.Skip(1)) : "", app, _ctx.Settings.NotificationSeconds));
+                    texts.Count > 1 ? string.Join(" ", texts.Skip(1)) : "", app, _ctx.Settings.NotificationSeconds, appId));
             }
             var live = list.Select(n => n.Id).ToHashSet();
             _seen.RemoveWhere(id => !live.Contains(id));

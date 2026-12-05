@@ -129,6 +129,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     public event Action? PauseHogHotkey;
     /// <summary>Global hotkey Ctrl+Alt+N (quick reminder / note).</summary>
     public event Action? QuickInputHotkey;
+    public event Action? LayoutFixHotkey;
 
     public Func<float>? PeakProvider { get; set; }
     /// <summary>Real frequency bands of the sound playing (bass .. treble), or null when not available.</summary>
@@ -366,9 +367,44 @@ public partial class IslandWindow : Window, IIslandPresenter
                 case CompactStyle.Minimal:
                     edge = Brushes.Transparent; break;
             }
+        if (_s.LiquidGlass)
+        {
+            // liquid glass: a see-through body (the desktop shows through a little), an edge that catches the light at the top-left and
+            // glints again at the bottom-right; neon keeps its moving edge and aurora its moving body
+            if (!(compact && _cstyle == CompactStyle.Aurora)) bg = compact ? GlassCompact : GlassCard;
+            if (!(compact && _cstyle == CompactStyle.Neon)) { edge = GlassRim; th = Math.Max(th, 1.2); }
+        }
         Pill.Background = bg;
         Pill.BorderBrush = edge;
         Pill.BorderThickness = Docked ? new Thickness(th, 0, th, th) : new Thickness(th);
+        ApplyGlassLayer();
+    }
+
+    private static readonly Brush GlassCompact = Frozen(new LinearGradientBrush(Color.FromArgb(0xBC, 0x22, 0x24, 0x2C), Color.FromArgb(0xC8, 0x08, 0x09, 0x0D), 90));
+    private static readonly Brush GlassCard = Frozen(new LinearGradientBrush(new GradientStopCollection
+        { new(Color.FromArgb(0xD2, 0x20, 0x22, 0x2A), 0), new(Color.FromArgb(0xDA, 0x0E, 0x0F, 0x14), 0.45), new(Color.FromArgb(0xE2, 0x04, 0x04, 0x06), 1) }, new Point(0, 0), new Point(0, 1)));
+    private static readonly Brush GlassRim = Frozen(new LinearGradientBrush(new GradientStopCollection
+    {
+        new(Color.FromArgb(0xC0, 0xFF, 0xFF, 0xFF), 0), new(Color.FromArgb(0x50, 0xFF, 0xFF, 0xFF), 0.16), new(Color.FromArgb(0x12, 0xFF, 0xFF, 0xFF), 0.5),
+        new(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF), 0.84), new(Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF), 1)
+    }, new Point(0, 0), new Point(1, 1)));
+    private static readonly Brush GlassInnerRim = Frozen(new LinearGradientBrush(Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x06, 0xFF, 0xFF, 0xFF), 90));
+
+    /// <summary>The glass's inner rim and the light from above, tinted faintly with the island's colour (skins bring their own finish).</summary>
+    private void ApplyGlassLayer()
+    {
+        bool on = _s.LiquidGlass && !(_mode == IslandMode.Compact && _skinSpec != null);
+        GlassLayer.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        if (!on) return;
+        var c = _chromeColor ?? _accent.Color;
+        var light = new LinearGradientBrush(new GradientStopCollection
+        {
+            new(Color.FromArgb(0x2C, 0xFF, 0xFF, 0xFF), 0), new(Color.FromArgb(0x0C, c.R, c.G, c.B), 0.32), new(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 0.55),
+            new(Color.FromArgb(0x10, c.R, c.G, c.B), 1)
+        }, new Point(0, 0), new Point(0.35, 1));
+        light.Freeze();
+        GlassLayer.Background = light;
+        GlassLayer.BorderBrush = GlassInnerRim;
     }
 
     /// <summary>The app in front changed (app-aware look): the pill takes its colour and style, and a light in that colour sweeps once
@@ -546,6 +582,7 @@ public partial class IslandWindow : Window, IIslandPresenter
                 case 4: FocusHotkey?.Invoke(); break;
                 case 5: QuickInputHotkey?.Invoke(); break;
                 case 6: PauseHogHotkey?.Invoke(); break;
+                case 7: LayoutFixHotkey?.Invoke(); break;
             }
         }
         return IntPtr.Zero;
@@ -554,7 +591,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void RegisterHotkeys()
     {
         if (_hwnd == IntPtr.Zero) return;
-        for (int i = 1; i <= 6; i++) NativeMethods.UnregisterHotKey(_hwnd, i);
+        for (int i = 1; i <= 7; i++) NativeMethods.UnregisterHotKey(_hwnd, i);
         uint mods = NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT | NativeMethods.MOD_NOREPEAT;
         if (_s.MediaHotkeys)
         {
@@ -569,11 +606,13 @@ public partial class IslandWindow : Window, IIslandPresenter
         if (_s.QuickInput && !NativeMethods.RegisterHotKey(_hwnd, 5, mods, 0x4E)) Logger.Info("Hotkey Ctrl+Alt+N unavailable");
         // Ctrl+Alt+P: pause what's eating the connection (works from inside a game)
         if (_s.GameCenter && _s.NetHogAlerts && !NativeMethods.RegisterHotKey(_hwnd, 6, mods, 0x50)) Logger.Info("Hotkey Ctrl+Alt+P unavailable");
+        // Ctrl+Alt+K: fix the selected text typed on the wrong keyboard layout (English <-> Arabic)
+        if (_s.LayoutFixHotkey && !NativeMethods.RegisterHotKey(_hwnd, 7, mods, 0x4B)) Logger.Info("Hotkey Ctrl+Alt+K unavailable");
     }
 
     protected override void OnClosed(EventArgs e)
     {
-        if (_hwnd != IntPtr.Zero) for (int i = 1; i <= 6; i++) NativeMethods.UnregisterHotKey(_hwnd, i);
+        if (_hwnd != IntPtr.Zero) for (int i = 1; i <= 7; i++) NativeMethods.UnregisterHotKey(_hwnd, i);
         _progressTimer.Stop(); _vizTimer.Stop(); _styleTimer.Stop();
         if (_vizOnFrame) { _vizOnFrame = false; CompositionTarget.Rendering -= VizFrame; }
         StopSpring(); _wayTimer.Stop();
@@ -658,12 +697,12 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// these (update check, profile memory, ...) re-applies nothing, so the island never jolts for a background save.</summary>
     private string LookKey() => string.Join("|", _s.IslandScale, _s.Position, _s.DockToTop, _s.Ambience, _s.CompactStyleMode, _s.AppAwareLook, _s.CalmLook,
         _s.DepthEffects, _s.IslandSkinMode, _s.SettingsTheme, _s.ThemeName, _s.CustomAccentHex, _s.DynamicThemes, _s.ClickThrough, _s.SmartGlowEnabled,
-        _s.AnimationSpeed, _s.LiveBubble, _s.HideWhenIdle, _s.SmartAwareness, _s.CardSize);
+        _s.AnimationSpeed, _s.LiveBubble, _s.HideWhenIdle, _s.SmartAwareness, _s.CardSize, _s.LiquidGlass);
 
     public void ApplySettings()
     {
         string look = LookKey();
-        string keys = string.Join("|", _s.MediaHotkeys, _s.FocusTimer, _s.FocusHotkey, _s.QuickInput, _s.GameCenter, _s.NetHogAlerts);
+        string keys = string.Join("|", _s.MediaHotkeys, _s.FocusTimer, _s.FocusHotkey, _s.QuickInput, _s.GameCenter, _s.NetHogAlerts, _s.LayoutFixHotkey);
         string place = string.Join("|", _s.MonitorIndex, _s.OffsetX, _s.OffsetY, _s.AlwaysOnTop, _s.IslandScale, _s.Position, _s.DockToTop);
         string media = string.Join("|", _s.ShowArtwork, _s.ShowVisualizer, _s.LyricsEnabled, _s.SpectrumVisualizer, _s.CalmLook, _s.IslandSkinMode, _s.SettingsTheme);
         if (keys != _appliedHotkeys) { _appliedHotkeys = keys; RegisterHotkeys(); }
@@ -1004,6 +1043,11 @@ public partial class IslandWindow : Window, IIslandPresenter
         MorphGlyph(GlanceGlyph, r.Kind == IslandKind.Volume ? "" : string.IsNullOrEmpty(r.Glyph) ? "" : r.Glyph);
         GlanceGlyph.Foreground = level < 0 && r.Tint is { } t ? new SolidColorBrush(t) : Brushes.White;
         GlanceDot.Background = level < 0 ? new SolidColorBrush(Color.FromArgb(0x30, c.R, c.G, c.B)) : null;
+        // a notification glance shows the app's own icon when it has one
+        var appIcon = r.IconKey.StartsWith("app:", StringComparison.Ordinal) ? AppIcons.Get(r.IconKey[4..]) : null;
+        GlanceAppIcon.Source = appIcon;
+        GlanceAppIcon.Visibility = appIcon != null ? Visibility.Visible : Visibility.Collapsed;
+        if (appIcon != null) { GlanceGlyph.Visibility = Visibility.Collapsed; GlanceDot.Background = new SolidColorBrush(Color.FromArgb(0x1E, 0xFF, 0xFF, 0xFF)); }
         GlanceText.Visibility = circle ? Visibility.Collapsed : Visibility.Visible;
         if (circle) { _glanceSize = new Size(46, 46); return; }
         string title = r.Kind == IslandKind.Device ? $"{r.Subtitle} · {r.Title}" : r.Title;
@@ -1762,7 +1806,8 @@ public partial class IslandWindow : Window, IIslandPresenter
         WidgetGlyph.FontFamily = new FontFamily(r.EmojiGlyph ? "Segoe UI Symbol" : "Segoe Fluent Icons, Segoe MDL2 Assets");
         WidgetGlyph.FontSize = r.EmojiGlyph ? 24 : 20;
         WidgetGlyph.Text = r.Glyph;
-        var colored = r.IconKey.Length > 0 ? WeatherIcons.Get(r.IconKey) : null;   // coloured vector icon (weather) replaces the glyph text
+        var colored = r.IconKey.StartsWith("app:", StringComparison.Ordinal) ? AppIcons.Get(r.IconKey[4..])
+            : r.IconKey.Length > 0 ? WeatherIcons.Get(r.IconKey) : null;   // coloured vector icon (weather) or the app's own icon replaces the glyph text
         WidgetIcon.Source = colored;
         WidgetIcon.Visibility = colored != null ? Visibility.Visible : Visibility.Collapsed;
         WidgetGlyph.Visibility = colored != null ? Visibility.Collapsed : Visibility.Visible;
@@ -1997,6 +2042,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         CardFxBack.Corner = ir;
         CardGlow.RadiusX = CardGlow.RadiusY = ir;
         OccFx.Corner = ir;
+        GlassLayer.CornerRadius = Docked ? new CornerRadius(0, 0, Math.Max(0, ir - 1), Math.Max(0, ir - 1)) : new CornerRadius(Math.Max(0, ir - 1));
         SkyLayer.Corner = ir;
         AmbienceGlow.RadiusX = AmbienceGlow.RadiusY = BeatGlow.RadiusX = BeatGlow.RadiusY = ir;
         Backdrop.RadiusX = Backdrop.RadiusY = AmbientArt.RadiusX = AmbientArt.RadiusY = AmbientShade.RadiusX = AmbientShade.RadiusY = ir;
@@ -2238,6 +2284,16 @@ public partial class IslandWindow : Window, IIslandPresenter
         NoticeMsg.Text = r.Subtitle;
         NoticeMsg.Visibility = string.IsNullOrEmpty(r.Subtitle) ? Visibility.Collapsed : Visibility.Visible;
         NoticeGlyph.Text = string.IsNullOrEmpty(r.Glyph) ? "\uE8BD" : r.Glyph;
+        // the app's own icon replaces the glyph; its tile turns a quiet neutral so the icon's colours stand on their own
+        var appIcon = r.IconKey.StartsWith("app:", StringComparison.Ordinal) ? AppIcons.Get(r.IconKey[4..]) : null;
+        NoticeAppIcon.Source = appIcon;
+        NoticeAppIcon.Visibility = appIcon != null ? Visibility.Visible : Visibility.Collapsed;
+        NoticeGlyph.Visibility = appIcon != null ? Visibility.Collapsed : Visibility.Visible;
+        if (appIcon != null)
+        {
+            NoticeTile.Background = new LinearGradientBrush(Color.FromArgb(0x2A, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF), new Point(0, 0), new Point(1, 1));
+            NoticeTile.BorderBrush = new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF));
+        }
     }
 
     private void ApplyAccent()

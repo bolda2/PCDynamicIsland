@@ -124,12 +124,12 @@ public sealed partial class App : Application
         _predictions = new PredictionStore(System.IO.Path.Combine(Logger.Dir, "predictions.json"));
         _sysStats = new SystemStatsModule(); _privacy = new PrivacyModule(); _reminders = new ReminderModule();
         _update = new UpdateModule(); _adaptive = new AdaptiveModule(); _gpu = new GpuStatsModule(); _bright = new BrightnessModule(); _mouse = new MouseBatteryModule(); _headset = new HeadsetBatteryModule();
-        _calendar = new CalendarModule(); _lyrics = new LyricsModule(); _football = new FootballModule(); _thermal = new ThermalModule(); var appAware = new AppAwareModule(); _usage = new UsageModule(); _discord = new DiscordVoiceModule(); _assist = new AutoAssistModule(); var care = new SystemCareModule(); var away = new AwayModule(); var spectrum = new SpectrumModule(); _games = new GameCenterModule(_thermal, _gpu); _nethog = new NetHogModule(_games); _lights = new LightingModule(); var wall = new WallpaperModule(); _spotifyQ = new SpotifyQueueModule();
+        _calendar = new CalendarModule(); _lyrics = new LyricsModule(); _football = new FootballModule(); _thermal = new ThermalModule(); var appAware = new AppAwareModule(); _usage = new UsageModule(); _discord = new DiscordVoiceModule(); _assist = new AutoAssistModule(); var care = new SystemCareModule(); var away = new AwayModule(); var spectrum = new SpectrumModule(); _games = new GameCenterModule(_thermal, _gpu); _nethog = new NetHogModule(_games); _lights = new LightingModule(); var wall = new WallpaperModule(); _spotifyQ = new SpotifyQueueModule(); var epic = new EpicModule();
         _arbiter = new MediaArbiter(_bus);
         _arbiter.Register(SpotifyModule.ProviderId, spotify);
         _arbiter.Register(VlcModule.ProviderId, vlc);
         _arbiter.Register(BraveBridgeModule.ProviderId, brave);
-        _modules = new IIslandModule[] { spotify, vlc, brave, volume, toast, _battery, _network, _weather, _clip, _focus, _sysStats, _privacy, _reminders, _adaptive, _update, _gpu, _bright, _mouse, _headset, _calendar, _lyrics, _football, _thermal, appAware, _usage, _discord, _assist, care, away, spectrum, _games, _nethog, _lights, wall, _spotifyQ };
+        _modules = new IIslandModule[] { spotify, vlc, brave, volume, toast, _battery, _network, _weather, _clip, _focus, _sysStats, _privacy, _reminders, _adaptive, _update, _gpu, _bright, _mouse, _headset, _calendar, _lyrics, _football, _thermal, appAware, _usage, _discord, _assist, care, away, spectrum, _games, _nethog, _lights, wall, _spotifyQ, epic };
 
         _island = new IslandWindow(_s, _arbiter) { PeakProvider = volume.GetPeak, AppPeakProvider = volume.GetPeakFor, BandsProvider = spectrum.Bands };
         _island.SpectrumWanted += spectrum.SetActive;
@@ -154,11 +154,12 @@ public sealed partial class App : Application
         _island.PageScroll += CyclePage;
         _island.FocusHotkey += () => { if (_s.FocusTimer) _focus.Toggle(); };
         _island.QuickInputHotkey += OpenQuickInput;
+        _island.LayoutFixHotkey += FixLayout;
         _island.FileDragEnter += () => { if (!_island.IsShowingWidget(IslandKind.Shelf)) _mgr.Show(ShelfCard(true), true); };
         _island.FilesDropped += OnFilesDropped;
         _island.DragOutProvider = k => k == IslandKind.Shelf && _shelf.Count > 0 ? new DataObject(DataFormats.FileDrop, _shelf.Items.ToArray()) : null;
         _timerTick.Tick += (_, _) => OnTimerTick();
-        _minuteTick.Tick += (_, _) => { UpdateLook(false); UpdateBadge(); AdaptScreen(); CheckMatchDay(); CheckOccasion(); };
+        _minuteTick.Tick += (_, _) => { UpdateLook(false); UpdateBadge(); AdaptScreen(); CheckMatchDay(); CheckOccasion(); CheckBigMatches(); };
         _minuteTick.Start();
         UpdateLook(false);
 
@@ -330,8 +331,15 @@ public sealed partial class App : Application
                 var type = NoticeTypes.Classify(n.Source, n.Title, n.Message);
                 var (glyph, argb, motion) = NoticeTypes.Look(type);
                 bool own = n.Source is "reminder-set" or "focus";
+                string iconKey = !own && _s.AppIconsInNotices && n.AppId.Length > 0 && AppIcons.Get(n.AppId) != null ? "app:" + n.AppId : "";
+                // a one-time code: its own card with the code big and a Copy button
+                if (!own && _s.OtpCodes && n.Source is not ("cli" or "reminder" or "timer") && OtpCodes.Find(n.Title, n.Message) is { } code)
+                {
+                    ShowCode(n, code, iconKey);
+                    return;
+                }
                 _mgr.Submit(new IslandRequest(IslandKind.Notification, 2, $"n:{n.Source}|{n.Title}|{n.Message}", n.Seconds, n.Title, n.Message,
-                    Glyph: own ? "" : glyph, Tint: own ? null : Color.FromRgb((byte)(argb >> 16), (byte)(argb >> 8), (byte)argb), Motion: own ? "" : motion));
+                    Glyph: own ? "" : glyph, Tint: own ? null : Color.FromRgb((byte)(argb >> 16), (byte)(argb >> 8), (byte)argb), Motion: own ? "" : motion, IconKey: iconKey));
                 if (_s.AppointmentSuggest && !own && n.Source is not ("reminder" or "timer")) SuggestAppointment(n);
                 if (_island.IsShowingWidget(IslandKind.History)) _island.RefreshWidget(HistoryCard());
             });
@@ -376,6 +384,8 @@ public sealed partial class App : Application
         _bus.Subscribe<NetworkSpeed>(n => UI(() => { _speed = n; _island.RefreshWidget(WidgetCards.NetSpeed(n)); SetNetChip(n); }));
         _bus.Subscribe<WeatherUpdated>(w => UI(() => _island.RefreshWidget(WidgetCards.Weather(w.Snapshot, w.Error, _s.WeatherFahrenheit, _s.ColoredWeatherIcons))));
         _bus.Subscribe<SkyChanged>(c => UI(() => OnSky(c)));
+        _bus.Subscribe<TempAlertDue>(t => UI(() => OnTempAlert(t)));
+        _bus.Subscribe<EpicFreeChanged>(e => UI(() => OnEpicFree(e)));
         _bus.Subscribe<UpNextChanged>(u => UI(() => _island.SetUpNext(u.Title.Length > 0 && _s.SpotifyUpNext ? $"{u.Title} — {u.Artist}" : null)));
         SettingsWindow.SpotifyStatus = () => "Spotify: " + _spotifyQ.Status;
         SettingsWindow.SpotifyDisconnect = () => _spotifyQ.Disconnect();
@@ -1104,6 +1114,7 @@ public sealed partial class App : Application
     {
         if (!_s.FootballEnabled || !_s.FootballPrematch) return;
         if (Football.IsFollowed(p.Match, _s.FootballTeams)) { SubmitPrematch(MoreCards.Prematch(p.Match, p.Home, p.Away), p.Match); Play(Cue.Whistle); UpdateBadge(); return; }
+        if (PrematchIfBig(p)) return;
         if (!string.IsNullOrWhiteSpace(_s.FootballTeams) || !_s.FootballAlertAll) return;
         _preQueue.Add(p);
         _preFlush ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };

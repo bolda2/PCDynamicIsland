@@ -537,6 +537,7 @@ public sealed class SettingsWindow : Window
         ThemePicker();
         Toggle("12-hour clock (8:30 PM instead of 20:30: kick-off times, meetings, reminders and the in-game bar)", () => _s.Clock12h, v => _s.Clock12h = v);
         Toggle("Colours from my wallpaper (the island takes a soft colour from your desktop picture and changes with it; the album's colour still wins while music plays)", () => _s.WallpaperColors, v => _s.WallpaperColors = v);
+        Toggle("Liquid glass (a see-through island with light catching its edges; the desktop shows through a little)", () => _s.LiquidGlass, v => _s.LiquidGlass = v);
         Toggle("Occasions (once a day, a short moment for the season: snow in winter, lanterns in Ramadan, Eid, New Year, Champions League nights)", () => _s.Occasions, v => _s.Occasions = v);
         Combo("Island skin (the resting bar while music plays: artwork, a live wave and a progress ring you can click to play / pause)", IslandSkins.Names.ToList(),
             Math.Clamp(_s.IslandSkinMode, 0, IslandSkins.Names.Count - 1), i => _s.IslandSkinMode = i);
@@ -653,6 +654,7 @@ public sealed class SettingsWindow : Window
         Toggle("Alert for every match in my competitions (off = only my teams below)", () => _s.FootballAlertAll, v => _s.FootballAlertAll = v);
         TextField("My teams (comma separated, e.g. Liverpool, Real Madrid, Al Ahly)", () => _s.FootballTeams, v => _s.FootballTeams = v.Trim(), false);
         Toggle("Pre-match countdown with the starting line-ups (my teams; every match when no team is set)", () => _s.FootballPrematch, v => _s.FootballPrematch = v);
+        Toggle("Big matches (clasicos, derbies, Egypt, giants meeting, top-four clashes: a reminder before kick-off even when your team isn't playing, and an evening card of tonight's big games)", () => _s.FootballBigMatches, v => _s.FootballBigMatches = v);
         Slider("Countdown starts before kick-off", 5, 60, 5, () => _s.FootballPrematchMinutes, v => _s.FootballPrematchMinutes = (int)Math.Round(v), "{0:0} min");
         Toggle("Scorer photo on goal cards (Wikipedia, else the shirt with their number)", () => _s.FootballPhotos, v => _s.FootballPhotos = v);
         Toggle("Full-time stats (the full-time card turns over to possession, shots, corners and fouls)", () => _s.MatchStatsFlip, v => _s.MatchStatsFlip = v);
@@ -719,6 +721,8 @@ public sealed class SettingsWindow : Window
         Toggle("Quick timer (tray > Timer, or PCDynamicIsland.exe --timer 10m)", () => _s.QuickTimerEnabled, v => _s.QuickTimerEnabled = v, "");
         Toggle("Clipboard preview (text only; memory only; passwords and tokens are hidden)", () => _s.ClipboardPreview, v => _s.ClipboardPreview = v, "");
         Toggle("Notification history (last 20, memory only)", () => _s.NotificationHistoryEnabled, v => _s.NotificationHistoryEnabled = v, "");
+        Toggle("Show the app's own icon on notifications (WhatsApp, Discord, Teams...)", () => _s.AppIconsInNotices, v => _s.AppIconsInNotices = v);
+        Toggle("Verification codes (a notification with a one-time code gets a big Copy button; the code stays out of Windows' clipboard history)", () => _s.OtpCodes, v => _s.OtpCodes = v);
         Toggle("Microphone / camera in-use indicator", () => _s.PrivacyIndicator, v => _s.PrivacyIndicator = v, "");
         Toggle("Coloured tray icon (cyan normal, green playing, orange low, red critical, grey hidden)", () => _s.ColoredTrayIcon, v => _s.ColoredTrayIcon = v);
 
@@ -807,6 +811,8 @@ public sealed class SettingsWindow : Window
         Toggle("Morning brief (first use each morning: weather, meetings, matches, reminders)", () => _s.MorningBriefEnabled, v => _s.MorningBriefEnabled = v);
         Toggle("Finished downloads (open, show in folder, or drag the file straight out of the island)", () => _s.DownloadCards, v => _s.DownloadCards = v);
         Toggle("Quick note / reminder box (Ctrl+Alt+N: \"10m stretch\", \"18:30 call mum\" or just a note)", () => _s.QuickInput, v => _s.QuickInput = v);
+        Toggle("Fix the keyboard language (select text typed on the wrong layout, press Ctrl+Alt+K: \"hgsghl\" becomes \"السلام\" and the other way round; Arabic digits become 0-9)", () => _s.LayoutFixHotkey, v => _s.LayoutFixHotkey = v);
+        Toggle("Free games on Epic (a card when the week's free games change)", () => _s.EpicFreeGames, v => _s.EpicFreeGames = v);
         Toggle("Focus guard (one gentle nudge when a chat or game app opens during a focus session)", () => _s.FocusGuardEnabled, v => _s.FocusGuardEnabled = v);
         Toggle("Evening recap (time per app and focus sessions; counted only on this PC)", () => _s.UsageSummary, v => _s.UsageSummary = v);
         Slider("Recap time", 17, 23, 1, () => _s.SummaryHour, v => _s.SummaryHour = (int)Math.Round(v), "{0:00}:00");

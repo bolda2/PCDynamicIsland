@@ -255,6 +255,21 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.13 — liquid glass, real app icons, codes, the keyboard language, big matches, Epic, heat and cold
+
+- **Liquid glass** (Settings > Appearance, on by default): the island is see-through with light catching its edges - bright at the
+  top-left, a glint at the bottom-right, a second rim inside and a faint wash of its colour.
+- **Real app icons**: notifications show the app's own icon (WhatsApp, Discord, Teams...): packaged apps give Windows' logo, other
+  programs the icon of their running .exe.
+- **Verification codes**: a notification with a one-time code ("Your code is 482913", "G-123456", "رمز التحقق ٤٨٢٩١٣") becomes a card with
+  the code big and a Copy button; the copied code stays out of Windows' clipboard history.
+- **Wrong keyboard language** (Ctrl+Alt+K): select text typed on the wrong layout and it comes back right - "hgsghl ugd;l" becomes
+  "السلام عليكم" and the other way round; Arabic digits become 0-9. Your clipboard is put back and the keyboard switches to that language.
+- **Big matches**: clasicos, derbies (Manchester, Milan, Cairo...), Egypt, two giants meeting or two of the top four get a reminder
+  before kick-off even when your team isn't playing, and an evening card lists tonight's big games.
+- **Free games on Epic**: a card when the week's free games change, with a button to the store page.
+- **Heat and cold**: a heat wave today or tomorrow (40° and up) and a cold night (7° and down) get a card once a day.
+
 ## v1.12 — rain and dust on the island, downloads in progress, Spotify up next
 
 - **Rain and dust storms**: the island watches the next two hours of rain (in quarter hours) and the dust in the air, from

@@ -88,4 +88,34 @@ public static class WeatherWatch
     }
 
     private static int RoundTo5(int m) => Math.Max(5, (int)Math.Round(m / 5.0) * 5);
+
+    // ------------------------------------------------------------------ heat and cold
+    /// <summary>From 40° it's a heat wave; a night at 7° or less is a cold one; a day that stays at 13° or less is a cold day.</summary>
+    public const double HeatC = 40, ColdNightC = 7, ColdDayC = 13;
+
+    /// <summary>Today's and tomorrow's highs and lows from the "daily" part of Open-Meteo's answer (null = not there).</summary>
+    public static (double? TodayMax, double? TodayMin, double? TomorrowMax, double? TomorrowMin) ParseDaily(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("daily", out var d)) return (null, null, null, null);
+        double? At(string name, int i) => d.TryGetProperty(name, out var a) && a.ValueKind == JsonValueKind.Array && a.GetArrayLength() > i && a[i].ValueKind == JsonValueKind.Number ? a[i].GetDouble() : null;
+        return (At("temperature_2m_max", 0), At("temperature_2m_min", 0), At("temperature_2m_max", 1), At("temperature_2m_min", 1));
+    }
+
+    /// <summary>
+    /// The heat or cold card due now (null = none): in the morning about today (a heat wave, a cold day), from 5 PM about tomorrow (a
+    /// heat wave) and the night ahead (cold by morning). The key says which, so each is shown once a day.
+    /// </summary>
+    public static (string Key, string Title, string Subtitle, bool Hot)? TempAlert(DateTime local, double? todayMax, double? tomorrowMax, double? tomorrowMin, string place)
+    {
+        if (local.Hour is >= 6 and < 15 && todayMax >= HeatC)
+            return ("heat-today", $"Heat wave today · {Math.Round(todayMax.Value)}°", $"{place} · stay out of the sun from 12 to 4 and drink water", true);
+        if (local.Hour >= 17 && tomorrowMax >= HeatC)
+            return ("heat-tomorrow", $"Heat wave tomorrow · {Math.Round(tomorrowMax.Value)}°", $"{place} · plan the hot hours indoors", true);
+        if (local.Hour >= 17 && tomorrowMin <= ColdNightC)
+            return ("cold-night", $"Cold night · {Math.Round(tomorrowMin.Value)}° by morning", $"{place} · wrap up if you're going out", false);
+        if (local.Hour is >= 6 and < 12 && todayMax <= ColdDayC)
+            return ("cold-day", $"Cold day · {Math.Round(todayMax.Value)}° at most", $"{place} · take a jacket", false);
+        return null;
+    }
 }

@@ -340,3 +340,81 @@ public class SkyDownloadsSpotifyTests
         Assert.DoesNotContain('=', PCDynamicIsland.Modules.SpotifyQueue.Base64Url(new byte[] { 1, 2, 3, 4 }));
     }
 }
+
+public class LayoutCodesBigEpicTempTests
+{
+    [Fact]
+    public void WrongLayoutTextComesBackRight()
+    {
+        Assert.Equal(("السلام عليكم", true), LayoutFix.Convert("hgsghl ugd;l"));
+        Assert.Equal(("hello", false), LayoutFix.Convert("اثممخ"));
+        Assert.Equal("about", LayoutFix.Convert("شلاخعف").Text);          // the lam-alef key is "b"
+        Assert.Equal("0123456789", LayoutFix.Convert("٠١٢٣٤٥٦٧٨٩").Text);  // Arabic digits only
+        Assert.Equal("call 0100", LayoutFix.Convert("ؤشمم ٠١٠٠").Text);
+        Assert.Equal("123", LayoutFix.Convert("123").Text);                // nothing to change
+    }
+
+    [Fact]
+    public void CodesAreFoundNextToTheirWord()
+    {
+        Assert.Equal("482913", OtpCodes.Find("WhatsApp", "Your WhatsApp code: 482-913. Don't share it."));
+        Assert.Equal("123456", OtpCodes.Find("Google", "G-123456 is your Google verification code."));
+        Assert.Equal("482913", OtpCodes.Find("Vodafone", "رمز التحقق الخاص بك هو ٤٨٢٩١٣"));
+        Assert.Equal("7731", OtpCodes.Find("Bank", "Your one-time PIN is 7731. Valid for 2025 sessions"));
+        Assert.Null(OtpCodes.Find("Ahmed", "Meet me at 2030 near the station"));            // no code word
+        Assert.Null(OtpCodes.Find("Shop", "Your order code arrives tomorrow"));              // no number
+        Assert.Null(OtpCodes.Find("Ahmed", "my number is 01012345678, code it later"));     // an 11-digit phone isn't a code
+    }
+
+    private static FootballMatch M(string home, string away, string league = "esp.1", string hid = "1", string aid = "2") =>
+        new("9", league, home, "H", 0xFF000000, 0, away, "A", 0xFF000000, 0, "pre", "STATUS_SCHEDULED", "", "", DateTime.UtcNow.AddHours(3),
+            Array.Empty<GoalInfo>(), Array.Empty<CardInfo>(), hid, aid);
+
+    [Fact]
+    public void BigMatchesAreRecognised()
+    {
+        Assert.Equal("El Clásico", BigMatches.Why(M("Barcelona", "Real Madrid")));
+        Assert.Equal("Manchester derby", BigMatches.Why(M("Man United", "Man City", "eng.1")));
+        Assert.Equal("Milan derby", BigMatches.Why(M("Inter Milan", "AC Milan", "ita.1")));
+        Assert.Equal("Cairo derby", BigMatches.Why(M("Al Ahly", "Zamalek", "caf.champions")));
+        Assert.Equal("Egypt", BigMatches.Why(M("Egypt", "Ghana", "caf.nations")));
+        Assert.Equal("Big clash", BigMatches.Why(M("Liverpool", "Man City", "eng.1")));
+        Assert.Null(BigMatches.Why(M("Getafe", "Alaves")));
+        Assert.Equal("", BigMatches.Club("Inter Miami"));
+        var table = new List<TableRow> { new(1, "A", "a", 10, 25, 9, "5"), new(2, "B", "b", 10, 24, 8, "6"), new(3, "C", "c", 10, 20, 4, "7"), new(4, "D", "d", 10, 19, 3, "8"), new(5, "E", "e", 10, 15, 1, "9") };
+        Assert.Equal("Top-4 clash · 2nd v 3rd", BigMatches.Why(M("Girona", "Villarreal", "esp.1", "7", "6"), table));
+    }
+
+    [Fact]
+    public void EpicFeedGivesFreeNowAndNext()
+    {
+        string json = """
+        { "data": { "Catalog": { "searchStore": { "elements": [
+          { "title": "Strange Antiquities", "offerMappings": [ { "pageSlug": "strange-antiquities-e37660" } ],
+            "promotions": { "promotionalOffers": [ { "promotionalOffers": [ { "startDate": "2026-12-03T16:00:00.000Z", "endDate": "2026-12-10T16:00:00.000Z", "discountSetting": { "discountPercentage": 0 } } ] } ], "upcomingPromotionalOffers": [] } },
+          { "title": "TerraScape", "promotions": { "promotionalOffers": [ { "promotionalOffers": [ { "startDate": "2026-11-21T16:00:00.000Z", "endDate": "2026-12-21T16:00:00.000Z", "discountSetting": { "discountPercentage": 70 } } ] } ] } },
+          { "title": "Ghostrunner 2", "productSlug": "ghostrunner-2", "promotions": { "promotionalOffers": [], "upcomingPromotionalOffers": [ { "promotionalOffers": [ { "startDate": "2026-12-10T16:00:00.000Z", "endDate": "2026-12-17T16:00:00.000Z", "discountSetting": { "discountPercentage": 0 } } ] } ] } }
+        ] } } } }
+        """;
+        var (now, next) = EpicFree.Parse(json, new DateTime(2026, 12, 6, 12, 0, 0, DateTimeKind.Utc));
+        Assert.Equal("Strange Antiquities", Assert.Single(now).Title);
+        Assert.Equal("https://store.epicgames.com/en-US/p/strange-antiquities-e37660", now[0].Url);
+        Assert.Equal("Ghostrunner 2", Assert.Single(next).Title);
+        var card = EpicFree.Card(now, next);
+        Assert.Equal("Free on Epic: Strange Antiquities", card.Title);
+        Assert.Contains("Ghostrunner 2", card.Body);
+        Assert.Equal("Strange Antiquities", EpicFree.Key(now));
+    }
+
+    [Fact]
+    public void HeatAndColdAlertsFollowTheHour()
+    {
+        var morning = new DateTime(2026, 7, 6, 9, 0, 0); var evening = new DateTime(2026, 12, 6, 19, 0, 0);
+        Assert.Equal("heat-today", WeatherWatch.TempAlert(morning, 44, 43, 28, "El Fayoum")!.Value.Key);
+        Assert.Equal("heat-tomorrow", WeatherWatch.TempAlert(new DateTime(2026, 7, 6, 18, 0, 0), 38, 42, 27, "x")!.Value.Key);
+        Assert.Equal("cold-night", WeatherWatch.TempAlert(evening, 19, 20, 6, "x")!.Value.Key);
+        Assert.Null(WeatherWatch.TempAlert(evening, 22, 23, 12, "x"));
+        var d = WeatherWatch.ParseDaily("""{ "daily": { "time": ["2026-12-06","2026-12-07"], "temperature_2m_max": [21.4, 19.0], "temperature_2m_min": [9.0, 6.2] } }""");
+        Assert.Equal((21.4, 9.0, 19.0, 6.2), (d.TodayMax, d.TodayMin, d.TomorrowMax, d.TomorrowMin));
+    }
+}

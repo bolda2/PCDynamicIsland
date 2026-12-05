@@ -112,6 +112,9 @@ public sealed class ClipboardModule : IIslandModule
         catch (Exception ex) { Logger.Error("Clipboard read failed", ex); }   // never log the content
     }
 
+    /// <summary>The island's own short clipboard use (a layout fix, a copied code): no "copied" card for it.</summary>
+    public void Suppress(TimeSpan d) => _ignoreUntil = DateTime.UtcNow + d;
+
     /// <summary>Put the previewed text back on the clipboard ("copy again").</summary>
     public void CopyAgain(string text)
     {

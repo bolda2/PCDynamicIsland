@@ -366,6 +366,8 @@
                         <TextBlock x:Name="GlanceGlyph" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="White"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         <v:RollingText x:Name="GlanceNum" FontSize="12.5" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+                        <Image x:Name="GlanceAppIcon" Width="22" Height="22" Visibility="Collapsed" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Grid>
                     <StackPanel x:Name="GlanceText" Margin="48,0,16,0" VerticalAlignment="Center">
                         <TextBlock x:Name="GlanceTitle" Foreground="White" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
@@ -384,8 +386,13 @@
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
                         <Border x:Name="NoticeTile" Width="44" Height="44" CornerRadius="12" Background="#22FFFFFF" VerticalAlignment="Center">
-                            <TextBlock x:Name="NoticeGlyph" Text="&#xE8BD;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="20" Foreground="White"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <Grid>
+                                <TextBlock x:Name="NoticeGlyph" Text="&#xE8BD;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="20" Foreground="White"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <!-- the app's own icon (WhatsApp, Discord...) when Windows has one -->
+                                <Image x:Name="NoticeAppIcon" Width="30" Height="30" Visibility="Collapsed" Stretch="Uniform"
+                                       RenderOptions.BitmapScalingMode="HighQuality" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
                         </Border>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0">
                             <TextBlock x:Name="NoticeTitle" Foreground="White" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
@@ -428,6 +435,8 @@
                         </LinearGradientBrush>
                     </Border.BorderBrush>
                 </Border>
+                <!-- liquid glass: an inner rim and a light from above over the see-through body (static brushes) -->
+                <Border x:Name="GlassLayer" IsHitTestVisible="False" Visibility="Collapsed" BorderThickness="1" Margin="1"/>
                 <!-- the occasion's moment (winter snow, Ramadan lanterns, Eid, New Year, Champions League night): once a day, a few seconds -->
                 <v:OccasionFx x:Name="OccFx"/>
             </Grid>
