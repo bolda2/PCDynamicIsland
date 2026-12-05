@@ -13,7 +13,7 @@ namespace PCDynamicIsland.Core;
 public static class PhotoLookup
 {
     public static string WikiSearchUrl(string playerName) =>
-        "https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrlimit=1&prop=pageimages&piprop=thumbnail&pithumbsize=200&gsrsearch="
+        "https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrlimit=1&prop=pageimages&piprop=thumbnail&pithumbsize=500&gsrsearch="
         + Uri.EscapeDataString(playerName + " footballer");
 
     /// <summary>Thumbnail URL from the Wikipedia search answer, only if the page is about this player (the surname must be in the title).</summary>

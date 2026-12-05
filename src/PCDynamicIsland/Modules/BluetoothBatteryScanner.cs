@@ -18,6 +18,9 @@ namespace PCDynamicIsland.Modules;
 /// </summary>
 internal sealed class BluetoothBatteryScanner
 {
+    /// <summary>Devices already reported as unreadable (logged once, not on every scan).</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> SkippedIds = new();
+
     private const string BatteryKey = "{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2";
     private const string PnpContainer = "System.Devices.ContainerId";
     private const string AepContainer = "System.Devices.Aep.ContainerId";
@@ -84,7 +87,7 @@ internal sealed class BluetoothBatteryScanner
                     into.Add(new BtPaired(dev.BluetoothAddress.ToString("X12"), dev.Name ?? di.Name ?? "", Container(di), kind,
                         dev.ConnectionStatus == BluetoothConnectionStatus.Connected, false));
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException) { Logger.Info("Bluetooth classic device skipped: " + ex.GetType().Name); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { if (SkippedIds.TryAdd(di.Id, 0)) Logger.Info("Bluetooth classic device skipped: " + ex.GetType().Name); }
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { Logger.Info("Bluetooth classic enumeration failed: " + ex.GetType().Name); }

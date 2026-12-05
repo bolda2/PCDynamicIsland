@@ -1660,7 +1660,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         {
             var c = r.Tint ?? _accent.Color;
             if (_barBrush.Color != c) _barBrush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(c, TimeSpan.FromMilliseconds(300)));
-            WidgetBarFill.BeginAnimation(WidthProperty, new DoubleAnimation(Math.Clamp(r.Progress, 0, 1) * (_widgetW - 32), TimeSpan.FromMilliseconds(300 / Speed))
+            WidgetBarFill.BeginAnimation(WidthProperty, new DoubleAnimation(Math.Clamp(r.Progress, 0, 1) * Math.Max(0, double.IsFinite(_widgetW) ? _widgetW - 32 : 0), TimeSpan.FromMilliseconds(300 / Speed))
             { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
         }
 
@@ -2084,7 +2084,8 @@ public partial class IslandWindow : Window, IIslandPresenter
 
     private void UpdateVolume(IslandRequest r)
     {
-        double lvl = Math.Clamp(r.Level, 0, 1);
+        // a level that isn't known yet arrives as NaN: an animation ending on NaN broke every later slider animation
+        double lvl = double.IsFinite(r.Level) ? Math.Clamp(r.Level, 0, 1) : 0;
         VolPercent.Text = r.Muted ? "Muted" : $"{Math.Round(lvl * 100)}%";
         VolIcon.Text = r.Muted ? "\uE74F" : lvl <= 0.001 ? "\uE992" : lvl < 0.34 ? "\uE993" : lvl < 0.67 ? "\uE994" : "\uE995";
         VolDevice.Text = r.Title;

@@ -17,7 +17,7 @@ namespace PCDynamicIsland.Modules;
 /// </summary>
 internal sealed class GHubClient
 {
-    private static readonly Uri Endpoint = new("ws://localhost:9010");
+    private static readonly Uri Endpoint = new("ws://127.0.0.1:9010");
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(2), ReplyTimeout = TimeSpan.FromSeconds(2);
 
     public static bool IsGHubRunning()

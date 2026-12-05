@@ -31,7 +31,7 @@ public static class MatchViewLayout
     public static (double W, double H) Size(MatchView v, bool expanded) => v.Kind switch
     {
         MatchViewKind.Goal => (Width, 128),
-        MatchViewKind.Update => (Width, HasStats(v) ? 58 + StatRows(v) * StatRowH + 14 : HasTimeline(v) ? 136 : 100),
+        MatchViewKind.Update => (Width, HasStats(v) ? 62 + StatRows(v) * StatRowH + 14 : HasTimeline(v) ? 136 : 100),
         MatchViewKind.Prematch => (Width, expanded && HasLineups(v) ? 132 + 30 + XiLineH * 11 : 132),
         MatchViewKind.Table => (Width, BoardHeader + 16 + Math.Max(1, TableRows(v, expanded)) * TableRowH + 10),
         _ => (Width, BoardHeader + Math.Max(1, BoardRows(v, expanded)) * BoardRowH + 12 + (v.Rows.Count > BoardRows(v, expanded) ? 14 : 0)),

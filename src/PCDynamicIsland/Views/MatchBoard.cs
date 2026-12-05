@@ -5,6 +5,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 using PCDynamicIsland.Core;
+using PCDynamicIsland.Modules;
 
 namespace PCDynamicIsland.Views;
 
@@ -14,7 +15,7 @@ namespace PCDynamicIsland.Views;
 /// Also: kick-off / half-time / full-time / red card strip, the pre-match countdown with both starting XIs, and a league
 /// scoreboard of mini score bugs that slide in one after another. Runs frames only while something moves.
 /// </summary>
-public sealed class MatchBoard : FrameworkElement
+public sealed partial class MatchBoard : FrameworkElement
 {
     private MatchView? _v;
     private bool _expanded, _reduced, _running;
@@ -29,12 +30,75 @@ public sealed class MatchBoard : FrameworkElement
     public bool HasTeamLogo(string teamId) => _teamLogos.ContainsKey(teamId);
     private ImageSource? Logo(string id) => id.Length > 0 && _teamLogos.TryGetValue(id, out var i) ? i : null;
 
-    /// <summary>A crest on a light disc: many crests are navy / black on transparent and would vanish on the black island.</summary>
-    private static void Crest(DrawingContext dc, ImageSource img, Point c, double r)
+    private static readonly Dictionary<uint, Brush> Glows = new();
+    private static readonly RadialGradientBrush BadgeDisc = Frozen(new RadialGradientBrush(Color.FromRgb(0xFF, 0xFF, 0xFF), Color.FromRgb(0xD9, 0xDC, 0xE4))
+    { GradientOrigin = new Point(0.35, 0.25), Center = new Point(0.42, 0.32), RadiusX = 0.75, RadiusY = 0.75 });
+    private static T Frozen<T>(T f) where T : Freezable { f.Freeze(); return f; }
+
+    /// <summary>Soft radial glow in a colour (cached per colour).</summary>
+    private static Brush Glow(uint argb, double strength = 0.55)
     {
-        dc.DrawEllipse(B(0xF5FFFFFF), new Pen(B(0x26000000), 0.8), c, r, r);
-        Img(dc, img, new Rect(c.X - r * 0.78, c.Y - r * 0.78, r * 1.56, r * 1.56));
+        uint key = Alpha(argb | 0xFF000000, strength);
+        if (!Glows.TryGetValue(key, out var g))
+        {
+            var c = Color.FromRgb((byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);
+            g = Frozen(new RadialGradientBrush(new GradientStopCollection
+            {
+                new(Color.FromArgb((byte)(255 * strength), c.R, c.G, c.B), 0), new(Color.FromArgb((byte)(110 * strength), c.R, c.G, c.B), 0.55),
+                new(Color.FromArgb(0, c.R, c.G, c.B), 1)
+            }));
+            if (Glows.Count > 200) Glows.Clear();
+            Glows[key] = g;
+        }
+        return g;
     }
+
+    /// <summary>
+    /// A crest, the modern way: a bright crest stands on its own over a soft glow in the team colour; a dark one (navy or black ink)
+    /// sits on a light, slightly domed badge ringed in the team colour, so it still reads on the black island.
+    /// </summary>
+    private static void Badge(DrawingContext dc, ImageSource img, Point c, double r, uint team)
+    {
+        if (FootballImages.IsDarkCrest(img))
+        {
+            dc.DrawEllipse(B(0x55000000), null, new Point(c.X, c.Y + r * 0.1), r + 0.8, r + 0.8);
+            dc.DrawEllipse(BadgeDisc, new Pen(B(Alpha(team | 0xFF000000, 0.95)), Math.Max(1, r * 0.1)), c, r, r);
+            Img(dc, img, new Rect(c.X - r * 0.7, c.Y - r * 0.7, r * 1.4, r * 1.4));
+        }
+        else
+        {
+            // a soft dark halo lifts it off whatever is behind (its own team colour included)
+            dc.DrawEllipse(Glow(0xFF000000, 0.55), null, c, r * 1.3, r * 1.3);
+            Img(dc, img, new Rect(c.X - r, c.Y - r, r * 2, r * 2));
+        }
+    }
+
+    /// <summary>Stand-in for a crest that hasn't arrived: a disc in the team colour with the team's tag.</summary>
+    private void NoCrest(DrawingContext dc, Point c, double r, uint team, string tag)
+    {
+        dc.DrawEllipse(B(team | 0xFF000000), new Pen(B(0x33FFFFFF), 1), c, r, r);
+        if (r >= 11 && tag.Length > 0) TextMid(dc, tag.Length > 3 ? tag[..3] : tag, r * 0.62, c.X, c.Y, 800, MatchViewLayout.DarkText(team) ? 0xFF111111 : White);
+    }
+
+    /// <summary>Team colour wash fading toward the middle (<paramref name="fromLeft"/>: strongest at the left edge).</summary>
+    private static Brush Wash(uint col, bool fromLeft, double strength)
+    {
+        var c = Color.FromRgb((byte)(col >> 16), (byte)(col >> 8), (byte)col);
+        return Frozen(new LinearGradientBrush(new GradientStopCollection
+        {
+            new(Color.FromArgb((byte)(255 * strength), c.R, c.G, c.B), 0), new(Color.FromArgb((byte)(90 * strength), c.R, c.G, c.B), 0.45),
+            new(Color.FromArgb(0, c.R, c.G, c.B), 1)
+        }, fromLeft ? new Point(0, 0.5) : new Point(1, 0.5), fromLeft ? new Point(1, 0.5) : new Point(0, 0.5)));
+    }
+
+    /// <summary>Text centred vertically on <paramref name="cy"/>; <paramref name="align"/> -1 left / 0 centre / 1 right of <paramref name="x"/>.</summary>
+    private void TextV(DrawingContext dc, string s, double size, double x, double cy, int weight, uint color, int align, double maxW = 0, bool display = true)
+    {
+        var ft = Txt(s, size, weight, color, maxW, display);
+        double w = maxW > 0 ? Math.Min(ft.WidthIncludingTrailingWhitespace, maxW) : ft.WidthIncludingTrailingWhitespace;
+        dc.DrawText(ft, new Point(align < 0 ? x : align == 0 ? x - w / 2 : x - w, cy - ft.Height / 2));
+    }
+
     private double _photoAt = -1;
 
     private static readonly Dictionary<uint, SolidColorBrush> Brushes = new();
@@ -46,6 +110,7 @@ public sealed class MatchBoard : FrameworkElement
     public MatchBoard()
     {
         IsHitTestVisible = false;
+        RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
         IsVisibleChanged += (_, _) => UpdateRunning();
         Unloaded += (_, _) => { if (_running) { _running = false; CompositionTarget.Rendering -= OnFrame; } };
     }
@@ -169,88 +234,105 @@ public sealed class MatchBoard : FrameworkElement
         }
     }
 
-    /// <summary>The TV score bug: competition tab | home block | score box | away block | clock tab. <paramref name="reveal"/> wipes it in.</summary>
+    private Point _bugHome, _bugAway;          // where the crests sit in the score bug (a goal's crest flies out from there)
+    private const double BugW = 372, BugH = 42, BugY = 10;
+
+    /// <summary>
+    /// The score bug as a glass capsule: each side washed in its team colour behind a big crest and the team's tag, the score large in
+    /// the middle with the clock under it, and a hairline in the competition colour along the top. <paramref name="reveal"/> opens it
+    /// from the middle out; the scoring side's digit rolls over (<paramref name="roll"/>) and the score glows (<paramref name="flash"/>).
+    /// </summary>
     private void ScoreBug(DrawingContext dc, MatchView v, FootballMatch m, double cx, double y, double reveal, int rollSide, double roll, double flash)
     {
-        const double H = 34, Tab = 34, Team = 92, Score = 72, Clock = 54;
-        double total = Tab + Team + Score + Team + Clock, x = cx - total / 2;
+        const double W = BugW, H = BugH, rad = H / 2;
+        double x = cx - W / 2;
+        _bugHome = new Point(x + 24, y + H / 2); _bugAway = new Point(x + W - 24, y + H / 2);
         if (reveal <= 0) return;
-        dc.PushClip(new RectangleGeometry(new Rect(x - 1, y - 2, (total + 2) * OutCubic(reveal), H + 4)));
-        dc.PushTransform(new TranslateTransform(0, (1 - OutCubic(reveal)) * -6));
-        dc.DrawRoundedRectangle(B(BugBg), new Pen(B(0x26FFFFFF), 1), new Rect(x, y, total, H), 8, 8);
-        // competition tab
+        double k = OutCubic(reveal), open = W * (0.3 + 0.7 * k);
+        var shape = new Rect(cx - open / 2, y, open, H);
+        dc.PushOpacity(Math.Min(1, reveal * 2.5));
+        dc.DrawRoundedRectangle(B(0x66000000), null, new Rect(shape.X + 2, shape.Y + 3, shape.Width - 4, shape.Height), rad, rad);   // shadow
+        dc.PushClip(new RectangleGeometry(shape, rad, rad));
+        dc.DrawRectangle(BugGlass, null, new Rect(x, y, W, H));
         uint lc = v.League.Argb;
-        dc.PushClip(new RectangleGeometry(new Rect(x, y, total, H), 8, 8));
-        dc.DrawRectangle(new LinearGradientBrush(Color.FromRgb((byte)(lc >> 16), (byte)(lc >> 8), (byte)lc), Color.FromRgb((byte)((Shade(lc, 0.7) >> 16) & 0xFF), (byte)((Shade(lc, 0.7) >> 8) & 0xFF), (byte)(Shade(lc, 0.7) & 0xFF)), 90), null, new Rect(x, y, Tab, H));
-        TextMid(dc, v.League.Short, v.League.Short.Length > 3 ? 9 : 11.5, x + Tab / 2, y + H / 2, 800, MatchViewLayout.DarkText(lc) ? 0xFF111111 : White);
-        // home / away blocks
-        void Block(double bx, uint col, string tag, ImageSource? logo, bool home)
+        dc.DrawRectangle(Wash(Visible(m.HomeArgb), true, 0.62), null, new Rect(x, y, W * 0.44, H));
+        dc.DrawRectangle(Wash(Visible(m.AwayArgb), false, 0.62), null, new Rect(x + W * 0.56, y, W * 0.44, H));
+        dc.DrawRectangle(BugSheen, null, new Rect(x, y, W, H * 0.5));
+        // the competition's colour as a hairline along the top of the score
+        dc.DrawRectangle(Frozen(new LinearGradientBrush(new GradientStopCollection
         {
-            dc.DrawRectangle(new LinearGradientBrush(Color.FromRgb((byte)(col >> 16), (byte)(col >> 8), (byte)col),
-                Color.FromRgb((byte)((Shade(col, 0.72) >> 16) & 0xFF), (byte)((Shade(col, 0.72) >> 8) & 0xFF), (byte)(Shade(col, 0.72) & 0xFF)), 90), null, new Rect(bx, y, Team, H));
-            uint tc = MatchViewLayout.DarkText(col) ? 0xFF111111 : White;
-            double lx = home ? bx + 5 : bx + Team - 33;
-            if (logo != null)
-            {
-                // the crest is the star of the block: big, on a light disc so dark crests still read on the team colour
-                dc.DrawEllipse(B(0xF2FFFFFF), new Pen(B(0x33000000), 1), new Point(lx + 14, y + H / 2), 14, 14);
-                Img(dc, logo, new Rect(lx + 2.5, y + H / 2 - 11.5, 23, 23));
-            }
-            double tx = logo != null ? (home ? bx + 36 + (Team - 36) / 2 : bx + (Team - 36) / 2) : bx + Team / 2;
-            TextMid(dc, tag, 14.5, tx, y + H / 2, 800, tc);
-        }
-        Block(x + Tab, m.HomeArgb, m.HomeTag, _homeLogo, true);
-        Block(x + Tab + Team + Score, m.AwayArgb, m.AwayTag, _awayLogo, false);
-        // score box (flashes in the competition colour, scoring digit rolls up)
-        var sb = new Rect(x + Tab + Team, y, Score, H);
-        dc.DrawRectangle(B(ScoreBg), null, sb);
-        if (flash > 0) dc.DrawRectangle(B(Alpha(lc, flash * 0.85)), null, sb);
-        double mid = sb.X + Score / 2;
-        dc.DrawRectangle(B(0x59FFFFFF), null, new Rect(mid - 3.5, y + H / 2 - 1, 7, 2));
-        dc.PushClip(new RectangleGeometry(sb));
+            new(Color.FromArgb(0, (byte)(lc >> 16), (byte)(lc >> 8), (byte)lc), 0), new(Color.FromRgb((byte)(lc >> 16), (byte)(lc >> 8), (byte)lc), 0.5),
+            new(Color.FromArgb(0, (byte)(lc >> 16), (byte)(lc >> 8), (byte)lc), 1)
+        }, 0)), null, new Rect(cx - 70, y, 140, 2));
+        // crests and tags
+        uint hcol = Visible(m.HomeArgb), acol = Visible(m.AwayArgb);
+        if (_homeLogo != null) Badge(dc, _homeLogo, _bugHome, 14, hcol); else NoCrest(dc, _bugHome, 12, hcol, m.HomeTag);
+        if (_awayLogo != null) Badge(dc, _awayLogo, _bugAway, 14, acol); else NoCrest(dc, _bugAway, 12, acol, m.AwayTag);
+        TextV(dc, m.HomeTag, 15.5, x + 46, y + H / 2, 800, White, -1);
+        TextV(dc, m.AwayTag, 15.5, x + W - 46, y + H / 2, 800, White, 1);
+        // the score: glows when it changes, the scoring digit rolls up
+        if (flash > 0) dc.DrawEllipse(Glow(lc, 0.9 * flash), null, new Point(cx, y + H / 2), 70, 30);
+        bool pre = m.State == "pre";
+        double sy = y + 17;
+        dc.PushClip(new RectangleGeometry(new Rect(cx - 46, y, 92, H)));
         void Digit(int now, int before, double dx, bool rolling)
         {
             if (rolling && roll < 1 && before >= 0)
             {
-                double k = OutBack(roll);
-                TextMid(dc, before.ToString(CultureInfo.InvariantCulture), 19, dx, y + H / 2 - k * H, 800);
-                TextMid(dc, now.ToString(CultureInfo.InvariantCulture), 19, dx, y + H / 2 + (1 - k) * H, 800);
+                double kk = OutBack(roll);
+                TextMid(dc, before.ToString(CultureInfo.InvariantCulture), 23, dx, sy - kk * H, 800);
+                TextMid(dc, now.ToString(CultureInfo.InvariantCulture), 23, dx, sy + (1 - kk) * H, 800);
             }
-            else TextMid(dc, now.ToString(CultureInfo.InvariantCulture), 19, dx, y + H / 2, 800);
+            else TextMid(dc, now.ToString(CultureInfo.InvariantCulture), 23, dx, sy, 800);
         }
-        bool pre = m.State == "pre";
-        if (pre) TextMid(dc, m.StartUtc.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture), 15, mid, y + H / 2, 700);
+        if (pre) TextMid(dc, m.StartUtc.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture), 18, cx, sy, 750);
         else
         {
-            Digit(m.HomeScore, v.PrevHome, mid - 17, rollSide == 1);
-            Digit(m.AwayScore, v.PrevAway, mid + 17, rollSide == 2);
+            Digit(m.HomeScore, v.PrevHome, cx - 19, rollSide == 1);
+            Digit(m.AwayScore, v.PrevAway, cx + 19, rollSide == 2);
+            dc.DrawRoundedRectangle(B(0x8CFFFFFF), null, new Rect(cx - 3.5, sy - 1, 7, 2.2), 1.1, 1.1);
         }
         dc.Pop();
-        // clock tab
-        var ct = new Rect(x + total - Clock, y, Clock, H);
-        dc.DrawRectangle(B(0x1FFFFFFF), null, ct);
-        string clock = m.Live ? (m.HalfTime ? "HT" : m.Clock) : m.Finished ? "FT" : pre ? "KO" : m.Status;
-        if (m.Live && !m.HalfTime) { LiveDot(dc, ct.X + 11, y + H / 2); TextMid(dc, clock, 13, ct.X + 11 + (Clock - 11) / 2 + 2, y + H / 2, 700); }
-        else TextMid(dc, clock, 13, ct.X + Clock / 2, y + H / 2, 700, Dim);
-        // glass highlight + one shine across the bug as it lands
-        dc.DrawRectangle(new LinearGradientBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF), Color.FromArgb(0, 0xFF, 0xFF, 0xFF), 90), null, new Rect(x, y, total, H / 2));
+        // the clock under the score
+        double ly = y + 33.5;
+        if (m.Live && !m.HalfTime)
+        {
+            var ft = Txt(m.Clock, 10, 750, LiveText, 0, false);
+            double tw = ft.WidthIncludingTrailingWhitespace, lx = cx - (tw + 9) / 2;
+            double a = 0.55 + 0.45 * (0.5 + 0.5 * Math.Sin(_t * 4.2));
+            dc.DrawEllipse(B(Alpha(LiveRed, a)), null, new Point(lx + 2.5, ly), 2.6, 2.6);
+            dc.DrawText(ft, new Point(lx + 9, ly - ft.Height / 2));
+        }
+        else
+        {
+            string clock = m.HalfTime ? "HALF-TIME" : m.Finished ? "FULL-TIME" : pre ? v.League.Short : m.Status;
+            TextV(dc, clock, 9, cx, ly, 750, m.HalfTime ? 0xFFFF9F0A : Faint, 0, 0, false);
+        }
+        // one shine across the capsule as it lands
         double sp = P(0.35, 0.7);
         if (sp is > 0 and < 1)
         {
-            double sx = x - 40 + (total + 80) * sp;
-            var shine = new LinearGradientBrush(new GradientStopCollection { new(Color.FromArgb(0, 255, 255, 255), 0), new(Color.FromArgb(0x55, 255, 255, 255), 0.5), new(Color.FromArgb(0, 255, 255, 255), 1) }, 0);
-            dc.PushTransform(new SkewTransform(-20, 0, sx, y));
-            dc.DrawRectangle(shine, null, new Rect(sx - 20, y, 40, H));
+            double shx = x - 40 + (W + 80) * sp;
+            dc.PushTransform(new SkewTransform(-20, 0, shx, y));
+            dc.DrawRectangle(Shine, null, new Rect(shx - 22, y, 44, H));
             dc.Pop();
         }
-        dc.Pop(); // clip rounded
-        dc.Pop(); dc.Pop();
+        dc.Pop(); // clip
+        dc.DrawRoundedRectangle(null, BugEdge, shape, rad, rad);
+        dc.Pop(); // opacity
     }
+
+    private const uint LiveText = 0xFFFF6B81;
+    private static readonly Brush BugGlass = Frozen(new LinearGradientBrush(Color.FromRgb(0x26, 0x26, 0x2E), Color.FromRgb(0x0E, 0x0E, 0x12), 90));
+    private static readonly Brush BugSheen = Frozen(new LinearGradientBrush(Color.FromArgb(0x1E, 0xFF, 0xFF, 0xFF), Color.FromArgb(0, 0xFF, 0xFF, 0xFF), 90));
+    private static readonly Pen BugEdge = Frozen(new Pen(Frozen(new LinearGradientBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x12, 0xFF, 0xFF, 0xFF), 90)), 1));
+    private static readonly Brush Shine = Frozen(new LinearGradientBrush(new GradientStopCollection
+        { new(Color.FromArgb(0, 255, 255, 255), 0), new(Color.FromArgb(0x50, 255, 255, 255), 0.5), new(Color.FromArgb(0, 255, 255, 255), 1) }, 0));
 
     // goal sequence (seconds): score bug 0-0.45, digit rolls 0.6, the scoring crest flies out of the bug to the centre 0.75-1.25,
     // lands with a shock wave and confetti in the team's colours 1.25, GOAL banner 1.5-2.6 while the crest flies on to the scorer's badge,
     // scorer photo, name and minute from 2.4
-    private const double FlyOut = 0.75, Land = 1.25, BannerIn = 1.5, FlyOn = 1.55, Badge = 2.0, Scorer = 2.4;
+    private const double FlyOut = 0.75, Land = 1.25, BannerIn = 1.5, FlyOn = 1.55, BadgeAt = 2.0, Scorer = 2.4;
 
     private void DrawGoal(DrawingContext dc, MatchView v, double w)
     {
@@ -258,7 +340,10 @@ public sealed class MatchBoard : FrameworkElement
         bool home = g?.ForHome ?? true;
         uint teamC = home ? m.HomeArgb : m.AwayArgb;
         double h = ActualHeight;
-        ScoreBug(dc, v, m, w / 2, 12, P(0, 0.45), home ? 1 : 2, P(0.6, 0.5), Math.Max(0, 1 - P(0.6, 0.8)) * (_t >= 0.6 ? 1 : 0));
+        // the celebration of this competition (Premier League streamers, LaLiga fire, Bundesliga pyro...), behind everything else
+        bool mine = v.Tag == "mine";
+        if (!_reduced && h > 0) DrawCelebration(dc, Celebrations.For(v.League.Id), _t - Land, w, h, teamC, home ? m.AwayArgb : m.HomeArgb, v.League.Argb, mine);
+        ScoreBug(dc, v, m, w / 2, BugY, P(0, 0.45), home ? 1 : 2, P(0.6, 0.5), Math.Max(0, 1 - P(0.6, 0.8)) * (_t >= 0.6 ? 1 : 0));
         var crest = home ? _homeLogo : _awayLogo;
         var centre = new Point(w / 2, 84);
 
@@ -276,7 +361,6 @@ public sealed class MatchBoard : FrameworkElement
         }
 
         // GOAL banner sweeping across the lower half, in the competition colour (my team scoring: in my team's colour)
-        bool mine = v.Tag == "mine";
         double bin = OutCubic(P(BannerIn, 0.35)), bout = P(BannerIn + 0.8, 0.32);
         if (_t >= BannerIn && bout < 1)
         {
@@ -291,17 +375,32 @@ public sealed class MatchBoard : FrameworkElement
             }, 0);
             dc.DrawRoundedRectangle(band, null, new Rect(left + 14, by, w - 28, bh), 10, 10);
             dc.Pop();
-            // letters drift together as the band arrives
-            const string word = "GOAL!";
-            double spacing = 4 + 22 * (1 - OutCubic(P(BannerIn + 0.1, 0.5))), size = 36;
+            // the word in the competition's language (GOAL! / ¡GOL! / TOR! / BUT! / جووول!); its letters drift together as the band arrives
+            string word = Celebrations.Word(v.League.Id);
+            double gather = OutCubic(P(BannerIn + 0.1, 0.5)), size = 36;
             uint tc = MatchViewLayout.DarkText(lc) ? 0xFF111111 : White;
-            double tw = word.Sum(c => Txt(c.ToString(), size, 900, tc).WidthIncludingTrailingWhitespace) + spacing * (word.Length - 1);
-            double lx = left + w / 2 - tw / 2;
-            foreach (char c in word)
+            if (Celebrations.IsArabic(word))
             {
-                var ft = Txt(c.ToString(), size, 900, tc);
-                dc.DrawText(ft, new Point(lx, by + bh / 2 - ft.Height / 2));
-                lx += ft.WidthIncludingTrailingWhitespace + spacing;
+                // Arabic letters join, so the word grows in as one piece instead
+                var ft = new FormattedText(word, CultureInfo.GetCultureInfo("ar-EG"), FlowDirection.RightToLeft,
+                    new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Black, FontStretches.Normal), size, B(tc), 1.25);
+                double sc = 0.7 + 0.3 * OutBack(gather), fw = ft.WidthIncludingTrailingWhitespace, mx = left + w / 2;
+                dc.PushTransform(new ScaleTransform(sc, sc, mx, by + bh / 2));
+                // right-to-left text is laid out leftwards from its origin
+                dc.DrawText(ft, new Point(mx + fw / 2, by + bh / 2 - ft.Height / 2));
+                dc.Pop();
+            }
+            else
+            {
+                double spacing = 4 + 22 * (1 - gather);
+                double tw = word.Sum(c => Txt(c.ToString(), size, 900, tc).WidthIncludingTrailingWhitespace) + spacing * (word.Length - 1);
+                double lx = left + w / 2 - tw / 2;
+                foreach (char c in word)
+                {
+                    var ft = Txt(c.ToString(), size, 900, tc);
+                    dc.DrawText(ft, new Point(lx, by + bh / 2 - ft.Height / 2));
+                    lx += ft.WidthIncludingTrailingWhitespace + spacing;
+                }
             }
         }
 
@@ -311,18 +410,27 @@ public sealed class MatchBoard : FrameworkElement
         if (sp > 0)
         {
             dc.PushOpacity(C01(sp * 2));
-            dc.DrawEllipse(B(Shade(teamC, 0.55)), null, new Point(cx, cy), r, r);
+            // a studio backdrop in the team colour behind the face, lit from above
+            uint tv = Visible(teamC);
+            dc.DrawEllipse(Glow(tv, 0.55), null, new Point(cx, cy), r * 1.5, r * 1.5);
+            dc.DrawEllipse(Frozen(new RadialGradientBrush(Color.FromRgb((byte)(Shade(tv, 1.25) >> 16), (byte)(Shade(tv, 1.25) >> 8), (byte)Shade(tv, 1.25)),
+                Color.FromRgb((byte)(Shade(tv, 0.45) >> 16), (byte)(Shade(tv, 0.45) >> 8), (byte)Shade(tv, 0.45))) { GradientOrigin = new Point(0.5, 0.2), Center = new Point(0.5, 0.3) }),
+                null, new Point(cx, cy), r, r);
             if (_photo != null)
             {
                 double fade = _photoAt < 0 ? 1 : C01((_t - _photoAt) / 0.5);
-                dc.PushClip(new EllipseGeometry(new Point(cx, cy), r - 2.5, r - 2.5));
+                double ri = r - 2.5;
+                dc.PushClip(new EllipseGeometry(new Point(cx, cy), ri, ri));
                 dc.PushOpacity(fade);
-                double iw = _photo.Width, ih = _photo.Height, d = (r - 2.5) * 2, k = Math.Max(d / iw, d / ih);
-                dc.DrawImage(_photo, new Rect(cx - iw * k / 2, cy - (r - 2.5) - Math.Max(0, ih * k - d) * 0.08, iw * k, ih * k));
+                // photos come square and centred on the face; anything else (a shirt picture) fills the circle from the top
+                double iw = _photo.Width, ih = _photo.Height, d = ri * 2, k = Math.Max(d / iw, d / ih);
+                double top = ih * k > d * 1.05 ? cy - ri - (ih * k - d) * 0.1 : cy - ih * k / 2;
+                dc.DrawImage(_photo, new Rect(cx - iw * k / 2, top, iw * k, ih * k));
                 dc.Pop(); dc.Pop();
+                dc.DrawEllipse(null, new Pen(B(0x40FFFFFF), 0.8), new Point(cx, cy), ri, ri);
             }
             else TextMid(dc, MatchViewLayout.Initials(g?.Scorer ?? ""), 17, cx, cy, 800, MatchViewLayout.DarkText(teamC) ? 0xFF111111 : White);
-            dc.DrawGeometry(null, new Pen(B(teamC), 3) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, Arc(new Point(cx, cy), r, OutCubic(P(Scorer + 0.15, 0.7))));
+            dc.DrawGeometry(null, new Pen(B(Visible(teamC)), 3) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, Arc(new Point(cx, cy), r, OutCubic(P(Scorer + 0.15, 0.7))));
             dc.Pop();
 
             double tx = 92 + (1 - OutCubic(P(Scorer + 0.1, 0.5))) * 26;
@@ -336,31 +444,9 @@ public sealed class MatchBoard : FrameworkElement
             dc.Pop();
         }
 
-        // confetti in the scoring team's colours, fired from both bottom corners as the crest lands
-        double ct = _t - Land;
-        if (ct > 0 && ct < 3.4 && !_reduced && h > 0)
-        {
-            _confetti ??= Confetti.Burst(mine ? 110 : 64, w, h, _key.GetHashCode());
-            // a near-white kit (Real Madrid) gets gold and the competition colour so the confetti still sparkles
-            uint[] cols = MatchViewLayout.DarkText(teamC) ? new[] { teamC, 0xFFFEBE10u, v.League.Argb, Shade(teamC, 0.8) } : new[] { teamC, Shade(teamC, 1.45), Shade(teamC, 0.62), 0xFFFFFFFFu };
-            double fade = ct < 2.6 ? 1 : 1 - (ct - 2.6) / 0.8;
-            dc.PushOpacity(Math.Max(0, fade));
-            foreach (var p in _confetti)
-            {
-                var (x, y) = Confetti.At(p, ct);
-                if (y > h + 8 || x < -8 || x > w + 8) continue;
-                double flip = Math.Cos(ct * (4 + Math.Abs(p.Spin)) + p.Phase);       // paper turning over in 3D
-                dc.PushTransform(new RotateTransform(p.Spin * ct * 40 + p.Phase * 57, x, y));
-                dc.DrawRectangle(B(Shade(cols[p.Color], 0.75 + 0.25 * Math.Round(Math.Abs(flip) * 4) / 4)), null,
-                    new Rect(x - p.Size / 2 * Math.Abs(flip), y - p.Size * 0.8, Math.Max(0.6, p.Size * Math.Abs(flip)), p.Size * 1.6));
-                dc.Pop();
-            }
-            dc.Pop();
-        }
-
         // the crest: out of the score bug, spinning to the centre, then on to the scorer's badge
         if (crest == null) return;
-        double bugX = w / 2 - 172 + (home ? 53 : 271), bugY = 29;
+        double bugX = (home ? _bugHome : _bugAway).X, bugY = (home ? _bugHome : _bugAway).Y;
         var badge = new Point(cx + 27 * 0.78, cy + 27 * 0.72);
         if (_t < FlyOut) return;
         Point pos; double cr, spin = 1;
@@ -379,10 +465,10 @@ public sealed class MatchBoard : FrameworkElement
         }
         else
         {
-            double k = OutCubic(P(FlyOn, Badge - FlyOn));
+            double k = OutCubic(P(FlyOn, BadgeAt - FlyOn));
             pos = new Point(centre.X + (badge.X - centre.X) * k, centre.Y + (badge.Y - centre.Y) * k - Math.Sin(k * Math.PI) * 22);
             cr = 30 + (11.5 - 30) * k;
-            if (_t >= Badge) cr = 11.5 * (1 + 0.25 * Math.Sin(C01((_t - Badge) / 0.3) * Math.PI));
+            if (_t >= BadgeAt) cr = 11.5 * (1 + 0.25 * Math.Sin(C01((_t - BadgeAt) / 0.3) * Math.PI));
         }
         if (_t < Land + 0.6 && _t >= FlyOut)
         {
@@ -398,7 +484,7 @@ public sealed class MatchBoard : FrameworkElement
     private void DrawUpdate(DrawingContext dc, MatchView v, double w)
     {
         var m = v.Match!;
-        ScoreBug(dc, v, m, w / 2, 12, P(0, 0.45), 0, 1, 0);
+        ScoreBug(dc, v, m, w / 2, BugY, P(0, 0.45), 0, 1, 0);
         if (!MatchViewLayout.HasStats(v)) { DrawUpdateFront(dc, v, m, w); return; }
         // the lower half turns over like a card: timeline on the front, the match stats on the back
         double f = P(MatchViewLayout.FlipAt(v), 0.62), yc = (52 + ActualHeight) / 2;
@@ -419,7 +505,7 @@ public sealed class MatchBoard : FrameworkElement
     private void DrawStats(DrawingContext dc, MatchView v, FootballMatch m, double w)
     {
         double t0 = MatchViewLayout.FlipAt(v) + 0.31;
-        TextAt(dc, "MATCH STATS", 9.5, w / 2, 52, 750, Faint, 0, 0, false);
+        TextAt(dc, "MATCH STATS", 9.5, w / 2, 56, 750, Faint, 0, 0, false);
         var stats = v.Stats!;
         int n = MatchViewLayout.StatRows(v);
         double x0 = 74, x1 = w - 74;
@@ -428,7 +514,7 @@ public sealed class MatchBoard : FrameworkElement
             var st = stats[i];
             double k = OutCubic((_t - t0 - 0.1 - i * 0.08) / 0.55);
             if (k <= 0) continue;
-            double y = 66 + i * MatchViewLayout.StatRowH;
+            double y = 70 + i * MatchViewLayout.StatRowH;
             bool hb = st.Home > st.Away, ab = st.Away > st.Home;
             dc.PushOpacity(Math.Min(1, k * 1.6));
             TextAt(dc, MatchViewLayout.StatText(st.Home * k, st.Percent), 12.5, 22, y - 1, hb ? 800 : 600, hb ? White : Dim);
@@ -523,8 +609,7 @@ public sealed class MatchBoard : FrameworkElement
         // header: competition + countdown
         dc.PushOpacity(k1);
         uint lc = v.League.Argb;
-        dc.DrawRoundedRectangle(B(lc), null, new Rect(16, 14, 24, 24), 7, 7);
-        TextMid(dc, v.League.Short, v.League.Short.Length > 3 ? 7.5 : 9.5, 28, 26, 800, MatchViewLayout.DarkText(lc) ? 0xFF111111 : White);
+        LeagueChip(dc, v.League, new Point(28, 26), 12);
         TextAt(dc, v.League.Name, 13, 48, 12, 650, White, 220);
         TextAt(dc, "Kick-off " + m.StartUtc.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture), 11, 48, 29, 500, Faint, 220, display: false);
         TextAt(dc, v.Headline, 9.5, w - 16, 10, 700, Faint, 0, 1);
@@ -541,8 +626,7 @@ public sealed class MatchBoard : FrameworkElement
             if (logo != null)
             {
                 double pop = 0.85 + 0.15 * OutBack(P(0.25, 0.5));
-                dc.DrawEllipse(B(Alpha(col, 0.55)), null, new Point(lx + 20, ly + 20), 23 * pop, 23 * pop);
-                Crest(dc, logo, new Point(lx + 20, ly + 20), 20 * pop);
+                Badge(dc, logo, new Point(lx + 20, ly + 20), 19 * pop, Visible(col));
             }
             else { dc.DrawEllipse(B(col), null, new Point(lx + 20, ly + 20), 18, 18); TextMid(dc, home ? m.HomeTag : m.AwayTag, 10, lx + 20, ly + 20, 800, MatchViewLayout.DarkText(col) ? 0xFF111111 : White); }
             double nx = home ? lx + 48 : lx - 8;
@@ -595,8 +679,7 @@ public sealed class MatchBoard : FrameworkElement
         uint lc = v.League.Argb;
         double k = OutCubic(P(0, 0.35));
         dc.PushOpacity(k);
-        dc.DrawRoundedRectangle(B(lc), null, new Rect(16, 12, 26, 26), 7, 7);
-        TextMid(dc, v.League.Short, v.League.Short.Length > 3 ? 8 : 10, 29, 25, 800, MatchViewLayout.DarkText(lc) ? 0xFF111111 : White);
+        LeagueChip(dc, v.League, new Point(29, 25), 13);
         bool pre = v.Tag == "pre";
         TextAt(dc, pre ? "Kick-off soon" : v.League.Name, 14.5, 52, 9, 700, White, 200);
         string sub = pre && v.Rows.Count > 0 ? "in " + MatchViewLayout.Countdown(v.Rows[0].StartUtc, DateTime.UtcNow) + " · " + v.League.Name : v.Detail;
@@ -613,32 +696,70 @@ public sealed class MatchBoard : FrameworkElement
             double y = y0 + i * MatchViewLayout.BoardRowH, slide = (1 - a) * 28;
             dc.PushOpacity(a);
             dc.PushTransform(new TranslateTransform(slide, 0));
-            dc.DrawRoundedRectangle(B(m.Live ? 0x24FFFFFFu : 0x14FFFFFFu), null, new Rect(x0, y, x1 - x0, 24), 7, 7);
-            const double statusW = 46;
-            double stripR = x1 - statusW - 6;
-            double cx = (x0 + stripR) / 2;
+            // a glass row washed in both teams' colours from the ends, the score bold in the middle, the clock on the right
+            const double statusW = 50, rh = 24;
+            var row = new Rect(x0, y, x1 - x0, rh);
+            double stripR = x1 - statusW;
+            double cx = (x0 + stripR) / 2, cy = y + rh / 2;
+            dc.DrawRoundedRectangle(m.Live ? RowLive : RowGlass, m.Live ? RowLiveEdge : RowEdge, row, 10, 10);
+            dc.PushClip(new RectangleGeometry(row, 10, 10));
+            dc.DrawRectangle(Wash(Visible(m.HomeArgb), true, 0.34), null, new Rect(x0, y, (stripR - x0) * 0.4, rh));
+            dc.DrawRectangle(Wash(Visible(m.AwayArgb), false, 0.34), null, new Rect(stripR - (stripR - x0) * 0.4, y, (stripR - x0) * 0.4, rh));
+            dc.Pop();
+            dc.DrawRectangle(B(0x14FFFFFF), null, new Rect(stripR, y + 5, 1, rh - 10));
             var hl = Logo(m.HomeId); var al = Logo(m.AwayId);
-            // a colour strip only stands in for a crest that isn't there (with a crest it read as a stray bar)
-            if (hl == null) dc.DrawRoundedRectangle(B(m.HomeArgb), null, new Rect(x0 + 4, y + 4, 3.5, 16), 1.5, 1.5);
-            if (al == null) dc.DrawRoundedRectangle(B(m.AwayArgb), null, new Rect(stripR - 7.5, y + 4, 3.5, 16), 1.5, 1.5);
-            double hx = x0 + 14, ax = stripR - 14;
-            if (hl != null) { Crest(dc, hl, new Point(hx + 7, y + 12), 9.5); hx += 21; }
-            if (al != null) { Crest(dc, al, new Point(ax - 7, y + 12), 9.5); ax -= 21; }
-            double nameW = cx - 38 - hx - 4;
-            TextAt(dc, m.Home, 12.5, hx, y + 3, 600, White, nameW);
-            TextAt(dc, m.Away, 12.5, ax, y + 3, 600, White, nameW, 1);
-            dc.DrawRoundedRectangle(B(0xFF0B0B0E), null, new Rect(cx - 32, y + 2, 64, 20), 6, 6);
-            string center = m.State == "pre" ? (pre ? MatchViewLayout.Countdown(m.StartUtc, DateTime.UtcNow) : m.StartUtc.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture))
-                : $"{m.HomeScore}  –  {m.AwayScore}";
-            TextMid(dc, center, 13, cx, y + 12, 800, m.State == "pre" ? Dim : White);
-            var st = new Rect(x1 - statusW, y + 2, statusW - 2, 20);
-            if (m.Live && !m.HalfTime) { LiveDot(dc, st.X + 8, y + 12); TextMid(dc, m.Clock, 11.5, st.X + 8 + (statusW - 8) / 2 + 1, y + 12, 700); }
-            else if (m.State != "pre") TextMid(dc, m.HalfTime ? "HT" : m.Finished ? "FT" : m.Status, 11.5, st.X + statusW / 2, y + 12, 700, Dim);
-            else if (!pre) TextMid(dc, MatchViewLayout.StartsIn(m.StartUtc, DateTime.UtcNow), 11, st.X + statusW / 2, y + 12, 650, Faint);
+            var hc = new Point(x0 + 15, cy); var ac = new Point(stripR - 15, cy);
+            if (hl != null) Badge(dc, hl, hc, 9, Visible(m.HomeArgb)); else NoCrest(dc, hc, 6.5, Visible(m.HomeArgb), "");
+            if (al != null) Badge(dc, al, ac, 9, Visible(m.AwayArgb)); else NoCrest(dc, ac, 6.5, Visible(m.AwayArgb), "");
+            double hx = x0 + 30, ax = stripR - 30, nameW = cx - 30 - hx;
+            // after the final whistle the winner reads bold and the loser steps back
+            bool hw = m.Finished && m.HomeScore > m.AwayScore, aw = m.Finished && m.AwayScore > m.HomeScore;
+            TextV(dc, m.Home, 12.5, hx, cy, hw ? 750 : 600, aw ? Dim : White, -1, nameW);
+            TextV(dc, m.Away, 12.5, ax, cy, aw ? 750 : 600, hw ? Dim : White, 1, nameW);
+            if (m.State == "pre")
+            {
+                string when = pre ? MatchViewLayout.Countdown(m.StartUtc, DateTime.UtcNow) : m.StartUtc.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
+                var ft = Txt(when, 11.5, 700, Dim);
+                double pw = ft.WidthIncludingTrailingWhitespace + 14;
+                dc.DrawRoundedRectangle(B(0x1AFFFFFF), null, new Rect(cx - pw / 2, cy - 9, pw, 18), 9, 9);
+                dc.DrawText(ft, new Point(cx - ft.WidthIncludingTrailingWhitespace / 2, cy - ft.Height / 2));
+            }
+            else
+            {
+                TextV(dc, m.HomeScore.ToString(CultureInfo.InvariantCulture), 15, cx - 8, cy, 800, aw ? Dim : White, 1);
+                TextV(dc, m.AwayScore.ToString(CultureInfo.InvariantCulture), 15, cx + 8, cy, 800, hw ? Dim : White, -1);
+                dc.DrawRoundedRectangle(B(0x73FFFFFF), null, new Rect(cx - 2.5, cy - 0.8, 5, 1.6), 0.8, 0.8);
+            }
+            double sx = x1 - statusW / 2;
+            if (m.Live && !m.HalfTime)
+            {
+                var ft = Txt(m.Clock, 11, 750, LiveText);
+                double tw = ft.WidthIncludingTrailingWhitespace, lx = sx - (tw + 9) / 2;
+                double pa = 0.55 + 0.45 * (0.5 + 0.5 * Math.Sin(_t * 4.2));
+                dc.DrawEllipse(B(Alpha(LiveRed, pa)), null, new Point(lx + 2.5, cy), 2.6, 2.6);
+                dc.DrawText(ft, new Point(lx + 9, cy - ft.Height / 2));
+            }
+            else if (m.State != "pre") TextV(dc, m.HalfTime ? "HT" : m.Finished ? "FT" : m.Status, 11, sx, cy, 750, m.HalfTime ? 0xFFFF9F0A : Faint, 0);
+            else if (!pre) TextV(dc, MatchViewLayout.StartsIn(m.StartUtc, DateTime.UtcNow), 10.5, sx, cy, 650, Faint, 0);
             dc.Pop(); dc.Pop();
         }
         if (v.Rows.Count > n)
             TextAt(dc, $"+{v.Rows.Count - n} more", 10.5, x1 - 4, y0 + n * MatchViewLayout.BoardRowH + 1, 600, Faint, 0, 1, display: false);
+    }
+
+    private static readonly Brush RowGlass = Frozen(new LinearGradientBrush(Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x0C, 0xFF, 0xFF, 0xFF), 90));
+    private static readonly Brush RowLive = Frozen(new LinearGradientBrush(Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x12, 0xFF, 0xFF, 0xFF), 90));
+    private static readonly Pen RowEdge = Frozen(new Pen(B(0x12FFFFFF), 1));
+    private static readonly Pen RowLiveEdge = Frozen(new Pen(B(0x52FF375F), 1));
+
+    /// <summary>The competition's mark in a header: a round chip in its colour with its short name.</summary>
+    private void LeagueChip(DrawingContext dc, League lg, Point c, double r)
+    {
+        uint lc = lg.Argb;
+        dc.DrawEllipse(Glow(lc, 0.45), null, c, r * 1.5, r * 1.5);
+        dc.DrawEllipse(Frozen(new LinearGradientBrush(Color.FromRgb((byte)(Shade(lc, 1.2) >> 16), (byte)(Shade(lc, 1.2) >> 8), (byte)Shade(lc, 1.2)),
+            Color.FromRgb((byte)(Shade(lc, 0.7) >> 16), (byte)(Shade(lc, 0.7) >> 8), (byte)Shade(lc, 0.7)), 90)), new Pen(B(0x33FFFFFF), 1), c, r, r);
+        TextMid(dc, lg.Short, lg.Short.Length > 3 ? r * 0.55 : r * 0.72, c.X, c.Y, 800, MatchViewLayout.DarkText(lc) ? 0xFF111111 : White);
     }
 
     /// <summary>League table like on TV: zone strip (Champions League places in the competition colour, relegation in red), rank,
@@ -648,8 +769,7 @@ public sealed class MatchBoard : FrameworkElement
         uint lc = v.League.Argb;
         double k = OutCubic(P(0, 0.35));
         dc.PushOpacity(k);
-        dc.DrawRoundedRectangle(B(lc), null, new Rect(16, 12, 26, 26), 7, 7);
-        TextMid(dc, v.League.Short, v.League.Short.Length > 3 ? 8 : 10, 29, 25, 800, MatchViewLayout.DarkText(lc) ? 0xFF111111 : White);
+        LeagueChip(dc, v.League, new Point(29, 25), 13);
         TextAt(dc, v.League.Name, 14.5, 52, 9, 700, White, 200);
         TextAt(dc, v.Detail, 11.5, 52, 28, 500, Faint, 220, display: false);
         double xP = w - 104, xGd = w - 66, xPts = w - 22, y0 = MatchViewLayout.BoardHeader;
@@ -674,7 +794,7 @@ public sealed class MatchBoard : FrameworkElement
             if (zone != 0) dc.DrawRoundedRectangle(B(zone), null, new Rect(14, y + 2, 3, MatchViewLayout.TableRowH - 7), 1.5, 1.5);
             TextAt(dc, r.Rank.ToString(CultureInfo.InvariantCulture), 11.5, 24, y + 1, 700, r.Rank <= 4 ? White : Dim, 0, 0);
             double nx = 40;
-            if (Logo(r.TeamId) is { } crest) Crest(dc, crest, new Point(nx + 8.5, y + 9.5), 9);
+            if (Logo(r.TeamId) is { } crest) Badge(dc, crest, new Point(nx + 8.5, y + 9.5), 8.5, 0xFF8E8E93);
             else dc.DrawEllipse(B(0x26FFFFFF), null, new Point(nx + 8.5, y + 9.5), 7, 7);
             TextAt(dc, r.Team, 12, nx + 24, y + 1, 600, White, xP - (nx + 24) - 16);
             TextAt(dc, r.Played.ToString(CultureInfo.InvariantCulture), 11.5, xP, y + 1, 500, Dim, 0, 0);

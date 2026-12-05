@@ -255,6 +255,22 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.8 — a new scoreboard, crests and faces, a celebration for every league
+
+- **New score bug**: a glass capsule, each side washed in its team's colour, big crests, the score large in the middle with the
+  live minute under it and a hairline in the competition's colour. The league scoreboard rows match it: the winner reads bold after
+  full time, live rows get a red edge, kick-off times sit in a small pill.
+- **Crests**: decoded sharp (they were 64 px), their empty margins trimmed so every crest fills its badge the same way; bright
+  crests stand on their own, dark ones (Juventus, Man City) sit on a light badge so they still show on the black island.
+- **Player faces**: the scorer's Wikipedia photo is cropped around the face with Windows' own face detector (on your PC, nothing
+  uploaded), on a lit backdrop in the team's colour. The photo lookup is kept for 30 days, so Wikipedia isn't asked again.
+- **Every competition celebrates its own way**: Premier League neon streamers, LaLiga fire and embers, Serie A silk ribbons,
+  Bundesliga pyro, Ligue 1 lightning, a spinning ring of stars on European nights, drum rings and falling gold for the African club
+  competitions, gold coins in the Saudi Pro League and the Club World Cup, fireworks at the World Cup and AFCON, ticker tape in the
+  FA Cup. The banner says it in the competition's language: GOAL! / ¡GOL! / TOR! / BUT! / GOLO! / جووول!
+- **Fixed**: the Logitech G HUB mouse battery never showed (the connection to G HUB timed out every time); a volume level that
+  wasn't known yet broke every later slider animation; a repeated Bluetooth line no longer fills the log.
+
 ## v1.7 — the island on your RGB lights, yellow cards and penalties, a promo reel
 
 - **RGB lighting**: the island's moments light up your keyboard, mouse and PC, then your own lighting comes back. It talks to

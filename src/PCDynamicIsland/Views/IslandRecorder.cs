@@ -96,14 +96,14 @@ public sealed class IslandRecorder
 
     private void Write()
     {
+        var head = new byte[8];
         foreach (var (i, px, w, h) in _queue.GetConsumingEnumerable())
         {
             try
             {
                 using var fs = File.Create(Path.Combine(_dir, $"f{i:D5}.bgra.z"));
                 using var z = new ZLibStream(fs, CompressionLevel.Fastest);
-                Span<byte> head = stackalloc byte[8];
-                BitConverter.TryWriteBytes(head, w); BitConverter.TryWriteBytes(head[4..], h);
+                BitConverter.TryWriteBytes(head, w); BitConverter.TryWriteBytes(head.AsSpan(4), h);
                 z.Write(head);
                 z.Write(px, 0, w * h * 4);
             }
