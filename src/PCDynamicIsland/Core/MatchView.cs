@@ -6,7 +6,7 @@ namespace PCDynamicIsland.Core;
 
 /// <summary>Goal = score bug + GOAL banner + scorer photo; Update = kick-off / half-time / full-time / red card;
 /// Prematch = countdown before kick-off with formations and starting XIs; Board = one league's matches as mini score bugs.</summary>
-public enum MatchViewKind { Goal, Update, Prematch, Board, Table }
+public enum MatchViewKind { Goal, Update, Prematch, Board, Table, Live }
 
 public sealed record LineupPlayer(string Name, string Jersey, string Pos);
 public sealed record TeamLineup(string Formation, IReadOnlyList<LineupPlayer> XI);
@@ -16,7 +16,8 @@ public sealed record TeamLineup(string Formation, IReadOnlyList<LineupPlayer> XI
 public sealed record MatchView(MatchViewKind Kind, League League, FootballMatch? Match, IReadOnlyList<FootballMatch> Rows,
     string Headline, string Detail, GoalInfo? Goal = null, TeamLineup? HomeXI = null, TeamLineup? AwayXI = null,
     int PrevHome = -1, int PrevAway = -1, string Tag = "", IReadOnlyList<TableRow>? Table = null, IReadOnlyList<MatchStat>? Stats = null,
-    string Guess = "", IReadOnlyList<char>? HomeForm = null, IReadOnlyList<char>? AwayForm = null);
+    string Guess = "", IReadOnlyList<char>? HomeForm = null, IReadOnlyList<char>? AwayForm = null,
+    IReadOnlyList<PlayEvent>? Plays = null, double? Pressure = null, StarPlayer? Star = null);
 
 /// <summary>Sizes of the match card (pure, testable).</summary>
 public static class MatchViewLayout
@@ -32,8 +33,9 @@ public static class MatchViewLayout
     public static (double W, double H) Size(MatchView v, bool expanded) => v.Kind switch
     {
         MatchViewKind.Goal => (Width, 128),
-        MatchViewKind.Update => (Width, HasStats(v) ? 62 + StatRows(v) * StatRowH + 14 : HasTimeline(v) ? 136 : 100),
+        MatchViewKind.Update => (Width, (HasStats(v) ? 62 + StatRows(v) * StatRowH + 14 : HasTimeline(v) ? 136 : 100) + (v.Star != null ? StarRowH : 0)),
         MatchViewKind.Prematch => (Width, expanded && HasLineups(v) ? 140 + PitchH + 12 : 132),
+        MatchViewKind.Live => (Width, LiveTop + Math.Max(1, LiveRows(v, expanded)) * LiveRowH + 12),
         MatchViewKind.Table => (Width, BoardHeader + 16 + Math.Max(1, TableRows(v, expanded)) * TableRowH + 10),
         _ => (Width, BoardHeader + Math.Max(1, BoardRows(v, expanded)) * BoardRowH + 12 + (v.Rows.Count > BoardRows(v, expanded) ? 14 : 0)),
     };
@@ -63,6 +65,10 @@ public static class MatchViewLayout
 
     /// <summary>Share of the home side for the bar (0.5 when both are zero).</summary>
     public static double HomeShare(MatchStat s) => s.Home + s.Away <= 0 ? 0.5 : s.Home / (s.Home + s.Away);
+
+    /// <summary>Match centre: score bug, pressure bar, then the latest moments (3, or 8 when expanded).</summary>
+    public const double LiveTop = 104, LiveRowH = 19, StarRowH = 24;
+    public static int LiveRows(MatchView v, bool expanded) => Math.Min(v.Plays?.Count(p => p.Kind != PlayKind.Whistle) ?? 0, expanded ? 8 : 3);
 
     public static bool HasLineups(MatchView v) => v.HomeXI is { XI.Count: > 0 } || v.AwayXI is { XI.Count: > 0 };
 

@@ -255,6 +255,31 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.10 — in-game bar, match centre, player of the match, lighter and more colourful
+
+- **In-game bar**: over a fullscreen game a slim, see-through capsule shows FPS, CPU and GPU load and heat (with Argus Monitor's data
+  API on), ping, who's talking on Discord and the time. Numbers stay soft white and only turn amber or red when something needs a
+  look. A goal, a VAR decision or a red card of your matches, a part running hot or the mouse running low slide into it for a few
+  seconds. It is click-through, never takes the focus, redraws about once a second and sits in the corner you pick
+  (Settings > Smart features). FPS is counted from DirectX's own frame events (DirectX 9-12; not Vulkan or OpenGL): it needs
+  administrator rights or the *Performance Log Users* group, otherwise the bar shows everything else.
+- **Light while you play**: the island drops its moving effects, runs below normal priority and gives back unused memory while a
+  fullscreen game is in front.
+- **Lighter everywhere**: endless animations (neon ring, aurora, breathing dots, the live-match pulse) run at 20-30 fps and stop
+  when they're not on screen; rolling digits and music bars are capped at 60 fps on high-refresh screens; a match card sleeps
+  between its live-dot frames. On a 240 Hz screen the resting island went from about 10 % of one CPU core to about 4 %.
+- **Match centre**: click the live score on the island for the score bug, a bar showing who has been pushing over the last ten
+  minutes, and the latest moments (shots, corners, cards, subs, goals) from the live commentary; *More* shows eight, *Stats* the
+  live stats. It follows the match while it's open.
+- **Full time**: the card names the player of the match (goals, assists and shots on target from the commentary) and has a
+  *Highlights* button (a YouTube search for the match).
+- **Live score ticker** now takes turns through every live match of your leagues, not only the first league with a live match.
+- **12-hour clock** (Settings > Appearance, on by default): kick-off times, meetings, reminders and the in-game bar read 8:30 PM.
+- **Colour**: every kind of card has its own colour - a tinted icon tile, a soft glow behind it and a matching progress bar - and
+  open cards sit on dark glass lit from above instead of flat black.
+- **Fixed**: during live matches the scoreboard replaced whatever football card was on show (a goal celebration included) every
+  few seconds.
+
 ## v1.9 — VAR, the table as it stands, line-ups on a pitch, score predictions
 
 - **VAR**: when a goal is taken away, a purple *Goal disallowed* card says whose goal was ruled out, the score bug winds the goal

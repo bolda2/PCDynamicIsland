@@ -294,13 +294,13 @@ public class LiveTickerTests
             Array.Empty<GoalInfo>(), Array.Empty<CardInfo>());
 
     [Fact]
-    public void My_match_first_then_the_other_live_matches_of_its_league()
+    public void My_match_first_then_every_other_live_match_of_my_leagues()
     {
-        var all = new[] { M("1", "eng.1", "Arsenal", "ARS"), M("2", "eng.1", "Liverpool", "LIV"), M("3", "esp.1", "Real Madrid", "RMA"), M("4", "eng.1", "Chelsea", "CHE", state: "post") };
+        var all = new[] { M("1", "eng.1", "Arsenal", "ARS"), M("2", "eng.1", "Liverpool", "LIV"), M("3", "esp.1", "Barcelona", "BAR"), M("4", "eng.1", "Chelsea", "CHE", state: "post") };
         var l = LiveTicker.Lineup(all, new[] { "esp.1", "eng.1" }, "Liverpool");
-        Assert.Equal(new[] { "2", "1" }, l.Select(m => m.Id));
-        // no team of mine live: the first followed league that has live matches
-        Assert.Equal(new[] { "3" }, LiveTicker.Lineup(all, new[] { "esp.1", "eng.1" }, "").Select(m => m.Id));
+        Assert.Equal(new[] { "2", "3", "1" }, l.Select(m => m.Id));
+        // no team of mine live: all live matches, in the leagues' order (LaLiga's match isn't left out while the Premier League plays)
+        Assert.Equal(new[] { "1", "2", "3" }, LiveTicker.Lineup(all, new[] { "eng.1", "esp.1" }, "").Select(m => m.Id));
         Assert.Empty(LiveTicker.Lineup(new[] { all[3] }, new[] { "eng.1" }, ""));
     }
 

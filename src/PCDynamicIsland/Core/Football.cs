@@ -53,8 +53,8 @@ public sealed record FootballMatch(string Id, string LeagueId, string Home, stri
     public bool Finished => State == "post";
     public bool HalfTime => StatusName == "STATUS_HALFTIME";
     /// <summary>"LIV 2 – 1 MCI" (or "LIV – MCI 20:00" before kick-off, local time).</summary>
-    public string ScoreLine => State == "pre" ? $"{HomeTag} – {AwayTag}  {StartUtc.ToLocalTime():HH:mm}" : $"{HomeTag} {HomeScore} – {AwayScore} {AwayTag}";
-    public string Status => Live ? (HalfTime ? "HT" : Clock) : Finished ? "FT" : StartUtc.ToLocalTime().ToString("ddd HH:mm", CultureInfo.InvariantCulture);
+    public string ScoreLine => State == "pre" ? $"{HomeTag} – {AwayTag}  {Formatters.Time(StartUtc.ToLocalTime())}" : $"{HomeTag} {HomeScore} – {AwayScore} {AwayTag}";
+    public string Status => Live ? (HalfTime ? "HT" : Clock) : Finished ? "FT" : Formatters.DayTime(StartUtc.ToLocalTime());
 }
 
 /// <summary>Kind: kickoff | goal | yellow | red | penmiss | halftime | fulltime.</summary>

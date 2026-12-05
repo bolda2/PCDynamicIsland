@@ -162,14 +162,14 @@ public static class IcsCalendar
     /// <summary>"in 12 min", "in 1 h 5 min", "now", "tomorrow 09:00", "Mon 14:00".</summary>
     public static string Relative(CalOccurrence o, DateTime now)
     {
-        if (o.Start <= now) return o.End > now ? $"now · ends {o.End:HH:mm}" : "now";
+        if (o.Start <= now) return o.End > now ? $"now · ends {Formatters.Time(o.End)}" : "now";
         var d = o.Start - now;
         if (d.TotalMinutes < 1) return "starting now";
         if (d.TotalMinutes < 60) return $"in {(int)Math.Ceiling(d.TotalMinutes)} min";
         if (d.TotalHours < 6) return $"in {(int)d.TotalHours} h {(d.Minutes > 0 ? d.Minutes + " min" : "")}".TrimEnd();
-        if (o.Start.Date == now.Date) return $"today {o.Start:HH:mm}";
-        if (o.Start.Date == now.Date.AddDays(1)) return $"tomorrow {o.Start:HH:mm}";
-        return o.Start.ToString("ddd HH:mm", CultureInfo.InvariantCulture);
+        if (o.Start.Date == now.Date) return $"today {Formatters.Time(o.Start)}";
+        if (o.Start.Date == now.Date.AddDays(1)) return $"tomorrow {Formatters.Time(o.Start)}";
+        return Formatters.DayTime(o.Start);
     }
 
     // ---------------------------------------------------------------- parsing helpers

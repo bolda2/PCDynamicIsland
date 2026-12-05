@@ -21,7 +21,7 @@ public sealed partial class MatchBoard : FrameworkElement
     private bool _expanded, _reduced, _running;
     private string _key = "";
     private double _t;
-    private TimeSpan _last, _lastDraw;
+    private TimeSpan _last;
     private ImageSource? _photo, _homeLogo, _awayLogo;
     private readonly Dictionary<string, ImageSource> _teamLogos = new();
 
@@ -112,7 +112,8 @@ public sealed partial class MatchBoard : FrameworkElement
         IsHitTestVisible = false;
         RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
         IsVisibleChanged += (_, _) => UpdateRunning();
-        Unloaded += (_, _) => { if (_running) { _running = false; CompositionTarget.Rendering -= OnFrame; } };
+        _slow.Tick += (_, _) => SlowTick();
+        Unloaded += (_, _) => { _slow.Stop(); if (_running) { _running = false; CompositionTarget.Rendering -= OnFrame; } };
     }
 
     public ImageSource? Photo { get => _photo; set { _photo = value; _photoAt = _reduced ? -1 : _t; if (!_running) UpdateRunning(); InvalidateVisual(); } }
@@ -133,13 +134,43 @@ public sealed partial class MatchBoard : FrameworkElement
         InvalidateVisual();
     }
 
+    /// <summary>
+    /// Frames: on the screen's render clock during the intro (the score bug wiping in, the banner, the photo); afterwards a slow timer for
+    /// what still moves (the live dot at 15 fps, the countdown at 4 fps) so the render loop can sleep between frames; nothing at all for a
+    /// still card.
+    /// </summary>
     private void UpdateRunning()
     {
         bool run = _v != null && !_reduced && IsVisible;
-        if (run == _running) return;
-        _running = run;
-        if (run) { _last = TimeSpan.Zero; CompositionTarget.Rendering += OnFrame; }
-        else CompositionTarget.Rendering -= OnFrame;
+        bool frames = run && InIntro;
+        double gap = run && !frames ? SlowGap : double.PositiveInfinity;
+        if (frames != _running)
+        {
+            _running = frames;
+            if (frames) { _last = TimeSpan.Zero; CompositionTarget.Rendering += OnFrame; }
+            else CompositionTarget.Rendering -= OnFrame;
+        }
+        if (double.IsPositiveInfinity(gap)) _slow.Stop();
+        else
+        {
+            _slow.Interval = TimeSpan.FromSeconds(gap);
+            if (!_slow.IsEnabled) { _slowLast = DateTime.UtcNow; _slow.Start(); }
+        }
+    }
+
+    private bool InIntro => _t < IntroEnd || (_photoAt >= 0 && _t - _photoAt < 0.8);
+    private double SlowGap => NeedsPulse ? 1.0 / 15 : _v?.Kind == MatchViewKind.Prematch || _v?.Tag == "pre" ? 0.25 : double.PositiveInfinity;
+
+    private readonly System.Windows.Threading.DispatcherTimer _slow = new(System.Windows.Threading.DispatcherPriority.Render);
+    private DateTime _slowLast;
+
+    private void SlowTick()
+    {
+        var now = DateTime.UtcNow;
+        _t += Math.Min(0.5, (now - _slowLast).TotalSeconds);
+        _slowLast = now;
+        InvalidateVisual();
+        if (InIntro || !IsVisible) UpdateRunning();
     }
 
     private void OnFrame(object? sender, EventArgs e)
@@ -148,17 +179,12 @@ public sealed partial class MatchBoard : FrameworkElement
         if (now == _last || (_last != TimeSpan.Zero && (now - _last).TotalMilliseconds < FrameGate.MinMs)) return;
         double dt = _last == TimeSpan.Zero ? 0.016 : Math.Min(0.05, (now - _last).TotalSeconds);
         _last = now; _t += dt;
-        // full frame rate during the intro; afterwards only what still moves: live dot (20 fps), countdown (4 fps)
-        bool intro = _t < IntroEnd || (_photoAt >= 0 && _t - _photoAt < 0.8);
-        double minGap = intro ? 0 : NeedsPulse ? 0.05 : _v?.Kind == MatchViewKind.Prematch || _v?.Tag == "pre" ? 0.25 : double.PositiveInfinity;
-        if (double.IsPositiveInfinity(minGap)) { InvalidateVisual(); _running = false; CompositionTarget.Rendering -= OnFrame; return; }
-        if ((now - _lastDraw).TotalSeconds < minGap) return;
-        _lastDraw = now;
         InvalidateVisual();
+        if (!InIntro) UpdateRunning();      // the intro is over: hand over to the slow timer (or stop)
     }
 
     /// <summary>How long the card's own motion lasts (full frame rate until then).</summary>
-    private double IntroEnd => _v == null ? 0 : _v.Kind == MatchViewKind.Goal ? 4.9 : MatchViewLayout.HasStats(_v) ? MatchViewLayout.FlipAt(_v) + 1.8 : 3.4;
+    private double IntroEnd => _v == null ? 0 : _v.Kind == MatchViewKind.Goal ? 4.9 : _v.Kind == MatchViewKind.Live ? 1.8 : MatchViewLayout.HasStats(_v) ? MatchViewLayout.FlipAt(_v) + 1.8 : 3.4;
     private List<Confetti.Piece>? _confetti;
 
     private bool NeedsPulse => _v != null && (_v.Match is { Live: true } || _v.Rows.Any(r => r.Live) || (_v.Table?.Any(r => r.Live) ?? false));
@@ -232,6 +258,7 @@ public sealed partial class MatchBoard : FrameworkElement
             case MatchViewKind.Update: DrawUpdate(dc, v, w); break;
             case MatchViewKind.Prematch: DrawPrematch(dc, v, w); break;
             case MatchViewKind.Table: DrawTable(dc, v, w); break;
+            case MatchViewKind.Live: DrawLive(dc, v, w); break;
             default: DrawBoard(dc, v, w); break;
         }
     }
@@ -287,7 +314,7 @@ public sealed partial class MatchBoard : FrameworkElement
             }
             else TextMid(dc, now.ToString(CultureInfo.InvariantCulture), 23, dx, sy, 800);
         }
-        if (pre) TextMid(dc, m.StartUtc.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture), 18, cx, sy, 750);
+        if (pre) TextMid(dc, Formatters.Time(m.StartUtc.ToLocalTime()), 18, cx, sy, 750);
         else
         {
             Digit(m.HomeScore, v.PrevHome, cx - 19, rollSide == 1);
@@ -488,6 +515,7 @@ public sealed partial class MatchBoard : FrameworkElement
         var m = v.Match!;
         if (v.Tag == "var") ScoreBug(dc, v, m, w / 2, BugY, P(0, 0.45), v.Goal?.ForHome == false ? 2 : 1, P(0.7, 0.6), Math.Max(0, 1 - P(0.7, 0.9)) * (_t >= 0.7 ? 1 : 0));
         else ScoreBug(dc, v, m, w / 2, BugY, P(0, 0.45), 0, 1, 0);
+        if (v.Star != null) DrawStar(dc, v, m, w);
         if (!MatchViewLayout.HasStats(v)) { DrawUpdateFront(dc, v, m, w); return; }
         // the lower half turns over like a card: timeline on the front, the match stats on the back
         double f = P(MatchViewLayout.FlipAt(v), 0.62), yc = (52 + ActualHeight) / 2;
@@ -634,7 +662,7 @@ public sealed partial class MatchBoard : FrameworkElement
         uint lc = v.League.Argb;
         LeagueChip(dc, v.League, new Point(28, 26), 12);
         TextAt(dc, v.League.Name, 13, 48, 12, 650, White, 220);
-        TextAt(dc, "Kick-off " + m.StartUtc.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture), 11, 48, 29, 500, Faint, 220, display: false);
+        TextAt(dc, "Kick-off " + Formatters.Time(m.StartUtc.ToLocalTime()), 11, 48, 29, 500, Faint, 220, display: false);
         TextAt(dc, v.Headline, 9.5, w - 16, 10, 700, Faint, 0, 1);
         string cd = MatchViewLayout.Countdown(m.StartUtc, DateTime.UtcNow);
         TextAt(dc, cd, 27, w - 16, 20, 800, White, 0, 1);
@@ -819,7 +847,7 @@ public sealed partial class MatchBoard : FrameworkElement
             TextV(dc, m.Away, 12.5, ax, cy, aw ? 750 : 600, hw ? Dim : White, 1, nameW);
             if (m.State == "pre")
             {
-                string when = pre ? MatchViewLayout.Countdown(m.StartUtc, DateTime.UtcNow) : m.StartUtc.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
+                string when = pre ? MatchViewLayout.Countdown(m.StartUtc, DateTime.UtcNow) : Formatters.Time(m.StartUtc.ToLocalTime());
                 var ft = Txt(when, 11.5, 700, Dim);
                 double pw = ft.WidthIncludingTrailingWhitespace + 14;
                 dc.DrawRoundedRectangle(B(0x1AFFFFFF), null, new Rect(cx - pw / 2, cy - 9, pw, 18), 9, 9);

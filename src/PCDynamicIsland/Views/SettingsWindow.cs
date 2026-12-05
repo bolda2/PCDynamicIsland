@@ -55,6 +55,7 @@ public sealed class SettingsWindow : Window
 
     /// <summary>RGB lighting: which devices are connected, and a test run (set by the app).</summary>
     public static Func<string>? LightsStatus;
+    public static Func<string>? FpsStatus;
     public static Action? TestLights;
 
     public SettingsWindow(AppSettings s, EventBus bus)
@@ -532,6 +533,7 @@ public sealed class SettingsWindow : Window
         // ---------------- Appearance
         Section("Appearance", "", "How the island looks, moves and changes over time.");
         ThemePicker();
+        Toggle("12-hour clock (8:30 PM instead of 20:30: kick-off times, meetings, reminders and the in-game bar)", () => _s.Clock12h, v => _s.Clock12h = v);
         Combo("Island skin (the resting bar while music plays: artwork, a live wave and a progress ring you can click to play / pause)", IslandSkins.Names.ToList(),
             Math.Clamp(_s.IslandSkinMode, 0, IslandSkins.Names.Count - 1), i => _s.IslandSkinMode = i);
         var lookItems = new List<string> { "A new look with every song", "A new look every hour", "A new look every day" };
@@ -763,6 +765,9 @@ public sealed class SettingsWindow : Window
         Toggle("Boost while gaming (Windows' High performance power plan while a game runs; your own plan comes back when you quit)", () => _s.GameBoost, v => _s.GameBoost = v);
         Toggle("Who's eating the internet (when your ping jumps in a game: which app is downloading - Steam, Windows Update... - or whether it's your home network or the internet; Ctrl+Alt+P pauses it until you quit)", () => _s.NetHogAlerts, v => _s.NetHogAlerts = v);
         Toggle("Pause downloaders by themselves while I play (Steam, Epic, torrents, OneDrive...; never the launcher your game needs; they carry on afterwards)", () => _s.AutoPauseDownloads, v => _s.AutoPauseDownloads = v);
+        Toggle("In-game bar (a slim capsule over fullscreen games: FPS, CPU and GPU load and heat, ping, who's talking on Discord, the time; goals and a low mouse battery slide in. The island itself rests while you play)", () => _s.GameBar, v => _s.GameBar = v);
+        Combo("In-game bar corner", GameBarLogic.CornerNames.ToList(), Math.Clamp(_s.GameBarCorner, 0, 4), i => _s.GameBarCorner = i);
+        Note(FpsStatus?.Invoke() ?? "");
         Toggle("Important game alerts over fullscreen games (ping and heat; a few seconds, never takes the focus)", () => _s.GameAlertsOverGames, v => _s.GameAlertsOverGames = v);
         Toggle("Island IQ (learns which cards you open and which you ignore: what opens, what only glances, what just drops in, how long it stays, which button comes first; kept on this PC)", () => _s.IslandIQ, v => _s.IslandIQ = v);
         var learned = IslandIQ.Current?.Explain() ?? new List<string>();

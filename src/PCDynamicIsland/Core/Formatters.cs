@@ -5,6 +5,16 @@ namespace PCDynamicIsland.Core;
 
 public static class Formatters
 {
+    /// <summary>Times on the island in the 12-hour clock ("8:30 PM"); off = 24-hour ("20:30"). Set from the settings at start.</summary>
+    public static bool Use12h { get; set; }
+
+    /// <summary>A clock time as the island shows it: "8:30 PM" (12-hour) or "20:30".</summary>
+    public static string Time(DateTime t) =>
+        Use12h ? t.ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture) : t.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>"Sat 8:30 PM" / "Sat 20:30".</summary>
+    public static string DayTime(DateTime t) => t.ToString("ddd ", System.Globalization.CultureInfo.InvariantCulture) + Time(t);
+
     /// <summary>Bytes/second -> "0 B/s", "340 KB/s", "1.2 MB/s" (binary units, invariant culture).</summary>
     public static string Speed(double bytesPerSecond)
     {

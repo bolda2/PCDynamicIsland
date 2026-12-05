@@ -142,7 +142,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         Pill.SizeChanged += (_, _) => ApplyCorners();
 
         SourceInitialized += OnSourceInitialized;
-        IsVisibleChanged += (_, _) => UpdateTimers();
+        IsVisibleChanged += (_, _) => { UpdateTimers(); RunLoops(); };
         _progressTimer.Tick += (_, _) => UpdateProgress();
         _vizTimer.Tick += VizTick;
 
@@ -280,7 +280,7 @@ public partial class IslandWindow : Window, IIslandPresenter
             return;
         }
         var c = _chromeColor ?? _accent.Color;
-        Brush bg = Brushes.Black; Brush edge = _border; double th = 1;
+        Brush bg = compact ? Brushes.Black : CardSurface; Brush edge = _border; double th = 1;
         if (compact)
             switch (_cstyle)
             {
@@ -302,7 +302,7 @@ public partial class IslandWindow : Window, IIslandPresenter
                     g.RelativeTransform = _neonRot;
                     edge = g; th = 1.4;
                     if (!_effectsReduced)
-                        _neonRot.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(8)) { RepeatBehavior = RepeatBehavior.Forever });
+                        Loop("neon", _neonRot, RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(8)) { RepeatBehavior = RepeatBehavior.Forever }, 30);
                     break;
                 }
                 case CompactStyle.Aurora:
@@ -316,10 +316,10 @@ public partial class IslandWindow : Window, IIslandPresenter
                     edge = Frozen(new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF)));
                     if (!_effectsReduced)
                     {
-                        _auroraBrush.BeginAnimation(LinearGradientBrush.StartPointProperty, new PointAnimation(new Point(0, 0), new Point(1, 0), TimeSpan.FromSeconds(9))
-                            { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
-                        _auroraBrush.BeginAnimation(LinearGradientBrush.EndPointProperty, new PointAnimation(new Point(1, 1), new Point(0, 1), TimeSpan.FromSeconds(11))
-                            { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
+                        Loop("aurora-a", _auroraBrush, LinearGradientBrush.StartPointProperty, new PointAnimation(new Point(0, 0), new Point(1, 0), TimeSpan.FromSeconds(9))
+                            { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } }, 20);
+                        Loop("aurora-b", _auroraBrush, LinearGradientBrush.EndPointProperty, new PointAnimation(new Point(1, 1), new Point(0, 1), TimeSpan.FromSeconds(11))
+                            { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } }, 20);
                     }
                     break;
                 }
@@ -345,11 +345,17 @@ public partial class IslandWindow : Window, IIslandPresenter
 
     private void StopChromeMotion()
     {
-        _neonRot?.BeginAnimation(RotateTransform.AngleProperty, null); _neonRot = null;
-        if (_auroraBrush != null) { _auroraBrush.BeginAnimation(LinearGradientBrush.StartPointProperty, null); _auroraBrush.BeginAnimation(LinearGradientBrush.EndPointProperty, null); _auroraBrush = null; }
+        if (_neonRot != null) { Loop("neon", _neonRot, RotateTransform.AngleProperty, null); _neonRot = null; }
+        if (_auroraBrush != null) { Loop("aurora-a", _auroraBrush, LinearGradientBrush.StartPointProperty, null); Loop("aurora-b", _auroraBrush, LinearGradientBrush.EndPointProperty, null); _auroraBrush = null; }
     }
 
     private static T Frozen<T>(T f) where T : Freezable { f.Freeze(); return f; }
+
+    /// <summary>Open cards sit on dark glass lit from above instead of flat black: the top a touch lighter, the bottom true black.</summary>
+    private static readonly Brush CardSurface = Frozen(new LinearGradientBrush(new GradientStopCollection
+    {
+        new(Color.FromRgb(0x1A, 0x1B, 0x21), 0), new(Color.FromRgb(0x0C, 0x0C, 0x10), 0.42), new(Color.FromRgb(0x03, 0x03, 0x04), 1)
+    }, new Point(0, 0), new Point(0, 1)));
 
     private void OnDragOverPill(object sender, DragEventArgs e)
     {
@@ -420,12 +426,12 @@ public partial class IslandWindow : Window, IIslandPresenter
     {
         if (_backdropBrush is not LinearGradientBrush lg || _look.Backdrop != BackdropStyle.Aurora || lg.IsFrozen) return;
         bool run = _mode == IslandMode.Media && !_effectsReduced && IsVisible;
-        if (!run) { lg.BeginAnimation(LinearGradientBrush.StartPointProperty, null); lg.BeginAnimation(LinearGradientBrush.EndPointProperty, null); return; }
+        if (!run) { Loop("backdrop-a", lg, LinearGradientBrush.StartPointProperty, null); Loop("backdrop-b", lg, LinearGradientBrush.EndPointProperty, null); return; }
         var d = TimeSpan.FromSeconds(7);
-        lg.BeginAnimation(LinearGradientBrush.StartPointProperty, new PointAnimation(new Point(0, 0), new Point(0.7, 0), d)
-            { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
-        lg.BeginAnimation(LinearGradientBrush.EndPointProperty, new PointAnimation(new Point(1, 1), new Point(0.3, 1), d * 1.3)
-            { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
+        Loop("backdrop-a", lg, LinearGradientBrush.StartPointProperty, new PointAnimation(new Point(0, 0), new Point(0.7, 0), d)
+            { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } }, 24);
+        Loop("backdrop-b", lg, LinearGradientBrush.EndPointProperty, new PointAnimation(new Point(1, 1), new Point(0.3, 1), d * 1.3)
+            { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } }, 24);
     }
 
     /// <summary>A light sweeps once around the edge as the island opens.</summary>
@@ -1461,7 +1467,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         CamDot.Visibility = cam ? Visibility.Visible : Visibility.Collapsed;
         PrivCap.ToolTip = string.Join("\n", new[] { cam ? "Camera: " + camApp : "", mic ? "Microphone: " + micApp : "" }.Where(x => x.Length > 0));
         foreach (var dot in new[] { MicDot, CamDot })
-            dot.BeginAnimation(OpacityProperty, _effectsReduced ? null : new DoubleAnimation(1, 0.55, TimeSpan.FromSeconds(1.4)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase() });
+            Loop(dot == MicDot ? "mic" : "cam", dot, OpacityProperty, _effectsReduced ? null : new DoubleAnimation(1, 0.55, TimeSpan.FromSeconds(1.4)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase() }, 20, dot);
         RefreshChips();
     }
 
@@ -1486,9 +1492,65 @@ public partial class IslandWindow : Window, IIslandPresenter
             BubbleRing.Stroke = new SolidColorBrush(c);
             BubbleRing.Data = a.Progress >= 0 ? RingGeometry(Math.Clamp(a.Progress, 0, 1)) : null;
             Bubble.BorderBrush = new SolidColorBrush(Color.FromArgb(0x55, c.R, c.G, c.B));
-            BubbleDisc.BeginAnimation(OpacityProperty, a.Pulse && !_effectsReduced ? new DoubleAnimation(1, 0.6, TimeSpan.FromSeconds(0.9)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever } : null);
+            Loop("bubble", BubbleDisc, OpacityProperty, a.Pulse && !_effectsReduced ? new DoubleAnimation(1, 0.6, TimeSpan.FromSeconds(0.9)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever } : null, 20, Bubble);
         }
         if (!same) UpdateBubbleVisibility();
+    }
+
+    // ------------------------------------------------------------------ endless ambient motion
+    // The neon ring, the aurora drift and the breathing dots never stop by themselves. On a transparent (layered) window every frame is
+    // copied to the screen by the CPU, so they run at a low frame rate (they move slowly: 20-30 fps looks the same) and only while what
+    // they animate is actually on screen. The window hidden (a fullscreen game) or the bubble tucked away = no frames at all.
+    private readonly Dictionary<string, (IAnimatable Target, DependencyProperty Prop, AnimationTimeline Anim, UIElement? Owner)> _loops = new();
+    private readonly HashSet<UIElement> _loopOwners = new();
+
+    /// <summary>Runs an endless animation in a named slot; a new one in the same slot (or null) stops the old one first.</summary>
+    private void Loop(string slot, IAnimatable target, DependencyProperty prop, AnimationTimeline? anim, int fps = 24, UIElement? owner = null)
+    {
+        if (_loops.Remove(slot, out var old)) old.Target.BeginAnimation(old.Prop, null);
+        if (anim == null) { target.BeginAnimation(prop, null); return; }
+        Timeline.SetDesiredFrameRate(anim, fps);
+        _loops[slot] = (target, prop, anim, owner);
+        if (owner != null && _loopOwners.Add(owner)) owner.IsVisibleChanged += (_, _) => RunLoops();
+        target.BeginAnimation(prop, IsVisible && (owner?.IsVisible ?? true) ? anim : null);
+    }
+
+    private void RunLoops()
+    {
+        foreach (var l in _loops.Values)
+        {
+            bool run = IsVisible && (l.Owner?.IsVisible ?? true);
+            l.Target.BeginAnimation(l.Prop, run ? l.Anim : null);
+        }
+    }
+
+    // ------------------------------------------------------------------ card colour
+    private static Color C(uint argb) => Color.FromArgb((byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);
+    private static readonly Dictionary<uint, (Brush Tile, Brush Edge, Brush Glyph, Brush Glow)> CardPaint = new();
+
+    /// <summary>The card in its colour: a tinted icon tile with a hairline edge, the glyph in a light shade of it, and a soft light behind the
+    /// tile. Brushes are frozen and kept per colour.</summary>
+    private void PaintCard(IslandRequest r, bool pictureTile)
+    {
+        uint k = r.Tint is { } t ? 0xFF000000u | ((uint)t.R << 16) | ((uint)t.G << 8) | t.B : CardColors.For(r.Kind);
+        if (k == 0) k = 0xFF000000u | ((uint)_accent.Color.R << 16) | ((uint)_accent.Color.G << 8) | _accent.Color.B;
+        if (!CardPaint.TryGetValue(k, out var p))
+        {
+            var c = C(k);
+            var tile = new LinearGradientBrush(Color.FromArgb(0x4D, c.R, c.G, c.B), Color.FromArgb(0x1A, c.R, c.G, c.B), new Point(0, 0), new Point(1, 1));
+            var edge = new SolidColorBrush(Color.FromArgb(0x38, c.R, c.G, c.B));
+            var glyph = new SolidColorBrush(C(CardColors.Light(k, 0.35)));
+            var glow = new RadialGradientBrush(new GradientStopCollection { new(Color.FromArgb(0x30, c.R, c.G, c.B), 0), new(Color.FromArgb(0x10, c.R, c.G, c.B), 0.5), new(Color.FromArgb(0, c.R, c.G, c.B), 1) })
+                { Center = new Point(0.1, 0.3), GradientOrigin = new Point(0.1, 0.3), RadiusX = 0.5, RadiusY = 1.25 };
+            foreach (var f in new Freezable[] { tile, edge, glyph, glow }) f.Freeze();
+            p = (tile, edge, glyph, glow);
+            if (CardPaint.Count > 64) CardPaint.Clear();
+            CardPaint[k] = p;
+        }
+        WidgetTile.Background = p.Tile;
+        WidgetTile.BorderBrush = p.Edge; WidgetTile.BorderThickness = new Thickness(1);
+        WidgetGlyph.Foreground = pictureTile ? Brushes.White : p.Glyph;
+        CardGlow.Fill = p.Glow;
     }
 
     private static Geometry RingGeometry(double frac)
@@ -1608,6 +1670,8 @@ public partial class IslandWindow : Window, IIslandPresenter
 
     /// <summary>True while the given widget card is the visible panel.</summary>
     public bool IsShowingWidget(IslandKind kind) => _mode == IslandMode.Widget && _widgetKind == kind;
+    /// <summary>The key of the card on show ("" when none).</summary>
+    public string ShowingKey => _mode == IslandMode.Widget ? _widgetReq?.Key ?? "" : "";
 
     /// <summary>Live-update the card on screen (e.g. network speed, focus countdown) without re-triggering expansion.</summary>
     public void RefreshWidget(IslandRequest r)
@@ -1643,6 +1707,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         bool tileFx = CardFx.DrawsTile(r.Fx);
         TileFx.Set(tileFx ? r.Fx : null, _effectsReduced);
         if (tileFx) { WidgetGlyph.Visibility = Visibility.Collapsed; WidgetIcon.Visibility = Visibility.Collapsed; }
+        PaintCard(r, colored != null || tileFx);
         WidgetTitle.Text = r.Title;
         WidgetTile.Cursor = r.Kind == IslandKind.Shelf && DragOutProvider?.Invoke(IslandKind.Shelf) != null ? Cursors.SizeAll : null;
         WidgetTile.ToolTip = WidgetTile.Cursor != null ? "Drag out to drop the files anywhere" : null;
@@ -1658,7 +1723,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         WidgetBarHost.Visibility = hasBar ? Visibility.Visible : Visibility.Collapsed;
         if (hasBar)
         {
-            var c = r.Tint ?? _accent.Color;
+            var c = r.Tint ?? (CardColors.For(r.Kind) is var kc and not 0 ? C(kc) : _accent.Color);
             if (_barBrush.Color != c) _barBrush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(c, TimeSpan.FromMilliseconds(300)));
             WidgetBarFill.BeginAnimation(WidthProperty, new DoubleAnimation(Math.Clamp(r.Progress, 0, 1) * Math.Max(0, double.IsFinite(_widgetW) ? _widgetW - 32 : 0), TimeSpan.FromMilliseconds(300 / Speed))
             { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
@@ -1680,7 +1745,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void UpdateMatch(IslandRequest r)
     {
         var v = r.Match!;
-        WidgetContent.Visibility = Visibility.Collapsed;
+        WidgetContent.Visibility = Visibility.Collapsed; CardGlow.Fill = null;
         var (w, h) = MatchViewLayout.Size(v, _widgetExpanded);
         _widgetW = w; _widgetH = h;
         WidgetPanel.Width = w; WidgetPanel.Height = h;
@@ -1690,7 +1755,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         TileFx.Set(null, true);
         Board.Set(v, _widgetExpanded, _effectsReduced);
         LoadMatchImages(v);
-        string a2 = r.Expandable ? (_widgetExpanded ? "Collapse" : v.Kind == MatchViewKind.Prematch ? "Line-ups" : "Expand") : r.Action2;
+        string a2 = r.Expandable ? (_widgetExpanded ? "Collapse" : v.Kind == MatchViewKind.Prematch ? "Line-ups" : v.Kind == MatchViewKind.Live ? "More" : "Expand") : r.Action2;
         MatchBtn1.Content = r.Action1; MatchBtn1.Visibility = string.IsNullOrEmpty(r.Action1) ? Visibility.Collapsed : Visibility.Visible;
         MatchBtn2.Content = a2; MatchBtn2.Visibility = string.IsNullOrEmpty(a2) ? Visibility.Collapsed : Visibility.Visible;
         bool any = MatchBtn1.Visibility == Visibility.Visible || MatchBtn2.Visibility == Visibility.Visible;
@@ -1703,7 +1768,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// <summary>Discord voice room / evening recap: drawn board plus real buttons (Mute / Deafen).</summary>
     private void UpdateActivity(IslandRequest r)
     {
-        WidgetContent.Visibility = Visibility.Collapsed;
+        WidgetContent.Visibility = Visibility.Collapsed; CardGlow.Fill = null;
         Board.Set(null, false, true); Board.Visibility = Visibility.Collapsed;
         var (w, h) = ActivityBoard.SizeFor(r.Voice, r.Summary);
         _widgetW = w; _widgetH = h;
@@ -1866,6 +1931,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         double ir = Math.Max(0, r - 1);
         ShimmerBorder.CornerRadius = Docked ? new CornerRadius(0, 0, ir, ir) : new CornerRadius(ir);
         CardFxBack.Corner = ir;
+        CardGlow.RadiusX = CardGlow.RadiusY = ir;
         AmbienceGlow.RadiusX = AmbienceGlow.RadiusY = BeatGlow.RadiusX = BeatGlow.RadiusY = ir;
         Backdrop.RadiusX = Backdrop.RadiusY = AmbientArt.RadiusX = AmbientArt.RadiusY = AmbientShade.RadiusX = AmbientShade.RadiusY = ir;
     }
@@ -2099,7 +2165,9 @@ public partial class IslandWindow : Window, IIslandPresenter
         _noticeMotion = _s.NoticeMotions ? r.Motion : "";
         _noticeTint = r.Tint;
         NoticeGlyph.Foreground = r.Tint is { } t ? new SolidColorBrush(t) : Brushes.White;
-        NoticeTile.Background = new SolidColorBrush(r.Tint is { } t2 ? Color.FromArgb(0x30, t2.R, t2.G, t2.B) : Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
+        NoticeTile.Background = r.Tint is { } t2 ? new LinearGradientBrush(Color.FromArgb(0x4D, t2.R, t2.G, t2.B), Color.FromArgb(0x1A, t2.R, t2.G, t2.B), new Point(0, 0), new Point(1, 1))
+            : new LinearGradientBrush(Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x12, 0xFF, 0xFF, 0xFF), new Point(0, 0), new Point(1, 1));
+        NoticeTile.BorderBrush = new SolidColorBrush(r.Tint is { } t3 ? Color.FromArgb(0x38, t3.R, t3.G, t3.B) : Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF)); NoticeTile.BorderThickness = new Thickness(1);
         NoticeTitle.Text = r.Title;
         NoticeMsg.Text = r.Subtitle;
         NoticeMsg.Visibility = string.IsNullOrEmpty(r.Subtitle) ? Visibility.Collapsed : Visibility.Visible;
@@ -2143,7 +2211,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void VizFrame(object? s, EventArgs e)
     {
         var now = ((RenderingEventArgs)e).RenderingTime;
-        if ((now - _vizLastFrame).TotalMilliseconds < FrameGate.MinMs) return;
+        if ((now - _vizLastFrame).TotalMilliseconds < FrameGate.SoftMinMs) return;
         _vizLastFrame = now;
         VizTick(s, e);
     }

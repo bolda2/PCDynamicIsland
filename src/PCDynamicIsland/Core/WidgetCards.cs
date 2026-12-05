@@ -220,7 +220,7 @@ public static class WidgetCards
         foreach (var h in recent)
         {
             string text = string.IsNullOrWhiteSpace(h.Message) ? h.Title : $"{h.Title} \u2013 {h.Message}";
-            lines.Add($"{h.At:HH:mm}  {Formatters.Truncate(text.Replace("\r", "").Replace("\n", " "), 80)}");
+            lines.Add($"{Formatters.Time(h.At)}  {Formatters.Truncate(text.Replace("\r", "").Replace("\n", " "), 80)}");
         }
         return new IslandRequest(IslandKind.History, 1, $"history:{total}:{recent[0].At.Ticks}", 8, "Notifications",
             $"{total} recent", Glyph: "\uE8BD", Body: string.Join("\n", lines), Action1: "Clear", OnAction1: clear, Expandable: recent.Count > 2);

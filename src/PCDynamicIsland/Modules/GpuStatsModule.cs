@@ -36,9 +36,14 @@ public sealed class GpuStatsModule : IIslandModule
     }
 
     private bool _widget, _forced;
+    private readonly System.Collections.Generic.HashSet<string> _keepers = new();
 
     /// <summary>Keep the counters running (a game is on: the gaming center reads the GPU load).</summary>
-    public void KeepSampling(bool on) { _forced = on; SetSampling(_widget || _forced); }
+    public void KeepSampling(bool on, string who = "game")
+    {
+        lock (_keepers) { if (on) _keepers.Add(who); else _keepers.Remove(who); _forced = _keepers.Count > 0; }
+        SetSampling(_widget || _forced);
+    }
 
     private void OnSettings() { if (!_ctx.Settings.GpuWidget) SetSampling(false); }
 

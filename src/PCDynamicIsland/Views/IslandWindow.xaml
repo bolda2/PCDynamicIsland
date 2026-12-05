@@ -297,6 +297,8 @@
                 <Grid x:Name="WidgetPanel" Width="380" Height="68" HorizontalAlignment="Center" VerticalAlignment="Top"
                       Visibility="Collapsed">
                     <!-- live card animation behind the content (weather, charging, heat, football) -->
+                    <!-- the card's own colour, as a soft light behind its icon tile (static brush: no per-frame cost) -->
+                    <Rectangle x:Name="CardGlow" RadiusX="26" RadiusY="26" IsHitTestVisible="False"/>
                     <v:CardFx x:Name="CardFxBack" Visibility="Collapsed"/>
                     <!-- broadcast-style match card (goal / update / pre-match / scoreboard); replaces the standard content below -->
                     <v:MatchBoard x:Name="Board" Visibility="Collapsed"/>

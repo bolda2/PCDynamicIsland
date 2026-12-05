@@ -11,7 +11,7 @@ using PCDynamicIsland.Views;
 
 namespace PCDynamicIsland;
 
-public sealed class App : Application
+public sealed partial class App : Application
 {
     private readonly EventBus _bus = new();
     private AppSettings _s = null!;
@@ -110,6 +110,7 @@ public sealed class App : Application
         try { NativeMethods.RegisterApplicationRestart("--restarted", 0); } catch { }
 
         _s = AppSettings.Load();
+        Formatters.Use12h = _s.Clock12h;
         ApplyRenderSettings();
         StartupManager.Set(_s.StartWithWindows); _startupApplied = _s.StartWithWindows;
 
@@ -165,7 +166,8 @@ public sealed class App : Application
 
         _island.Show();
         _fs = new FullscreenDetector();
-        _fs.Changed += _ => { UpdateVisibility(); UpdateAutoProfile(); };
+        _fs.Changed += _ => { UpdateVisibility(); UpdateAutoProfile(); UpdateGameBar(); };
+        InitGameBar();
         UpdateVisibility();
 
         var ctx = new IslandContext(_bus, _s, Dispatcher);
@@ -202,7 +204,7 @@ public sealed class App : Application
         }));
         _bus.Subscribe<FootballAlert>(a => UI(() => OnFootballAlert(a.Change)));
         _bus.Subscribe<FootballPrematch>(p => UI(() => OnPrematch(p)));
-        _bus.Subscribe<AppThemeChanged>(a => UI(() => { _fgProcess = a.Process; if (!_studio) _island.SetAppTheme(a.Theme, a.Argb); GuardFocus(a); UpdateActivity(); }));
+        _bus.Subscribe<AppThemeChanged>(a => UI(() => { _fgProcess = a.Process; if (!_studio) _island.SetAppTheme(a.Theme, a.Argb); GuardFocus(a); UpdateActivity(); UpdateGameBar(); }));
         _bus.Subscribe<SummaryDue>(d => UI(() => _mgr.Submit(SummaryCard(d.Summary))));
         _bus.Subscribe<DiscordVoiceChanged>(d => UI(() => OnVoice(d)));
         _bus.Subscribe<BreakDue>(b => UI(() => { _mgr.Submit(BreakCard(b.Streak)); Play(Cue.Break); }));
@@ -268,7 +270,10 @@ public sealed class App : Application
         {
             _fbPolledAt = DateTime.UtcNow;
             // the scoreboard, or the table as it stands while matches are live, follows every poll
-            if (_island.IsShowingWidget(IslandKind.Football) && (!_fbTable || _fbRowsLeague == CurrentLeague().Id)) _island.RefreshWidget(FootballCard());
+            // (only the scoreboard / table: a goal, full-time or match-centre card on show is never swapped for the scoreboard)
+            string shown = _island.ShowingKey;
+            if ((shown.StartsWith("fb:", StringComparison.Ordinal) || shown.StartsWith("tbl:", StringComparison.Ordinal)) && (!_fbTable || _fbRowsLeague == CurrentLeague().Id)) _island.RefreshWidget(FootballCard());
+            RefreshCentre();
             UpdateBadge();
         }));
         _bus.Subscribe<ThermalChanged>(t => UI(() => { if (_island.IsShowingWidget(IslandKind.Thermal)) _island.RefreshWidget(MoreCards.Thermal(t.Reading)); }));
@@ -295,9 +300,9 @@ public sealed class App : Application
         _bus.Subscribe<GameStarted>(g => UI(() => OnGameStarted(g)));
         _bus.Subscribe<GameTick>(_ => UI(UpdateBadge));
         _bus.Subscribe<GameHot>(_ => _lights.Trigger(LightCue.Hot));
-        _bus.Subscribe<GameHot>(h => UI(() => AlertOverGame(new IslandRequest(IslandKind.Notification, 3, "gamehot:" + h.Part, 8,
+        _bus.Subscribe<GameHot>(h => UI(() => { if (BarOn) _bar!.Flash(new GameBarFlash("🌡", $"{h.Part} is running hot · {Math.Round(h.Temp)}°", GameBarLogic.Bad, 8)); else AlertOverGame(new IslandRequest(IslandKind.Notification, 3, "gamehot:" + h.Part, 8,
             $"{h.Part} is running hot · {Math.Round(h.Temp)}°", "Check the fans or lower the graphics a notch", Glyph: "\uE7BA",
-            Tint: Color.FromRgb(0xFF, 0x45, 0x3A), Motion: "shake"))));
+            Tint: Color.FromRgb(0xFF, 0x45, 0x3A), Motion: "shake")); }));
         _bus.Subscribe<GameEnded>(g => UI(() => OnGameEnded(g)));
         _bus.Subscribe<NetHogFound>(h => UI(() => ShowHog(h.Verdict, h.InGame, h.AutoPaused)));
         _bus.Subscribe<NetHogFound>(_ => _lights.Trigger(LightCue.Alert));
@@ -339,7 +344,7 @@ public sealed class App : Application
             else if (u.Error.Length > 0) Toast("Updates", u.Error);
             else Toast("Updates", $"You're up to date ({UpdateModule.CurrentVersion})");
         }));
-        _bus.Subscribe<AdaptiveChanged>(a => UI(() => { _island.EffectsReduced = a.Decision.ReduceEffects || _softwareRendering; _island.AdaptiveDim = a.Decision.Dim; }));
+        _bus.Subscribe<AdaptiveChanged>(a => UI(() => { _adaptiveReduce = a.Decision.ReduceEffects; ApplyEffects(); _island.AdaptiveDim = a.Decision.Dim; }));
         _bus.Subscribe<PerfRequested>(_ => UI(RunPerf));
         _bus.Subscribe<UpdateRequested>(req => UI(() => { _ = _update.CheckAsync(true); }));
         _bus.Subscribe<UpdateProgress>(_ => UI(() => { if (_island.IsShowingWidget(IslandKind.Update)) _island.RefreshWidget(UpdateCard()); }));
@@ -350,7 +355,7 @@ public sealed class App : Application
             if (_island.IsShowingWidget(DeviceCards.WidgetKind(d.Kind))) _island.RefreshWidget(DeviceCard(d.Kind));
             UpdateTray();
         }));
-        _bus.Subscribe<DeviceBatteryAlerted>(a => UI(() => _mgr.Submit(DeviceCards.Alert(a.Alert))));
+        _bus.Subscribe<DeviceBatteryAlerted>(a => UI(() => { FlashDeviceLow(a.Alert); _mgr.Submit(DeviceCards.Alert(a.Alert)); }));
 
         _bus.Subscribe<BatteryChanged>(b => UI(() =>
         {
@@ -501,6 +506,7 @@ public sealed class App : Application
             case "snap": Logger.Info("Snapshot: " + _island.SaveSnapshot(System.IO.Path.Combine(Logger.Dir, "island.png"))); break;
             case "team": ShowTeam(false); break;
             case "predictions": ShowPredictions(); break;
+            case "centre": if ((_tickerMatch is { Live: true } tm ? tm : AllMatches().FirstOrDefault(m => m.Live)) is { } cm) ShowMatchCentre(Fresh(cm)); break;
             case "freeram": ShowFreeRam(); break;
             case "netuse": WhoUsesTheInternet(); break;
             case "lights": TestLights(); break;
@@ -671,6 +677,7 @@ public sealed class App : Application
             {
                 bool mineFirst = Football.IsFollowed(lineup[0], _s.FootballTeams);
                 var lm = lineup[LiveTicker.Index(lineup.Count, mineFirst, now)];
+                _tickerMatch = lm;
                 acts.Add(new LiveActivity("match", LiveTicker.Text(lm, now - _fbPolledAt), -1, lm.HomeArgb, Crest(lm), true, IslandKind.Football, "⚽"));
             }
             bool tick = lineup.Count > 0;
@@ -698,7 +705,7 @@ public sealed class App : Application
         if (_s.FootballEnabled && !string.IsNullOrWhiteSpace(_s.FootballTeams)
             && AllMatches().Where(m => m.State == "pre" && m.StartUtc.ToLocalTime().Date == DateTime.Today && Football.IsFollowed(m, _s.FootballTeams)).OrderBy(m => m.StartUtc).FirstOrDefault() is { } md
             && (md.StartUtc - now).TotalMinutes > Math.Clamp(_s.FootballPrematchMinutes, 1, 120))
-            acts.Add(new LiveActivity("matchday:" + md.Id, $"{md.HomeTag}\u2013{md.AwayTag} {md.StartUtc.ToLocalTime():HH:mm}", -1, Leagues.Find(md.LeagueId).Argb, Crest(md), false, IslandKind.Football, "⚽"));
+            acts.Add(new LiveActivity("matchday:" + md.Id, $"{md.HomeTag}\u2013{md.AwayTag} {Formatters.Time(md.StartUtc.ToLocalTime())}", -1, Leagues.Find(md.LeagueId).Argb, Crest(md), false, IslandKind.Football, "⚽"));
         if (_voice != null)
         {
             var talk = _voice.Speakers.FirstOrDefault();
@@ -737,7 +744,7 @@ public sealed class App : Application
     private string _bubbleImg = "";
     private void SetBubble(LiveActivity? a)
     {
-        Action? click = a == null ? null : () => _mgr.Show(BuildCard(a.Opens), true);
+        Action? click = a == null ? null : () => OpenActivity(a);
         _island.SetBubble(a, null, click);
         if (a == null || a.ImageKey.Length == 0) { _bubbleImg = ""; return; }
         string key = a.ImageKey;
@@ -836,9 +843,9 @@ public sealed class App : Application
         string when = a.Start.Date == DateTime.Today ? "Today" : a.Start.Date == DateTime.Today.AddDays(1) ? "Tomorrow" : a.Start.ToString("ddd d MMM", System.Globalization.CultureInfo.InvariantCulture);
         string title = $"{n.Source}: {n.Title}";
         _mgr.Submit(new IslandRequest(IslandKind.Summary, 2, "appt:" + a.Start.Ticks, 12, "Add to calendar?",
-            $"{when} {a.Start:HH:mm} \u00B7 from {n.Title}", Glyph: "\uE787", Body: n.Message.Length > 0 ? n.Message : n.Title,
+            $"{when} {Formatters.Time(a.Start)} \u00B7 from {n.Title}", Glyph: "\uE787", Body: n.Message.Length > 0 ? n.Message : n.Title,
             Action1: "Add", OnAction1: () => AddToCalendar(a, title, n.Message),
-            Action2: "Remind me", OnAction2: () => _reminders.AddItem(new ReminderItem(a.Start.AddMinutes(-15), $"{n.Title} at {a.Start:HH:mm}")),
+            Action2: "Remind me", OnAction2: () => _reminders.AddItem(new ReminderItem(a.Start.AddMinutes(-15), $"{n.Title} at {Formatters.Time(a.Start)}")),
             Motion: "swing"));
     }
 
@@ -1155,6 +1162,8 @@ public sealed class App : Application
         }
         if (!_s.FootballEnabled || (!_s.FootballAlertAll && !mine)) return;
         if (c.Kind == "yellow" && !mine) return;                 // yellow cards only from my team's matches
+        // playing a game: the moment slides into the in-game bar (the island rests behind the game)
+        if (BarOn && (mine || c.Kind is "goal" or "var") && GameBarLogic.Football(c) is { } gf) _bar!.Flash(gf);
         // RGB: the moment on the keys (my team's matches)
         bool homeMine = Football.IsFollowed(c.Match with { Away = "", AwayTag = "" }, _s.FootballTeams);
         switch (c.Kind)
@@ -1191,16 +1200,8 @@ public sealed class App : Application
         if (c.Kind == "goal" && c.Goal != null && card.Match != null
             && Football.IsFollowed(c.Goal.ForHome ? c.Match with { Away = "", AwayTag = "" } : c.Match with { Home = "", HomeTag = "" }, _s.FootballTeams))
             card = card with { Match = card.Match with { Tag = "mine" } };
-        if (c.Kind == "fulltime" && _s.MatchStatsFlip)
-        {
-            // the full-time card turns over to the stats: fetch them first (a few seconds at most), else show it without
-            try
-            {
-                var stats = await _football.StatsAsync(c.Match.LeagueId, c.Match.Id).WaitAsync(TimeSpan.FromSeconds(6));
-                if (stats.Count > 0) card = MoreCards.WithStats(card, stats);
-            }
-            catch { }
-        }
+        // full time: the stats on the back of the card, the player of the match and the highlights button (a few seconds at most)
+        if (c.Kind == "fulltime") card = await FullTimeSummaryAsync(card, c.Match);
         if (c.Kind == "goal") _history.Add(card.Title, card.Subtitle, "football");
         if (c.Kind == "goal" && c.Goal != null)
         {
@@ -2069,6 +2070,7 @@ public sealed class App : Application
     {
         UI(() =>
         {
+            Formatters.Use12h = _s.Clock12h;
             if (_startupApplied != _s.StartWithWindows) { StartupManager.Set(_s.StartWithWindows); _startupApplied = _s.StartWithWindows; }
             _tray.Sync(_s);
             _island.ApplySettings();
@@ -2077,6 +2079,7 @@ public sealed class App : Application
             UpdateCompactChips();
             UpdateAutoProfile();
             UpdateVisibility();
+            UpdateGameBar();
             UpdateLook(false);
         });
     }
@@ -2091,7 +2094,7 @@ public sealed class App : Application
         SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
         SystemEvents.PowerModeChanged -= OnPowerChanged;
         SystemEvents.SessionSwitch -= OnSessionSwitch;
-        _pipe.Dispose(); _fs.Dispose(); _tray.Dispose(); _arbiter.Dispose();
+        _pipe.Dispose(); _fs.Dispose(); _tray.Dispose(); _arbiter.Dispose(); _fpsMeter.Dispose(); _bar?.Close();
         foreach (var m in _modules) { try { m.Dispose(); } catch (Exception ex) { Logger.Error("Dispose failed", ex); } }
         _settingsWin?.Close();
         _island.Close();

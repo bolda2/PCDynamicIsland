@@ -26,7 +26,7 @@ public static class MoreCards
 
         var o = next[0];
         string when = IcsCalendar.Relative(o, now);
-        string sub = o.Start.Date == now.Date || o.Start <= now ? $"{when} · {o.Start:HH:mm}–{o.End:HH:mm}" : when;
+        string sub = o.Start.Date == now.Date || o.Start <= now ? $"{when} · {Formatters.Time(o.Start)}–{Formatters.Time(o.End)}" : when;
         if (o.Location.Length > 0 && !o.Location.StartsWith("http", StringComparison.OrdinalIgnoreCase)) sub += " · " + Formatters.Truncate(o.Location, 24);
         string body = string.Join("\n", next.Skip(1).Take(3).Select(x => $"{IcsCalendar.Relative(x, now)}   {x.Summary}"));
         bool ongoing = o.Start <= now && o.End > now;
@@ -125,6 +125,30 @@ public static class MoreCards
             Match: new MatchView(MatchViewKind.Update, lg, m, new[] { m }, "LIVE STATS", $"{m.Home} v {m.Away}", Tag: "stats", Stats: stats));
     }
 
+    /// <summary>
+    /// The match centre of a live match (opened from the live score on the island): the score bug, a bar showing who is pushing over the
+    /// last ten minutes, and the latest moments of the match (three; eight when expanded). Kept up to date while it is open.
+    /// </summary>
+    public static IslandRequest MatchCentre(FootballMatch m, IReadOnlyList<PlayEvent>? plays, Action? stats)
+    {
+        var lg = Leagues.Find(m.LeagueId);
+        double? pressure = plays == null ? null : Core.MatchCentre.Pressure(plays, Core.MatchCentre.NowMinute(m, plays));
+        int lines = plays?.Count(p => p.Kind != PlayKind.Whistle) ?? 0;
+        return new IslandRequest(IslandKind.Football, 2, "centre:" + m.Id, 25, m.ScoreLine, $"{(m.Live ? "Live" : m.Status)} · {lg.Name}", Glyph: "⚽",
+            Expandable: lines > 3, Fx: MatchFx(m, FxKind.Football),
+            Action1: stats != null ? "Stats" : "", OnAction1: stats,
+            Match: new MatchView(MatchViewKind.Live, lg, m, new[] { m }, "LIVE", $"{m.Home} v {m.Away}", Plays: plays, Pressure: pressure));
+    }
+
+    /// <summary>Full time: the player of the match on the card and a button for the highlights.</summary>
+    public static IslandRequest WithSummary(IslandRequest card, StarPlayer? star, Action? highlights) =>
+        card.Match is not { Tag: "fulltime" } v ? card : card with
+        {
+            Seconds = Math.Max(card.Seconds, 14),
+            Action1 = highlights != null ? "Highlights" : card.Action1, OnAction1 = highlights ?? card.OnAction1,
+            Match = v with { Star = star },
+        };
+
     /// <summary>The full-time card with the match stats on its back (it turns over after the timeline) and a little longer on screen.</summary>
     public static IslandRequest WithStats(IslandRequest card, IReadOnlyList<MatchStat> stats) =>
         card.Match is { Tag: "fulltime" } v && stats.Count > 0 ? card with { Seconds = Math.Max(card.Seconds, 13), Match = v with { Stats = stats } } : card;
@@ -136,7 +160,7 @@ public static class MoreCards
         bool xi = home is { XI.Count: > 0 } || away is { XI.Count: > 0 };
         string detail = xi ? $"{(home?.Formation is { Length: > 0 } hf ? hf : "–")}  ·  {(away?.Formation is { Length: > 0 } af ? af : "–")}" : "Line-ups not out yet";
         return new IslandRequest(IslandKind.Football, 3, $"pre:{m.Id}:{(xi ? 1 : 0)}", 14,
-            $"{m.Home} v {m.Away}", $"Kick-off {m.StartUtc.ToLocalTime():HH:mm} · {lg.Name}", Glyph: "⚽", Expandable: xi,
+            $"{m.Home} v {m.Away}", $"Kick-off {Formatters.Time(m.StartUtc.ToLocalTime())} · {lg.Name}", Glyph: "⚽", Expandable: xi,
             Fx: MatchFx(m, FxKind.Football),
             Match: new MatchView(MatchViewKind.Prematch, lg, m, new[] { m }, "KICK-OFF IN", detail, HomeXI: home, AwayXI: away));
     }
@@ -153,7 +177,7 @@ public static class MoreCards
             : $"{wk.Exact} exact · {wk.Right} right of {wk.Settled}" + (wk.Pending > 0 ? $" · {wk.Pending} still to play" : "");
         string body = string.Join("\n", all.Take(8).Select(p => p.Points is int pts
             ? $"{p.HomeTag} {p.FinalHome}–{p.FinalAway} {p.AwayTag}   guess {p.HomeGoals}–{p.AwayGoals}   {(pts > 0 ? "+" + pts : "0")}"
-            : $"{p.HomeTag} v {p.AwayTag}   guess {p.HomeGoals}–{p.AwayGoals}   {p.StartUtc.ToLocalTime():ddd HH:mm}"));
+            : $"{p.HomeTag} v {p.AwayTag}   guess {p.HomeGoals}–{p.AwayGoals}   {Formatters.DayTime(p.StartUtc.ToLocalTime())}"));
         return new IslandRequest(IslandKind.Football, 2, "predictions", 12, title, sub, Glyph: "⚽", Body: body, Expandable: all.Count > 2);
     }
 

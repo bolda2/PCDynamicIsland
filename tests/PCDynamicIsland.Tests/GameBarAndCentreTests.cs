@@ -1,0 +1,200 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using PCDynamicIsland.Core;
+using Xunit;
+
+namespace PCDynamicIsland.Tests;
+
+public class GameBarTests
+{
+    [Fact]
+    public void ShowsOverFullscreenGamesOnly()
+    {
+        Assert.True(GameBarLogic.ShouldShow(true, true, "VALORANT-Win64-Shipping"));
+        Assert.True(GameBarLogic.ShouldShow(true, true, "SomeNewGame"));          // any fullscreen app that isn't a known non-game
+        Assert.False(GameBarLogic.ShouldShow(true, true, "chrome"));
+        Assert.False(GameBarLogic.ShouldShow(true, true, "vlc"));
+        Assert.False(GameBarLogic.ShouldShow(true, true, "POWERPNT"));
+        Assert.False(GameBarLogic.ShouldShow(true, false, "cs2"));               // windowed: no bar
+        Assert.False(GameBarLogic.ShouldShow(false, true, "cs2"));               // setting off
+        Assert.False(GameBarLogic.ShouldShow(true, true, ""));
+    }
+
+    [Fact]
+    public void FpsCountsTheLastSecondBeforeTheNewestFrame()
+    {
+        const long f = 10_000_000;
+        var stamps = Enumerable.Range(0, 300).Select(i => i * f / 144).ToList();   // ~2 s at 144 fps
+        long newest = stamps[^1];
+        int fps = GameBarLogic.FpsFrom(stamps, newest + f / 2, f)!.Value;
+        Assert.InRange(fps, 143, 145);
+        // delivered late (half a second after the newest frame): same number
+        Assert.Equal(fps, GameBarLogic.FpsFrom(stamps, newest + f / 2 + f / 4, f));
+        // nothing drawn for over two seconds: no number
+        Assert.Null(GameBarLogic.FpsFrom(stamps, newest + 3 * f, f));
+        Assert.Null(GameBarLogic.FpsFrom(new List<long>(), 0, f));
+    }
+
+    [Fact]
+    public void FrontProcessWinsElseTheBusiestOne()
+    {
+        var by = new Dictionary<int, int> { [10] = 60, [20] = 240 };
+        Assert.Equal(10, GameBarLogic.PickProcess(by, 10));
+        Assert.Equal(20, GameBarLogic.PickProcess(by, 99));
+        Assert.Null(GameBarLogic.PickProcess(new Dictionary<int, int>(), 1));
+    }
+
+    [Fact]
+    public void ColoursFollowTheNumbers()
+    {
+        Assert.Equal(GameBarLogic.Value, GameBarLogic.FpsColor(144));
+        Assert.Equal(GameBarLogic.Warn, GameBarLogic.FpsColor(45));
+        Assert.Equal(GameBarLogic.Bad, GameBarLogic.FpsColor(20));
+        Assert.Equal(GameBarLogic.Bad, GameBarLogic.TempColor(86, gpu: true));
+        Assert.Equal(GameBarLogic.Warn, GameBarLogic.TempColor(86, gpu: false));
+        Assert.Equal(GameBarLogic.Value, GameBarLogic.TempColor(70, gpu: false));
+        Assert.Equal(GameBarLogic.Bad, GameBarLogic.PingColor(150));
+    }
+
+    [Fact]
+    public void BarSitsInItsCorner()
+    {
+        Assert.Equal((1910 - 300, 10), GameBarLogic.Place(GameBarCorner.TopRight, 0, 0, 1920, 1080, 300, 28, 10));
+        Assert.Equal((10, 10), GameBarLogic.Place(GameBarCorner.TopLeft, 0, 0, 1920, 1080, 300, 28, 10));
+        Assert.Equal((810, 10), GameBarLogic.Place(GameBarCorner.TopCenter, 0, 0, 1920, 1080, 300, 28, 10));
+        Assert.Equal((1930, 1080 - 10 - 28), GameBarLogic.Place(GameBarCorner.BottomLeft, 1920, 0, 3840, 1080, 300, 28, 10));
+    }
+
+    [Fact]
+    public void SpeakersAreShortened()
+    {
+        Assert.Equal("", GameBarLogic.SpeakersText(new List<string>()));
+        Assert.Equal("Omar, Ali", GameBarLogic.SpeakersText(new List<string> { "Omar", "Ali" }));
+        Assert.Equal("Omar, Ali +2", GameBarLogic.SpeakersText(new List<string> { "Omar", "Ali", "Sara", "Mona" }));
+        Assert.Equal("Abcdefghijk…", GameBarLogic.SpeakersText(new List<string> { "Abcdefghijklmnop" }));
+    }
+
+    [Fact]
+    public void FootballMomentsBecomeFlashes()
+    {
+        var m = TestMatch() with { HomeScore = 2, AwayScore = 1 };
+        var goal = GameBarLogic.Football(new MatchChange(m, "goal", new GoalInfo("Mohamed Salah", "67'", true, false, false)))!;
+        Assert.Equal("GOAL · LIV 2–1 ARS · Salah 67'", goal.Text);
+        Assert.Equal(m.HomeArgb | 0xFF000000, goal.Argb);
+        Assert.StartsWith("Goal disallowed", GameBarLogic.Football(new MatchChange(m, "var"))!.Text);
+        Assert.Null(GameBarLogic.Football(new MatchChange(m, "yellow")));
+    }
+
+    internal static FootballMatch TestMatch() => new("1", "eng.1", "Liverpool", "LIV", 0xFFC8102E, 0, "Arsenal", "ARS", 0xFFEF0107, 0,
+        "in", "STATUS_IN_PROGRESS", "70'", "", DateTime.UtcNow.AddHours(-1), Array.Empty<GoalInfo>(), Array.Empty<CardInfo>(), "364", "359");
+}
+
+public class MatchCentreTests
+{
+    private const string Json = """
+    {
+      "header": { "competitions": [ { "competitors": [
+        { "homeAway": "home", "team": { "displayName": "Liverpool", "abbreviation": "LIV" } },
+        { "homeAway": "away", "team": { "displayName": "Arsenal FC", "abbreviation": "ARS" } } ] } ] },
+      "commentary": [
+        { "time": { "displayValue": "" }, "text": "Lineups are announced." },
+        { "time": { "displayValue": "1'" }, "play": { "type": { "type": "kickoff" } }, "text": "First Half begins." },
+        { "time": { "displayValue": "55'" }, "play": { "type": { "type": "foul" }, "team": { "displayName": "Arsenal FC" } }, "text": "Foul" },
+        { "time": { "displayValue": "61'" }, "play": { "type": { "type": "shot-off-target" }, "team": { "displayName": "Arsenal FC" },
+          "participants": [ { "athlete": { "displayName": "Bukayo Saka" } } ] }, "text": "Attempt missed." },
+        { "time": { "displayValue": "64'" }, "play": { "type": { "type": "corner-awarded" }, "team": { "displayName": "Liverpool" } }, "text": "Corner, Liverpool." },
+        { "time": { "displayValue": "66'" }, "play": { "type": { "type": "shot-on-target" }, "team": { "displayName": "Liverpool" },
+          "participants": [ { "athlete": { "displayName": "Mohamed Salah" } } ] }, "text": "Attempt saved." },
+        { "time": { "displayValue": "67'" }, "play": { "type": { "type": "goal" }, "team": { "displayName": "Liverpool" },
+          "participants": [ { "athlete": { "displayName": "Mohamed Salah" } }, { "athlete": { "displayName": "Virgil van Dijk" } } ] }, "text": "Goal!" },
+        { "time": { "displayValue": "69'" }, "play": { "type": { "type": "substitution" }, "team": { "displayName": "Arsenal FC" },
+          "participants": [ { "athlete": { "displayName": "Gabriel Martinelli" } }, { "athlete": { "displayName": "Leandro Trossard" } } ] }, "text": "Substitution" }
+      ]
+    }
+    """;
+
+    private static readonly FootballMatch M = GameBarTests.TestMatch();
+
+    [Fact]
+    public void CommentaryBecomesShortLinesOnTheRightSide()
+    {
+        var plays = MatchCentre.ParseCommentary(Json, M);
+        Assert.DoesNotContain(plays, p => p.Line.StartsWith("Foul"));            // fouls are left out
+        var latest = MatchCentre.Latest(plays, 8);
+        Assert.Equal("Sub · Martinelli on for Trossard", latest[0].Line);
+        Assert.False(latest[0].Home);                                              // "Arsenal FC" from the header, though the scoreboard says "Arsenal"
+        Assert.Equal("Goal · Salah (assist van Dijk)", latest[1].Line);
+        Assert.True(latest[1].Home);
+        Assert.Equal("Shot wide · Saka", latest[^1].Line);
+        Assert.DoesNotContain(latest, p => p.Kind == PlayKind.Whistle);
+        Assert.Empty(MatchCentre.ParseCommentary("{}", M));
+        Assert.Empty(MatchCentre.ParseCommentary("not json", M));
+    }
+
+    [Fact]
+    public void PressureLeansToTheSideShootingLately()
+    {
+        var plays = MatchCentre.ParseCommentary(Json, M);
+        double p = MatchCentre.Pressure(plays, 70)!.Value;
+        Assert.True(p > 0.62, $"home share {p}");
+        Assert.Equal("LIV pushing", MatchCentre.PressureLabel(p, M));
+        Assert.Null(MatchCentre.Pressure(plays, 120));                             // nothing in the last ten minutes
+        Assert.Equal("Even", MatchCentre.PressureLabel(0.5, M));
+    }
+
+    [Fact]
+    public void StarIsTheMostInvolvedPlayer()
+    {
+        var star = MatchCentre.Star(MatchCentre.ParseCommentary(Json, M))!;
+        Assert.Equal("Mohamed Salah", star.Name);
+        Assert.True(star.Home);
+        Assert.StartsWith("1 goal", star.Line);
+        Assert.Null(MatchCentre.Star(new List<PlayEvent>()));
+    }
+
+    [Fact]
+    public void HighlightsSearchNamesBothTeams()
+    {
+        string u = MatchCentre.HighlightsUrl(M);
+        Assert.StartsWith("https://www.youtube.com/results?search_query=", u);
+        Assert.Contains("Liverpool%20vs%20Arsenal%20highlights", u);
+    }
+
+    [Fact]
+    public void CentreCardGrowsWhenExpanded()
+    {
+        var plays = MatchCentre.ParseCommentary(Json, M);
+        var card = MoreCards.MatchCentre(M, plays, null);
+        Assert.Equal("centre:1", card.Key);
+        Assert.True(card.Expandable);
+        var (_, small) = MatchViewLayout.Size(card.Match!, false);
+        var (_, big) = MatchViewLayout.Size(card.Match!, true);
+        Assert.True(big > small);
+        Assert.NotNull(card.Match!.Pressure);
+    }
+
+    [Fact]
+    public void FullTimeCardGetsStarAndHighlights()
+    {
+        var ft = MoreCards.MatchUpdate(new MatchChange(M with { State = "post" }, "fulltime"));
+        bool opened = false;
+        var withSummary = MoreCards.WithSummary(ft, new StarPlayer("Mohamed Salah", true, "2 goals"), () => opened = true);
+        Assert.Equal("Highlights", withSummary.Action1);
+        withSummary.OnAction1!();
+        Assert.True(opened);
+        Assert.True(MatchViewLayout.Size(withSummary.Match!, false).H > MatchViewLayout.Size(ft.Match!, false).H);
+        // not a full-time card: unchanged
+        var goal = MoreCards.Goal(M, new GoalInfo("Salah", "1'", true, false, false));
+        Assert.Same(goal, MoreCards.WithSummary(goal, null, () => { }));
+    }
+
+    [Fact]
+    public void EveryCardKindHasAColourOrFallsBackToTheAccent()
+    {
+        Assert.NotEqual(0u, CardColors.For(IslandKind.Weather));
+        Assert.NotEqual(CardColors.For(IslandKind.Weather), CardColors.For(IslandKind.Calendar));
+        Assert.Equal(0u, CardColors.For(IslandKind.Track));
+        Assert.Equal(0xFFFFFFFFu, CardColors.Light(0xFF000000, 1));
+    }
+}

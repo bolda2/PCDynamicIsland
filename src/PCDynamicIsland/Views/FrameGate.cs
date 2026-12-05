@@ -10,6 +10,10 @@ public static class FrameGate
     public static double MinMs { get; private set; } = 1000.0 / 60 - 1.5;
     public static int Fps { get; private set; } = 60;
 
+    /// <summary>Gap for small, frequent motion (rolling digits, music bars, live dots): never above 60 fps. Only the island's own
+    /// open / close springs use the screen's full rate; on a 144-240 Hz screen the rest would cost 2-4x the CPU for no visible gain.</summary>
+    public static double SoftMinMs => Math.Max(MinMs, 1000.0 / 60 - 1.5);
+
     public static void Configure(int refreshHz, bool matchScreen, bool saving)
     {
         Fps = PCDynamicIsland.Core.ScreenAdapt.TargetFps(refreshHz, matchScreen, saving);

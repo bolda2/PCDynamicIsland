@@ -14,16 +14,17 @@ public static class LiveTicker
 {
     public const double SlotSeconds = 6;
 
-    /// <summary>The live matches to rotate: the league of my live match (mine first), else the first followed league with live matches.</summary>
+    /// <summary>The live matches to rotate: every live match of the selected leagues (a LaLiga match plays its turn even while the
+    /// Premier League is on), in the leagues' order, my team's match first.</summary>
     public static List<FootballMatch> Lineup(IReadOnlyList<FootballMatch> all, IReadOnlyList<string> leagueOrder, string myTeams)
     {
         var live = all.Where(m => m.Live).ToList();
         if (live.Count == 0) return live;
-        var mine = live.FirstOrDefault(m => Football.IsFollowed(m, myTeams));
-        string league = mine?.LeagueId ?? leagueOrder.FirstOrDefault(id => live.Any(m => m.LeagueId == id)) ?? live[0].LeagueId;
-        var same = live.Where(m => m.LeagueId == league).OrderBy(m => m.StartUtc).ThenBy(m => m.Id).ToList();
-        if (mine != null) { same.Remove(mine); same.Insert(0, mine); }
-        return same;
+        int Rank(FootballMatch m) { int i = leagueOrder.ToList().IndexOf(m.LeagueId); return i < 0 ? int.MaxValue : i; }
+        var list = live.OrderBy(Rank).ThenBy(m => m.StartUtc).ThenBy(m => m.Id).ToList();
+        var mine = list.FirstOrDefault(m => Football.IsFollowed(m, myTeams));
+        if (mine != null) { list.Remove(mine); list.Insert(0, mine); }
+        return list;
     }
 
     /// <summary>Which match is on now. With a followed match first in the lineup it gets two slots per round.</summary>

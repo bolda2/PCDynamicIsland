@@ -100,7 +100,7 @@ public static class TeamCenter
     {
         bool home = string.Equals(f.HomeTag, myTag, StringComparison.OrdinalIgnoreCase);
         string opp = home ? f.Away : f.Home;
-        return $"{f.StartUtc.ToLocalTime().ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture)} · {opp} ({(home ? "H" : "A")}) · {f.Competition}";
+        return $"{f.StartUtc.ToLocalTime().ToString("ddd d MMM ", CultureInfo.InvariantCulture) + Formatters.Time(f.StartUtc.ToLocalTime())} · {opp} ({(home ? "H" : "A")}) · {f.Competition}";
     }
 
     /// <summary>"W W D L W" with the newest on the right.</summary>

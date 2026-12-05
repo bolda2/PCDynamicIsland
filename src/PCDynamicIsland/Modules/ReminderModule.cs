@@ -38,7 +38,7 @@ public sealed class ReminderModule : IIslandModule
             return false;
         }
         _store.Add(item);
-        _ctx.Bus.Publish(new NotificationPosted("Reminder set", $"{item.Text} \u00B7 {item.Due:HH:mm}", "reminder-set", 3));
+        _ctx.Bus.Publish(new NotificationPosted("Reminder set", $"{item.Text} \u00B7 {Formatters.Time(item.Due)}", "reminder-set", 3));
         return true;
     }
 
@@ -47,7 +47,7 @@ public sealed class ReminderModule : IIslandModule
     {
         if (item.Due <= DateTime.Now) return;
         _store.Add(item);
-        _ctx.Bus.Publish(new NotificationPosted("Reminder set", $"{item.Text} \u00B7 {item.Due:ddd HH:mm}", "reminder-set", 3));
+        _ctx.Bus.Publish(new NotificationPosted("Reminder set", $"{item.Text} \u00B7 {Formatters.DayTime(item.Due)}", "reminder-set", 3));
     }
 
     private void Tick()
@@ -58,7 +58,7 @@ public sealed class ReminderModule : IIslandModule
             foreach (var r in _store.TakeDue(now))
             {
                 bool late = (now - r.Due).TotalMinutes >= 2;
-                _ctx.Bus.Publish(new NotificationPosted("Reminder", late ? $"{r.Text} (was due {r.Due:HH:mm})" : r.Text, "reminder", 10));
+                _ctx.Bus.Publish(new NotificationPosted("Reminder", late ? $"{r.Text} (was due {Formatters.Time(r.Due)})" : r.Text, "reminder", 10));
             }
         }
         catch (Exception ex) { Logger.Error("Reminder tick failed", ex); }

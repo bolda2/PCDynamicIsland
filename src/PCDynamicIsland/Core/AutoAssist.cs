@@ -43,8 +43,8 @@ public static class MorningBrief
     {
         var l = new List<string>();
         if (w != null) l.Add($"{Math.Round(w.TempC)}° {w.Condition.ToLowerInvariant()} in {w.Place}");
-        if (meetings.Count > 0) l.Add(meetings.Count == 1 ? $"1 meeting · {meetings[0].Title} at {meetings[0].Start:HH:mm}" : $"{meetings.Count} meetings · first at {meetings[0].Start:HH:mm}");
-        foreach (var m in myMatches.Take(2)) l.Add($"⚽ {m.Home} v {m.Away} · {m.StartUtc.ToLocalTime():HH:mm}");
+        if (meetings.Count > 0) l.Add(meetings.Count == 1 ? $"1 meeting · {meetings[0].Title} at {Formatters.Time(meetings[0].Start)}" : $"{meetings.Count} meetings · first at {Formatters.Time(meetings[0].Start)}");
+        foreach (var m in myMatches.Take(2)) l.Add($"⚽ {m.Home} v {m.Away} · {Formatters.Time(m.StartUtc.ToLocalTime())}");
         if (reminders > 0) l.Add($"{reminders} reminder{(reminders == 1 ? "" : "s")} today");
         if (l.Count == 0) l.Add("A clear day - nothing on the calendar");
         return l;

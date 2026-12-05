@@ -48,6 +48,9 @@ public sealed class AppSettings
     public bool GameBoost { get; set; } = true;
     public bool NetHogAlerts { get; set; } = true;        // ping jumps in a game: tell who is using the connection (and offer to pause it)
     public bool AutoPauseDownloads { get; set; }          // pause downloaders (Steam, Epic, torrents, OneDrive...) by themselves during games
+    public bool Clock12h { get; set; } = true;            // times on the island in the 12-hour clock (8:30 PM)
+    public bool GameBar { get; set; } = true;             // in-game bar over fullscreen games: FPS, CPU / GPU, ping, Discord, goals
+    public int GameBarCorner { get; set; } = 2;           // GameBarCorner: 0 top left, 1 top centre, 2 top right, 3 bottom left, 4 bottom right
     public bool GameAlertsOverGames { get; set; } = true; // important game alerts show for a few seconds even over a fullscreen game           // High performance power plan while a game runs (your plan comes back afterwards)
     public bool RgbLighting { get; set; } = true;         // the island's moments on RGB lights (OpenRGB / Logitech G HUB, when one runs)
     public bool RgbMusic { get; set; } = true;            // lights breathe with the music's bass in the album colour (not while gaming)
