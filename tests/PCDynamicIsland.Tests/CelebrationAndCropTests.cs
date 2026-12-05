@@ -81,3 +81,92 @@ public class ImageCropTests
         Assert.True(ImageCrop.DarkShare(white, w, h, stride) < 0.1);
     }
 }
+
+public class FootballExtrasTests
+{
+    private static FootballMatch M(string id, string h, string a, int hs, int @as, string state = "in") =>
+        new(id, "eng.1", h, h, 0, hs, a, a, 0, @as, state, "", "60'", "", System.DateTime.UtcNow.AddHours(1), System.Array.Empty<GoalInfo>(), System.Array.Empty<CardInfo>(), h, a);
+
+    [Fact]
+    public void TableAsItStandsCountsLiveScoresAndArrows()
+    {
+        var table = new System.Collections.Generic.List<TableRow> { new(1, "A", "A", 10, 25, 10, "A"), new(2, "B", "B", 10, 24, 12, "B"), new(3, "C", "C", 10, 20, 3, "C") };
+        var now = Standings.AsItStands(table, new[] { M("1", "B", "C", 2, 0), M("2", "X", "Y", 0, 0, "post") });
+        Assert.Equal("B", now[0].TeamId); Assert.Equal(1, now[0].Move); Assert.True(now[0].Live);
+        Assert.Equal(27, now[0].Points); Assert.Equal(11, now[0].Played); Assert.Equal(14, now[0].GoalDiff);
+        Assert.Equal("A", now[1].TeamId); Assert.Equal(-1, now[1].Move); Assert.False(now[1].Live);
+        Assert.Equal("now 1st ▲1", Standings.PlaceLine(now, "B"));
+        Assert.Equal(table, Standings.AsItStands(table, new[] { M("3", "A", "B", 1, 0, "post") }));
+        Assert.Equal("22nd", Standings.Ordinal(22)); Assert.Equal("11th", Standings.Ordinal(11)); Assert.Equal("3rd", Standings.Ordinal(3));
+    }
+
+    [Fact]
+    public void PredictionPoints()
+    {
+        Assert.Equal(3, PredictionStore.Score(2, 1, 2, 1));
+        Assert.Equal(2, PredictionStore.Score(3, 2, 2, 1));
+        Assert.Equal(2, PredictionStore.Score(0, 0, 1, 1));
+        Assert.Equal(1, PredictionStore.Score(3, 0, 2, 1));
+        Assert.Equal(0, PredictionStore.Score(1, 2, 2, 1));
+    }
+
+    [Fact]
+    public void PredictionsCloseAtKickOffAndSettleOnce()
+    {
+        string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "pred-" + System.Guid.NewGuid() + ".json");
+        try
+        {
+            var store = new PredictionStore(path);
+            var m = M("77", "LIV", "ARS", 0, 0, "pre");
+            Assert.True(store.Guess(m, 2, 1, System.DateTime.UtcNow));
+            Assert.False(store.Guess(m with { State = "in" }, 3, 0, System.DateTime.UtcNow));
+            var p = store.Settle(m with { State = "post", HomeScore = 2, AwayScore = 1 });
+            Assert.Equal(3, p!.Points);
+            Assert.Equal(3, store.Settle(m with { State = "post", HomeScore = 0, AwayScore = 5 })!.Points);   // once
+            Assert.Equal(3, new PredictionStore(path).For("77")!.Points);                                      // kept on disk
+            Assert.Equal("Your guess 2–1 · +3", PredictionStore.Line(p));
+        }
+        finally { System.IO.File.Delete(path); }
+    }
+
+    [Fact]
+    public void VarDisallowedGoalIsReported()
+    {
+        var before = M("5", "LIV", "ARS", 1, 0) with { Goals = new[] { new GoalInfo("Salah", "60'", true, false, false) } };
+        var after = M("5", "LIV", "ARS", 0, 0);
+        var c = Football.Diff(before, after).Single();
+        Assert.Equal("var", c.Kind); Assert.True(c.Goal!.ForHome); Assert.Equal("Salah", c.Goal.Scorer);
+        var card = MoreCards.MatchUpdate(c);
+        Assert.Equal("GOAL DISALLOWED", card.Match!.Headline);
+        Assert.Equal(1, card.Match.PrevHome);
+        // a goal after that is a new goal again
+        Assert.Equal("goal", Football.Diff(after, before).Single().Kind);
+    }
+
+    [Fact]
+    public void LineupPlacesFormationAndSides()
+    {
+        var xi = new TeamLineup("4-3-3", new[] { "G", "RB", "CD-R", "CD-L", "LB", "CM-R", "DM", "CM-L", "RW", "F", "LW" }
+            .Select((p, i) => new LineupPlayer("P" + i, (i + 1).ToString(), p)).ToList());
+        var places = Lineup.Place(xi);
+        Assert.Equal(11, places.Count);
+        Assert.Equal(0, places[0].Depth);
+        Assert.Equal(4, places.Count(p => p.Depth == 1.0 / 3));
+        var back = places.Where(p => p.Depth == 1.0 / 3).OrderBy(p => p.Across).ToList();
+        Assert.Equal("RB", back[0].Player.Pos); Assert.Equal("LB", back[^1].Player.Pos);
+        Assert.Equal("van Dijk", Lineup.ShortName("Virgil van Dijk"));
+        Assert.Equal("Mac Allister", Lineup.ShortName("Alexis Mac Allister"));
+        Assert.Equal("Salah", Lineup.ShortName("Mohamed Salah"));
+        Assert.Equal("Gabriel", Lineup.ShortName("Gabriel"));
+    }
+
+    [Fact]
+    public void DisallowedLightIsBetweenCardsAndFullTime()
+    {
+        Assert.True(LightCue.Disallowed > LightCue.RedCard && LightCue.Disallowed < LightCue.FullTime);
+        var show = new LightShow();
+        Assert.True(show.Trigger(LightCue.Disallowed, 0, new Rgb(200, 0, 0)));
+        Assert.NotNull(show.At(0.5, 0.14, 0.1));
+        Assert.NotNull(show.At(1.5, 0.5, 0.9));
+    }
+}

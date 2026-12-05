@@ -255,6 +255,20 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.9 — VAR, the table as it stands, line-ups on a pitch, score predictions
+
+- **VAR**: when a goal is taken away, a purple *Goal disallowed* card says whose goal was ruled out, the score bug winds the goal
+  back, and (your team) the keys show the referee's TV screen, then the goal light flickers and goes out.
+- **The table as it stands**: while matches are live the league table counts them at their current score, re-sorts, and shows
+  green / red arrows for who moved and a red mark for who is playing now. It updates with every goal while it's open, and a goal
+  card says where the scoring team now sits ("now 1st ▲1").
+- **Line-ups on a pitch**: *Line-ups* on the pre-match card draws both starting XIs in their formation on a pitch (shirt colour,
+  number, name), the lines running out from the goalkeepers.
+- **Guess the score**: *Predict* on the pre-match card opens a small capsule over the island (arrows, scroll or type "21").
+  3 points for the exact score, 2 for the winner and margin, 1 for the winner; the full-time card shows how your guess did and
+  your points this week. Tray > *My score predictions* lists them.
+- **Form**: the pre-match card shows both teams' last five results as green / grey / red dots.
+
 ## v1.8 — a new scoreboard, crests and faces, a celebration for every league
 
 - **New score bug**: a glass capsule, each side washed in its team's colour, big crests, the score large in the middle with the

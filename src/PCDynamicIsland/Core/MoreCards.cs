@@ -98,16 +98,22 @@ public static class MoreCards
             "red" when c.Card != null => $"Red card · {c.Card.Player} {c.Card.Minute}".Trim(),
             "yellow" when c.Card != null => $"Yellow card · {c.Card.Player} {c.Card.Minute}".Trim(),
             "penmiss" when c.Card != null => $"Penalty missed · {c.Card.Player} {c.Card.Minute}".Trim(),
+            "var" => "VAR · goal disallowed",
             _ => m.Status
         };
-        string headline = c.Kind switch { "kickoff" => "KICK-OFF", "halftime" => "HALF-TIME", "fulltime" => "FULL-TIME", "red" => "RED CARD", "yellow" => "YELLOW CARD", "penmiss" => "PENALTY MISSED", _ => m.Status.ToUpperInvariant() };
+        string headline = c.Kind switch { "kickoff" => "KICK-OFF", "halftime" => "HALF-TIME", "fulltime" => "FULL-TIME", "red" => "RED CARD", "yellow" => "YELLOW CARD", "penmiss" => "PENALTY MISSED", "var" => "GOAL DISALLOWED", _ => m.Status.ToUpperInvariant() };
         string detail = c.Kind is "red" or "yellow" or "penmiss" && c.Card != null ? $"{c.Card.Player} {c.Card.Minute} · {(c.Card.ForHome ? m.Home : m.Away)}".Trim()
+            : c.Kind == "var" && c.Goal != null ? $"{(c.Goal.Scorer.Length > 0 ? c.Goal.Scorer + "'s goal" : "The goal")} ruled out · {(c.Goal.ForHome ? m.Home : m.Away)}"
             : c.Kind is "halftime" or "fulltime" ? string.Join("   ", new[] { MatchViewLayout.Scorers(m, true), MatchViewLayout.Scorers(m, false) }.Where(x => x.Length > 0))
             : $"{m.Home} v {m.Away}";
         if (detail.Length == 0) detail = $"{m.Home} v {m.Away}";
         return new IslandRequest(IslandKind.Football, 2, $"match:{m.Id}:{c.Kind}:{m.HomeScore}-{m.AwayScore}", 7,
             m.ScoreLine, $"{what} · {lg.Name}", Glyph: "⚽", Fx: MatchFx(m, FxKind.Football),
-            Match: new MatchView(MatchViewKind.Update, lg, m, new[] { m }, headline, detail, Tag: c.Kind));
+            Match: new MatchView(MatchViewKind.Update, lg, m, new[] { m }, headline, detail, Tag: c.Kind,
+                // VAR: the score bug winds the disallowed goal back
+                Goal: c.Kind == "var" ? c.Goal : null,
+                PrevHome: c.Kind == "var" && c.Goal?.ForHome == true ? m.HomeScore + 1 : -1,
+                PrevAway: c.Kind == "var" && c.Goal?.ForHome == false ? m.AwayScore + 1 : -1));
     }
 
     /// <summary>Live stats of a match in play (opened from my team's card): the score bug and the stats right away.</summary>
@@ -134,6 +140,30 @@ public static class MoreCards
             Fx: MatchFx(m, FxKind.Football),
             Match: new MatchView(MatchViewKind.Prematch, lg, m, new[] { m }, "KICK-OFF IN", detail, HomeXI: home, AwayXI: away));
     }
+
+    /// <summary>A short football note (a guess saved, guessing closed).</summary>
+    public static IslandRequest Info(string key, string title, string subtitle) =>
+        new(IslandKind.Football, 2, key, 4, title, subtitle, Glyph: "⚽");
+
+    /// <summary>This week's guesses: points, exact scores, right results, then the latest guesses with how each went.</summary>
+    public static IslandRequest Predictions(PredictionWeek wk, IReadOnlyList<Prediction> all)
+    {
+        string title = wk.Settled == 0 && wk.Pending == 0 ? "No guesses this week" : $"{wk.Points} pts this week";
+        string sub = wk.Settled == 0 && wk.Pending == 0 ? "Press Predict on a match card before kick-off"
+            : $"{wk.Exact} exact · {wk.Right} right of {wk.Settled}" + (wk.Pending > 0 ? $" · {wk.Pending} still to play" : "");
+        string body = string.Join("\n", all.Take(8).Select(p => p.Points is int pts
+            ? $"{p.HomeTag} {p.FinalHome}–{p.FinalAway} {p.AwayTag}   guess {p.HomeGoals}–{p.AwayGoals}   {(pts > 0 ? "+" + pts : "0")}"
+            : $"{p.HomeTag} v {p.AwayTag}   guess {p.HomeGoals}–{p.AwayGoals}   {p.StartUtc.ToLocalTime():ddd HH:mm}"));
+        return new IslandRequest(IslandKind.Football, 2, "predictions", 12, title, sub, Glyph: "⚽", Body: body, Expandable: all.Count > 2);
+    }
+
+    /// <summary>The pre-match card with the score-guess button (and your guess and both teams' recent form on it).</summary>
+    public static IslandRequest WithGuess(IslandRequest card, Prediction? guess, Action predict, IReadOnlyList<char>? homeForm = null, IReadOnlyList<char>? awayForm = null) =>
+        card.Match is not { } v ? card : card with
+        {
+            Action1 = guess == null ? "Predict" : "Change guess", OnAction1 = predict,
+            Match = v with { Guess = guess == null ? "" : PredictionStore.Line(guess), HomeForm = homeForm ?? v.HomeForm, AwayForm = awayForm ?? v.AwayForm }
+        };
 
     /// <summary>Several matches kicking off together (no favourite team set): one card listing them with a countdown.</summary>
     public static IslandRequest PrematchGroup(IReadOnlyList<FootballMatch> ms)
@@ -165,12 +195,15 @@ public static class MoreCards
 
     /// <summary>League table drawn like on TV: rank, crest, team, played, goal difference, points; Champions League places and the
     /// relegation zone marked. Collapsed shows the top five, "Expand" the whole table (up to 20).</summary>
-    public static IslandRequest Table(League lg, IReadOnlyList<TableRow>? rows, Action next)
+    public static IslandRequest Table(League lg, IReadOnlyList<TableRow>? rows, Action next, int liveMatches = 0)
     {
         string body = rows == null ? "" : string.Join("\n", rows.Take(20).Select(r => $"{r.Rank,2}.  {r.Tag,-4}  {r.Played} pl   {r.Points} pts   {(r.GoalDiff > 0 ? "+" : "")}{r.GoalDiff}"));
-        string sub = rows == null ? "Loading the table…" : rows.Count == 0 ? "No table for this competition" : $"Leader: {rows[0].Team} · {rows[0].Points} pts";
-        var view = rows is { Count: > 0 } ? new MatchView(MatchViewKind.Table, lg, null, Array.Empty<FootballMatch>(), $"{lg.Name} table", sub, Table: rows.Take(MatchViewLayout.TableMaxRows).ToList()) : null;
-        return new IslandRequest(IslandKind.Football, 2, "tbl:" + lg.Id + ":" + (rows?.Count ?? -1), 12, $"{lg.Name} table", sub,
+        string sub = rows == null ? "Loading the table…" : rows.Count == 0 ? "No table for this competition"
+            : liveMatches > 0 ? $"As it stands · {liveMatches} live · {rows[0].Team} top" : $"Leader: {rows[0].Team} · {rows[0].Points} pts";
+        // while matches are live the table moves with every goal: it is redrawn in place (the key stays the same)
+        var view = rows is { Count: > 0 } ? new MatchView(MatchViewKind.Table, lg, null, Array.Empty<FootballMatch>(), $"{lg.Name} table", sub,
+            Table: rows.Take(MatchViewLayout.TableMaxRows).ToList(), Tag: liveMatches > 0 ? "live" : "") : null;
+        return new IslandRequest(IslandKind.Football, 2, "tbl:" + lg.Id + ":" + (rows?.Count ?? -1), 12, liveMatches > 0 ? $"{lg.Name} · live table" : $"{lg.Name} table", sub,
             Glyph: "⚽", Body: body, Action1: "Next league", OnAction1: next, Expandable: rows is { Count: > MatchViewLayout.TableCollapsedRows },
             Fx: new FxSpec(FxKind.Football, HomeArgb: lg.Argb, AwayArgb: lg.Argb, LeagueArgb: lg.Argb), Match: view);
     }

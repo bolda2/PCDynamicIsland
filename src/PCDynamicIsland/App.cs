@@ -84,6 +84,8 @@ public sealed class App : Application
     private bool _onCall;
     private VoiceRoom? _voice;
     private int _fbLeague; private bool _fbTable;
+    private PredictionStore _predictions = null!;
+    private PredictWindow? _predictWin;
     private List<TableRow>? _fbRows; private string _fbRowsLeague = "";
     private LyricsModule _lyrics = null!;
     private readonly FileShelf _shelf = new();
@@ -118,6 +120,7 @@ public sealed class App : Application
         var toast = new WindowsToastListener();
         _battery = new BatteryModule(); _network = new NetworkModule(); _weather = new WeatherModule();
         _clip = new ClipboardModule(); _focus = new FocusTimerModule();
+        _predictions = new PredictionStore(System.IO.Path.Combine(Logger.Dir, "predictions.json"));
         _sysStats = new SystemStatsModule(); _privacy = new PrivacyModule(); _reminders = new ReminderModule();
         _update = new UpdateModule(); _adaptive = new AdaptiveModule(); _gpu = new GpuStatsModule(); _bright = new BrightnessModule(); _mouse = new MouseBatteryModule(); _headset = new HeadsetBatteryModule();
         _calendar = new CalendarModule(); _lyrics = new LyricsModule(); _football = new FootballModule(); _thermal = new ThermalModule(); var appAware = new AppAwareModule(); _usage = new UsageModule(); _discord = new DiscordVoiceModule(); _assist = new AutoAssistModule(); var care = new SystemCareModule(); var away = new AwayModule(); var spectrum = new SpectrumModule(); _games = new GameCenterModule(_thermal, _gpu); _nethog = new NetHogModule(_games); _lights = new LightingModule();
@@ -259,12 +262,13 @@ public sealed class App : Application
             n.Issue == NetIssue.RouterDown ? "No connection to your router" : "Internet is down", NetDoctor.Explain(n.Issue, n.PingMs), Glyph: "\uF384"))));
         _bus.Subscribe<NetBack>(b => UI(() => _mgr.Submit(new IslandRequest(IslandKind.Notification, 2, "netback:" + DateTime.Now.Ticks, 5,
             "Back online", $"The internet was gone for {Formatters.Duration(b.Down)}", Glyph: "\uE701"))));
-        _bus.Subscribe<FootballLineups>(x => UI(() => { if (_s.FootballEnabled) { _mgr.Submit(MoreCards.Prematch(x.Match, x.Home, x.Away) with { Title = "Line-ups are out", Priority = 3 }); Play(Cue.Whistle); } }));
+        _bus.Subscribe<FootballLineups>(x => UI(() => { if (_s.FootballEnabled) { SubmitPrematch(MoreCards.Prematch(x.Match, x.Home, x.Away) with { Title = "Line-ups are out", Priority = 3 }, x.Match); Play(Cue.Whistle); } }));
         _tickerTick.Tick += (_, _) => UpdateBadge();
         _bus.Subscribe<FootballUpdated>(_ => UI(() =>
         {
             _fbPolledAt = DateTime.UtcNow;
-            if (_island.IsShowingWidget(IslandKind.Football) && !_fbTable) _island.RefreshWidget(FootballCard());
+            // the scoreboard, or the table as it stands while matches are live, follows every poll
+            if (_island.IsShowingWidget(IslandKind.Football) && (!_fbTable || _fbRowsLeague == CurrentLeague().Id)) _island.RefreshWidget(FootballCard());
             UpdateBadge();
         }));
         _bus.Subscribe<ThermalChanged>(t => UI(() => { if (_island.IsShowingWidget(IslandKind.Thermal)) _island.RefreshWidget(MoreCards.Thermal(t.Reading)); }));
@@ -496,6 +500,7 @@ public sealed class App : Application
             case "control": OpenControl(); break;
             case "snap": Logger.Info("Snapshot: " + _island.SaveSnapshot(System.IO.Path.Combine(Logger.Dir, "island.png"))); break;
             case "team": ShowTeam(false); break;
+            case "predictions": ShowPredictions(); break;
             case "freeram": ShowFreeRam(); break;
             case "netuse": WhoUsesTheInternet(); break;
             case "lights": TestLights(); break;
@@ -1078,7 +1083,7 @@ public sealed class App : Application
     private void OnPrematch(FootballPrematch p)
     {
         if (!_s.FootballEnabled || !_s.FootballPrematch) return;
-        if (Football.IsFollowed(p.Match, _s.FootballTeams)) { _mgr.Submit(MoreCards.Prematch(p.Match, p.Home, p.Away)); Play(Cue.Whistle); UpdateBadge(); return; }
+        if (Football.IsFollowed(p.Match, _s.FootballTeams)) { SubmitPrematch(MoreCards.Prematch(p.Match, p.Home, p.Away), p.Match); Play(Cue.Whistle); UpdateBadge(); return; }
         if (!string.IsNullOrWhiteSpace(_s.FootballTeams) || !_s.FootballAlertAll) return;
         _preQueue.Add(p);
         _preFlush ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
@@ -1091,8 +1096,48 @@ public sealed class App : Application
         _preFlush?.Stop();
         if (_preQueue.Count == 0) return;
         var q = _preQueue.ToList(); _preQueue.Clear();
-        _mgr.Submit(q.Count == 1 ? MoreCards.Prematch(q[0].Match, q[0].Home, q[0].Away) : MoreCards.PrematchGroup(q.Select(x => x.Match).ToList()));
+        if (q.Count == 1) SubmitPrematch(MoreCards.Prematch(q[0].Match, q[0].Home, q[0].Away), q[0].Match);
+        else _mgr.Submit(MoreCards.PrematchGroup(q.Select(x => x.Match).ToList()));
         UpdateBadge();
+    }
+
+    // ---------------------------------------------------------------- score predictions
+    /// <summary>The pre-match card with the guess button, then both teams' last five results filled in when they arrive.</summary>
+    private async void SubmitPrematch(IslandRequest card, FootballMatch m)
+    {
+        card = MoreCards.WithGuess(card, _predictions.For(m.Id), () => OpenPredict(m, card));
+        _mgr.Submit(card);
+        try
+        {
+            if (await _football.SummaryJsonAsync(m.LeagueId, m.Id) is not { } json) return;
+            var hf = TeamCenter.ParseForm(json, m.HomeTag); var af = TeamCenter.ParseForm(json, m.AwayTag);
+            if (hf.Count == 0 && af.Count == 0) return;
+            card = MoreCards.WithGuess(card, _predictions.For(m.Id), () => OpenPredict(m, card), hf, af);
+            _mgr.Refresh(card);
+        }
+        catch (Exception ex) { Logger.Info("Pre-match form: " + ex.GetType().Name); }
+    }
+
+    private void OpenPredict(FootballMatch m, IslandRequest card)
+    {
+        if (!PredictionStore.IsOpen(m, DateTime.UtcNow)) { _mgr.Submit(MoreCards.Info("predict:closed", "Guessing closed at kick-off", $"{m.Home} v {m.Away}")); return; }
+        _predictWin?.Close();
+        _predictWin = new PredictWindow(m, _predictions.For(m.Id), _island.PillScreenRect(), IslandPlacement.IsBottom(_s.Position));
+        _predictWin.Saved += (h, a) =>
+        {
+            if (!_predictions.Guess(m, h, a, DateTime.UtcNow)) return;
+            Play(Cue.Pop);
+            var updated = MoreCards.WithGuess(card, _predictions.For(m.Id), () => OpenPredict(m, card), card.Match?.HomeForm, card.Match?.AwayForm);
+            if (!_mgr.Refresh(updated)) _mgr.Submit(MoreCards.Info("predict:" + m.Id, $"Your guess: {m.HomeTag} {h}–{a} {m.AwayTag}", "Points at full time"));
+        };
+        _predictWin.Closed += (_, _) => _predictWin = null;
+        _predictWin.Show();
+    }
+
+    private void ShowPredictions()
+    {
+        var wk = _predictions.Week(DateTime.Now);
+        _mgr.Show(MoreCards.Predictions(wk, _predictions.All), true);
     }
 
     private async void OnFootballAlert(MatchChange c)
@@ -1121,7 +1166,27 @@ public sealed class App : Application
                 _lights.Trigger(LightCue.FullTime, LightShow.Result(c.Match, homeMine), LightShow.GoalColors(homeMine ? c.Match.HomeArgb : c.Match.AwayArgb));
                 break;
         }
+        if (c.Kind == "var")
+        {
+            // VAR took a goal away: the scoring side's light goes out on the keys
+            uint side = c.Goal?.ForHome != false ? c.Match.HomeArgb : c.Match.AwayArgb;
+            if (mine) _lights.Trigger(LightCue.Disallowed, LightShow.GoalColors(side));
+        }
         var card = c.Kind == "goal" && c.Goal != null ? MoreCards.Goal(c.Match, c.Goal) : MoreCards.MatchUpdate(c);
+        // a goal: where the scoring team now sits in the table as it stands (from the cached table: the card never waits for it)
+        if (c.Kind == "goal" && c.Goal != null && card.Match is { } gv && _football.CachedTable(c.Match.LeagueId) is { Count: > 0 } tbl)
+        {
+            _football.ByLeague.TryGetValue(c.Match.LeagueId, out var lms);
+            string place = Standings.PlaceLine(Standings.AsItStands(tbl, (lms ?? new List<FootballMatch>()).Where(x => x.Id != c.Match.Id).Append(c.Match)),
+                c.Goal.ForHome ? c.Match.HomeId : c.Match.AwayId);
+            if (place.Length > 0) card = card with { Match = gv with { Detail = gv.Detail + " · " + place } };
+        }
+        // full time: the guess is scored
+        if (c.Kind == "fulltime" && _predictions.Settle(c.Match) is { } settled && card.Match is { } fv)
+        {
+            var wk = _predictions.Week(DateTime.Now);
+            card = card with { Match = fv with { Guess = PredictionStore.Line(settled) + $" · {wk.Points} pts this week" } };
+        }
         // my team scored: the celebration is in my team's colours
         if (c.Kind == "goal" && c.Goal != null && card.Match != null
             && Football.IsFollowed(c.Goal.ForHome ? c.Match with { Away = "", AwayTag = "" } : c.Match with { Home = "", HomeTag = "" }, _s.FootballTeams))
@@ -1162,8 +1227,14 @@ public sealed class App : Application
     private IslandRequest FootballCard()
     {
         var lg = CurrentLeague();
-        if (_fbTable) return MoreCards.Table(lg, _fbRowsLeague == lg.Id ? _fbRows : null, NextLeague);
         _football.ByLeague.TryGetValue(lg.Id, out var list);
+        if (_fbTable)
+        {
+            // while matches are live: the table as it stands, with arrows for the teams moving
+            var rows = _fbRowsLeague == lg.Id ? _fbRows : null;
+            int live = list?.Count(m => m.Live) ?? 0;
+            return MoreCards.Table(lg, rows != null && live > 0 ? Standings.AsItStands(rows, list!) : rows, NextLeague, live);
+        }
         return MoreCards.Scoreboard(lg, list, _football.Loaded, _football.LastError, ShowTable, _s.FootballLeagues.Count > 1);
     }
 

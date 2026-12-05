@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -161,7 +161,7 @@ public sealed partial class MatchBoard : FrameworkElement
     private double IntroEnd => _v == null ? 0 : _v.Kind == MatchViewKind.Goal ? 4.9 : MatchViewLayout.HasStats(_v) ? MatchViewLayout.FlipAt(_v) + 1.8 : 3.4;
     private List<Confetti.Piece>? _confetti;
 
-    private bool NeedsPulse => _v != null && (_v.Match is { Live: true } || _v.Rows.Any(r => r.Live));
+    private bool NeedsPulse => _v != null && (_v.Match is { Live: true } || _v.Rows.Any(r => r.Live) || (_v.Table?.Any(r => r.Live) ?? false));
 
     // ------------------------------------------------------------------ helpers
     private static SolidColorBrush B(uint argb)
@@ -486,7 +486,8 @@ public sealed partial class MatchBoard : FrameworkElement
     private void DrawUpdate(DrawingContext dc, MatchView v, double w)
     {
         var m = v.Match!;
-        ScoreBug(dc, v, m, w / 2, BugY, P(0, 0.45), 0, 1, 0);
+        if (v.Tag == "var") ScoreBug(dc, v, m, w / 2, BugY, P(0, 0.45), v.Goal?.ForHome == false ? 2 : 1, P(0.7, 0.6), Math.Max(0, 1 - P(0.7, 0.9)) * (_t >= 0.7 ? 1 : 0));
+        else ScoreBug(dc, v, m, w / 2, BugY, P(0, 0.45), 0, 1, 0);
         if (!MatchViewLayout.HasStats(v)) { DrawUpdateFront(dc, v, m, w); return; }
         // the lower half turns over like a card: timeline on the front, the match stats on the back
         double f = P(MatchViewLayout.FlipAt(v), 0.62), yc = (52 + ActualHeight) / 2;
@@ -535,12 +536,12 @@ public sealed partial class MatchBoard : FrameworkElement
     {
         double k = OutCubic(P(0.45, 0.45));
         if (k <= 0) return;
-        uint chip = v.Tag switch { "kickoff" => 0xFF30D158, "halftime" => 0xFFFF9F0A, "fulltime" => 0xFFE5E5EA, "red" => 0xFFFF3B30, "yellow" => 0xFFFFD60A, "penmiss" => 0xFFFF9F0A, _ => v.League.Argb };
+        uint chip = v.Tag switch { "kickoff" => 0xFF30D158, "halftime" => 0xFFFF9F0A, "fulltime" => 0xFFE5E5EA, "red" => 0xFFFF3B30, "yellow" => 0xFFFFD60A, "penmiss" => 0xFFFF9F0A, "var" => VarPurple, _ => v.League.Argb };
         double y = 58, x = 16 + (1 - k) * 20;
         dc.PushOpacity(k);
         var lbl = Txt(v.Headline, 11, 800, chip is 0xFFE5E5EA or 0xFFFFD60A ? 0xFF111111 : White);
-        bool card = v.Tag is "red" or "yellow";
-        double cw = lbl.WidthIncludingTrailingWhitespace + (card ? 34 : 20);
+        bool card = v.Tag is "red" or "yellow", var = v.Tag == "var";
+        double cw = lbl.WidthIncludingTrailingWhitespace + (card || var ? 34 : 20);
         dc.DrawRoundedRectangle(B(chip), null, new Rect(x, y, cw, 24), 12, 12);
         double lx = x + 10;
         if (card)
@@ -551,9 +552,29 @@ public sealed partial class MatchBoard : FrameworkElement
             dc.Pop();
             lx = x + 24;
         }
+        if (var)
+        {
+            // the referee's TV screen, traced in the air
+            double tr = OutCubic(P(0.5, 0.6));
+            var screen = new Rect(x + 8, y + 6, 13, 10);
+            dc.DrawGeometry(null, new Pen(B(White), 1.6) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, Traced(screen, tr));
+            if (tr >= 1) dc.DrawRectangle(B(White), null, new Rect(screen.X + 4.5, screen.Bottom + 1.5, 4, 1.6));
+            lx = x + 26;
+        }
         dc.DrawText(lbl, new Point(lx, y + 12 - lbl.Height / 2));
-        if (!MatchViewLayout.HasTimeline(v)) TextAt(dc, v.Detail, 12.5, x + cw + 10, y + 3, 500, Dim, w - (x + cw + 10) - 16, display: false);
-        else TextAt(dc, $"{m.Home} v {m.Away}", 12, x + cw + 10, y + 4, 500, Faint, w - (x + cw + 10) - 16, display: false);
+        // your guess on the full-time card: green when it scored
+        double right = w - 16;
+        if (v.Guess.Length > 0)
+        {
+            bool won = v.Guess.Contains(" +", StringComparison.Ordinal);
+            var gt = Txt(v.Guess, 10.5, 750, won ? 0xFF0B0B0B : White, 0, false);
+            double gw = gt.WidthIncludingTrailingWhitespace + 18;
+            dc.DrawRoundedRectangle(B(won ? 0xFF30D158 : 0x33FFFFFF), null, new Rect(right - gw, y + 2, gw, 20), 10, 10);
+            dc.DrawText(gt, new Point(right - gw + 9, y + 12 - gt.Height / 2));
+            right -= gw + 8;
+        }
+        if (!MatchViewLayout.HasTimeline(v)) TextAt(dc, v.Detail, 12.5, x + cw + 10, y + 3, 500, Dim, right - (x + cw + 10), display: false);
+        else TextAt(dc, $"{m.Home} v {m.Away}", 12, x + cw + 10, y + 4, 500, Faint, right - (x + cw + 10), display: false);
         dc.Pop();
         if (MatchViewLayout.HasTimeline(v)) DrawTimeline(dc, m, w, v.Tag == "halftime" ? 45 : 90);
     }
@@ -639,41 +660,119 @@ public sealed partial class MatchBoard : FrameworkElement
         Team(true); Team(false);
         TextMid(dc, "VS", 11, w / 2, y + 15, 800, Faint);
         dc.Pop();
-        // formations
+        // formations, recent form (last five: green win, grey draw, red loss) and your guess
         dc.PushOpacity(k3);
         bool xi = MatchViewLayout.HasLineups(v);
         if (xi)
         {
-            TextAt(dc, v.HomeXI?.Formation is { Length: > 0 } hf ? hf : "–", 12, 56, 101, 650, Dim, 120);
-            TextAt(dc, v.AwayXI?.Formation is { Length: > 0 } af ? af : "–", 12, w - 56, 101, 650, Dim, 0, 1);
+            TextAt(dc, v.HomeXI?.Formation is { Length: > 0 } hf ? hf : "–", 12, 56, 99, 650, Dim, 120);
+            TextAt(dc, v.AwayXI?.Formation is { Length: > 0 } af ? af : "–", 12, w - 56, 99, 650, Dim, 0, 1);
         }
-        else TextMid(dc, v.Detail, 11.5, w / 2, 110, 500, Faint);
+        else if (v.Guess.Length == 0 && v.HomeForm == null) TextMid(dc, v.Detail, 11.5, w / 2, 110, 500, Faint);
+        FormDots(dc, v.HomeForm, xi ? 100 : 56, 119, false);
+        FormDots(dc, v.AwayForm, xi ? w - 100 : w - 56, 119, true);
+        if (v.Guess.Length > 0)
+        {
+            var gt = Txt(v.Guess, 10.5, 750, White, 0, false);
+            double gw = gt.WidthIncludingTrailingWhitespace + 18;
+            dc.DrawRoundedRectangle(B(0x2630D158), new Pen(B(0x8030D158), 1), new Rect(w / 2 - gw / 2, 106, gw, 20), 10, 10);
+            dc.DrawText(gt, new Point(w / 2 - gt.WidthIncludingTrailingWhitespace / 2, 116 - gt.Height / 2));
+        }
         dc.Pop();
         if (!_expanded || !xi) return;
-        // starting XIs, two columns, rows dropping in one after another
-        double top = 140;
-        dc.DrawRectangle(B(0x1AFFFFFF), null, new Rect(16, top - 8, w - 32, 1));
-        TextAt(dc, "STARTING XI", 9.5, w / 2, top - 4, 750, Faint, 0, 0);
-        void Column(TeamLineup? t, double x0, uint col, bool right)
+        DrawPitch(dc, v, m, w, 140);
+    }
+
+    private const uint VarPurple = 0xFFAF52DE;
+
+    /// <summary>The last five results as dots, oldest to newest reading toward the middle of the card.</summary>
+    private void FormDots(DrawingContext dc, IReadOnlyList<char>? form, double x, double cy, bool fromRight)
+    {
+        if (form is not { Count: > 0 }) return;
+        var list = form.TakeLast(5).ToList();
+        for (int i = 0; i < list.Count; i++)
         {
-            if (t == null) return;
-            for (int i = 0; i < t.XI.Count && i < 11; i++)
+            double a = OutBack(P(0.6 + i * 0.06, 0.3));
+            if (a <= 0) continue;
+            uint c = list[i] switch { 'W' => 0xFF30D158, 'L' => 0xFFFF453A, _ => 0xFF8E8E93 };
+            double cx = fromRight ? x - i * 11 - 4 : x + i * 11 + 4;
+            dc.DrawEllipse(B(c), null, new Point(cx, cy), 3.6 * a, 3.6 * a);
+        }
+    }
+
+    /// <summary>
+    /// Both starting XIs on a pitch: home attacking right, away attacking left, each player a shirt-coloured disc with the number and
+    /// the surname under it, in the lines of the formation (4-3-3, 4-2-3-1...). The lines run out from the goalkeepers one after another.
+    /// </summary>
+    private void DrawPitch(DrawingContext dc, MatchView v, FootballMatch m, double w, double top)
+    {
+        double x0 = 16, x1 = w - 16, ph = MatchViewLayout.PitchH, y1 = top + ph;
+        var field = new Rect(x0, top, x1 - x0, ph);
+        double k = OutCubic(P(0.05, 0.45));
+        dc.PushOpacity(k);
+        dc.PushClip(new RectangleGeometry(field, 12, 12));
+        dc.DrawRectangle(PitchGrass, null, field);
+        for (int i = 0; i < 10; i += 2) dc.DrawRectangle(B(0x0DFFFFFF), null, new Rect(x0 + field.Width * i / 10, top, field.Width / 10, ph));   // mowing stripes
+        var line = new Pen(B(0x4DFFFFFF), 1);
+        double cx = w / 2, cy = top + ph / 2;
+        dc.DrawLine(line, new Point(cx, top), new Point(cx, y1));
+        dc.DrawEllipse(null, line, new Point(cx, cy), 24, 24);
+        dc.DrawEllipse(B(0x66FFFFFF), null, new Point(cx, cy), 1.6, 1.6);
+        double bw = 34, bh = ph * 0.56, gw = 12, gh = ph * 0.26;
+        dc.DrawRectangle(null, line, new Rect(x0, cy - bh / 2, bw, bh)); dc.DrawRectangle(null, line, new Rect(x1 - bw, cy - bh / 2, bw, bh));
+        dc.DrawRectangle(null, line, new Rect(x0, cy - gh / 2, gw, gh)); dc.DrawRectangle(null, line, new Rect(x1 - gw, cy - gh / 2, gw, gh));
+        dc.Pop();
+        dc.DrawRoundedRectangle(null, line, field, 12, 12);
+        dc.Pop();
+        Side(v.HomeXI, Visible(m.HomeArgb), true);
+        Side(v.AwayXI, Visible(m.AwayArgb), false);
+
+        void Side(TeamLineup? t, uint col, bool home)
+        {
+            if (t is not { XI.Count: > 0 }) return;
+            var places = Lineup.Place(t);
+            uint tc = MatchViewLayout.DarkText(col) ? 0xFF111111 : White;
+            foreach (var (pl, depth, across) in places)
             {
-                double a = OutCubic((_t - 0.1 - i * 0.04) / 0.3);
+                // depth 0 = goalkeeper .. 1 = the most advanced line; each half of the pitch belongs to one team
+                double px = home ? x0 + 14 + depth * (cx - 46 - x0) : x1 - 14 - depth * (x1 - 46 - cx);
+                // facing right, the home side's right flank is the bottom of the pitch; facing left, the away side's is the top
+                double py = top + 12 + (home ? 1 - across : across) * (ph - 30);
+                double a = OutBack(P(0.25 + depth * 0.45, 0.35));
                 if (a <= 0) continue;
-                double yy = top + 14 + i * MatchViewLayout.XiLineH;
-                var p = t.XI[i];
-                dc.PushOpacity(a);
-                double nx = right ? x0 - (1 - a) * 10 : x0 + (1 - a) * 10;
-                double chipX = right ? nx - 22 : nx;
-                dc.DrawRoundedRectangle(B(Alpha(col, 0.9)), null, new Rect(chipX, yy + 1, 22, 13), 4, 4);
-                TextMid(dc, p.Jersey, 9, chipX + 11, yy + 7.5, 800, MatchViewLayout.DarkText(col) ? 0xFF111111 : White);
-                TextAt(dc, p.Name, 11.5, right ? chipX - 6 : chipX + 28, yy - 1, 500, 0xE6FFFFFF, w / 2 - 70, right ? 1 : -1, display: false);
+                dc.PushOpacity(Math.Min(1, a));
+                dc.DrawEllipse(B(0x59000000), null, new Point(px, py + 1), 8.6 * a, 8.6 * a);
+                dc.DrawEllipse(B(col), new Pen(B(0xB3FFFFFF), 1), new Point(px, py), 8 * a, 8 * a);
+                TextMid(dc, pl.Jersey, 8.5, px, py, 800, tc);
+                string surname = Lineup.ShortName(pl.Name);
+                TextAt(dc, surname, 8, px, py + 8.5, 650, 0xE6FFFFFF, 52, 0, false);
                 dc.Pop();
             }
         }
-        Column(v.HomeXI, 16, m.HomeArgb, false);
-        Column(v.AwayXI, w - 16, m.AwayArgb, true);
+    }
+
+    private static readonly Brush PitchGrass = Frozen(new LinearGradientBrush(Color.FromRgb(0x14, 0x3D, 0x26), Color.FromRgb(0x0C, 0x2A, 0x19), 90));
+
+    /// <summary>A rectangle drawn round from its top-left corner, <paramref name="frac"/> of the way.</summary>
+    private static Geometry Traced(Rect r, double frac)
+    {
+        frac = C01(frac);
+        if (frac <= 0.001) return Geometry.Empty;
+        var pts = new[] { r.TopLeft, r.TopRight, r.BottomRight, r.BottomLeft, r.TopLeft };
+        double total = 2 * (r.Width + r.Height), left = total * frac;
+        var g = new StreamGeometry();
+        using (var c = g.Open())
+        {
+            c.BeginFigure(pts[0], false, false);
+            for (int i = 1; i < pts.Length && left > 0; i++)
+            {
+                double seg = (pts[i] - pts[i - 1]).Length;
+                if (left >= seg) { c.LineTo(pts[i], true, true); left -= seg; }
+                else { c.LineTo(pts[i - 1] + (pts[i] - pts[i - 1]) * (left / seg), true, true); left = 0; }
+            }
+        }
+        g.Freeze();
+        return g;
     }
 
     private void DrawBoard(DrawingContext dc, MatchView v, double w)
@@ -772,8 +871,8 @@ public sealed partial class MatchBoard : FrameworkElement
         double k = OutCubic(P(0, 0.35));
         dc.PushOpacity(k);
         LeagueChip(dc, v.League, new Point(29, 25), 13);
-        TextAt(dc, v.League.Name, 14.5, 52, 9, 700, White, 200);
-        TextAt(dc, v.Detail, 11.5, 52, 28, 500, Faint, 220, display: false);
+        TextAt(dc, v.Tag == "live" ? v.League.Name + " · live" : v.League.Name, 14.5, 52, 9, 700, White, 220);
+        TextAt(dc, v.Detail, 11.5, 52, 28, 500, v.Tag == "live" ? LiveText : Faint, 260, display: false);
         double xP = w - 104, xGd = w - 66, xPts = w - 22, y0 = MatchViewLayout.BoardHeader;
         TextAt(dc, "#", 9.5, 24, y0 - 2, 700, Faint, 0, 0, false);
         TextAt(dc, "TEAM", 9.5, 64, y0 - 2, 700, Faint, 0, -1, false);
@@ -796,9 +895,27 @@ public sealed partial class MatchBoard : FrameworkElement
             if (zone != 0) dc.DrawRoundedRectangle(B(zone), null, new Rect(14, y + 2, 3, MatchViewLayout.TableRowH - 7), 1.5, 1.5);
             TextAt(dc, r.Rank.ToString(CultureInfo.InvariantCulture), 11.5, 24, y + 1, 700, r.Rank <= 4 ? White : Dim, 0, 0);
             double nx = 40;
+            // as it stands: who is playing now, and who moved up or down
+            if (r.Live) dc.DrawRoundedRectangle(B(0x1FFF375F), null, new Rect(14, y - 1, w - 28, MatchViewLayout.TableRowH - 1), 5, 5);
+            if (r.Move != 0)
+            {
+                bool up = r.Move > 0;
+                double ax = xP - 34, ay = y + 9.5;
+                var tri = new StreamGeometry();
+                using (var c = tri.Open())
+                {
+                    c.BeginFigure(new Point(ax - 4, up ? ay + 2.5 : ay - 2.5), true, true);
+                    c.LineTo(new Point(ax + 4, up ? ay + 2.5 : ay - 2.5), false, false);
+                    c.LineTo(new Point(ax, up ? ay - 3.5 : ay + 3.5), false, false);
+                }
+                tri.Freeze();
+                dc.DrawGeometry(B(up ? 0xFF30D158 : 0xFFFF453A), null, tri);
+                TextAt(dc, Math.Abs(r.Move).ToString(CultureInfo.InvariantCulture), 9.5, ax + 6, y + 2.5, 750, up ? 0xFF30D158 : 0xFFFF453A);
+            }
             if (Logo(r.TeamId) is { } crest) Badge(dc, crest, new Point(nx + 8.5, y + 9.5), 8.5, 0xFF8E8E93);
             else dc.DrawEllipse(B(0x26FFFFFF), null, new Point(nx + 8.5, y + 9.5), 7, 7);
-            TextAt(dc, r.Team, 12, nx + 24, y + 1, 600, White, xP - (nx + 24) - 16);
+            TextAt(dc, r.Team, 12, nx + 24, y + 1, r.Live ? 700 : 600, White, xP - (nx + 24) - (r.Move != 0 ? 46 : 16));
+            if (r.Live) { double la = 0.55 + 0.45 * (0.5 + 0.5 * Math.Sin(_t * 4.2)); dc.DrawEllipse(B(Alpha(LiveRed, la)), null, new Point(nx + 20, y + 4), 2.4, 2.4); }
             TextAt(dc, r.Played.ToString(CultureInfo.InvariantCulture), 11.5, xP, y + 1, 500, Dim, 0, 0);
             TextAt(dc, (r.GoalDiff > 0 ? "+" : "") + r.GoalDiff.ToString(CultureInfo.InvariantCulture), 11.5, xGd, y + 1, 500, Dim, 0, 0);
             TextAt(dc, r.Points.ToString(CultureInfo.InvariantCulture), 12.5, xPts, y, 800, White, 0, 0);

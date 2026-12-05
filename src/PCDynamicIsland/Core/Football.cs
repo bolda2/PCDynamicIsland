@@ -63,7 +63,9 @@ public sealed record MatchChange(FootballMatch Match, string Kind, GoalInfo? Goa
 /// <summary>One line of the full-time stats: "Possession 59 | 41". <paramref name="Percent"/> = the values are percentages.</summary>
 public sealed record MatchStat(string Label, double Home, double Away, bool Percent);
 
-public sealed record TableRow(int Rank, string Tag, string Team, int Played, int Points, int GoalDiff, string TeamId = "");
+/// <summary>A row of a league table. <paramref name="Move"/>: places gained (+) or lost (-) as it stands while matches are live;
+/// <paramref name="Live"/>: the team is playing right now.</summary>
+public sealed record TableRow(int Rank, string Tag, string Team, int Played, int Points, int GoalDiff, string TeamId = "", int Move = 0, bool Live = false);
 
 /// <summary>Parses the ESPN soccer scoreboard / standings JSON and works out what changed between two polls. Pure logic.</summary>
 public static class Football
@@ -160,6 +162,16 @@ public static class Football
         for (int i = old.Yellows.Count; i < now.Yellows.Count; i++) res.Add(new MatchChange(now, "yellow", Card: now.Yellows[i]));
         for (int i = old.RedCards.Count; i < now.RedCards.Count; i++) res.Add(new MatchChange(now, "red", Card: now.RedCards[i]));
         for (int i = old.PenaltyMisses.Count; i < now.PenaltyMisses.Count; i++) res.Add(new MatchChange(now, "penmiss", Card: now.PenaltyMisses[i]));
+        // the score went back: VAR took a goal away (the side whose score dropped; the goal's details if they were known)
+        if (old.State == "in" && now.State == "in")
+        {
+            bool homeDown = now.HomeScore < old.HomeScore, awayDown = now.AwayScore < old.AwayScore;
+            if (homeDown || awayDown)
+            {
+                var gone = old.Goals.LastOrDefault(g => g.ForHome == homeDown && !now.Goals.Contains(g));
+                res.Add(new MatchChange(now, "var", gone ?? new GoalInfo("", now.Clock, homeDown, false, false)));
+            }
+        }
         if (!old.HalfTime && now.HalfTime) res.Add(new MatchChange(now, "halftime"));
         if (old.State == "in" && now.State == "post") res.Add(new MatchChange(now, "fulltime"));
         return res;

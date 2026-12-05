@@ -40,7 +40,7 @@ public readonly record struct Rgb(byte R, byte G, byte B)
 }
 
 /// <summary>What the lights react to (in order of importance: a bigger moment is never cut short by a smaller one).</summary>
-public enum LightCue { Level, Notice, Success, Hot, Alert, YellowCard, RedCard, FullTime, Penalty, Goal, Test }
+public enum LightCue { Level, Notice, Success, Hot, Alert, YellowCard, RedCard, Disallowed, FullTime, Penalty, Goal, Test }
 
 /// <summary>
 /// The light show the island plays on RGB devices (keyboard, mouse, PC through OpenRGB or Logitech G HUB). Every LED has a place:
@@ -76,6 +76,7 @@ public sealed class LightShow
         LightCue.Hot => 2.6,
         LightCue.Alert => 1.6,
         LightCue.YellowCard or LightCue.RedCard => 2.6,
+        LightCue.Disallowed => 3.0,
         LightCue.FullTime => 3.4,
         LightCue.Penalty => 3.6,
         LightCue.Goal => 4.6,
@@ -254,6 +255,25 @@ public sealed class LightShow
                 }
                 double puff = Math.Exp(-Math.Pow(dist / (0.1 + tt * 0.25), 2)) * Math.Max(0, 1 - tt / 0.9);
                 return white.Scale(puff * 0.8);
+            }
+            case LightCue.Disallowed:
+            {
+                // VAR: the referee draws the TV screen in the air (a purple frame), then the team's goal light flickers and goes out
+                var purple = new Rgb(175, 82, 222);
+                if (t < 1.0)
+                {
+                    double k = EaseOut(t / 0.7);
+                    double fx = Math.Abs(x - 0.5) / 0.36, fy = Math.Abs(y - 0.5) / 0.4;
+                    double frame = Math.Exp(-Math.Pow((Math.Max(fx, fy) - 1) / 0.12, 2));
+                    // the frame is drawn round from the top-left corner
+                    double ang = (Math.Atan2(y - 0.5, x - 0.5) + Math.PI * 1.75) % (Math.PI * 2) / (Math.PI * 2);
+                    return purple.Scale(frame * (ang <= k ? 1 : 0) + 0.05);
+                }
+                double tt = t - 1.0;
+                double flicker = tt < 0.6 ? (Math.Sin(tt * 55) > 0 ? 1 : 0.25) : 1;
+                double line = (tt - 0.5) / (d - 1.6);                // the light sinks from the top down and is gone
+                double lit = Smooth(line - 0.15, line, y);
+                return c[0].Scale(0.85 * flicker * lit * fadeOut);
             }
             case LightCue.FullTime:
             {

@@ -221,6 +221,9 @@ public sealed class FootballModule : IIslandModule
         catch (Exception ex) { Logger.Error($"Stats {leagueId}/{eventId} failed", ex); return new List<MatchStat>(); }
     }
 
+    /// <summary>The cached league table (no network), or null: for things that mustn't wait, like a goal card.</summary>
+    public List<TableRow>? CachedTable(string leagueId) { lock (_tables) return _tables.TryGetValue(leagueId, out var t) ? t.Rows : null; }
+
     /// <summary>League table (cached 30 min); null while unavailable.</summary>
     public async Task<List<TableRow>?> TableAsync(string leagueId)
     {

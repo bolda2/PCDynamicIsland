@@ -15,12 +15,13 @@ public sealed record TeamLineup(string Formation, IReadOnlyList<LineupPlayer> XI
 /// the goal (the scoring side's digit rolls from it); -1 = no roll.</summary>
 public sealed record MatchView(MatchViewKind Kind, League League, FootballMatch? Match, IReadOnlyList<FootballMatch> Rows,
     string Headline, string Detail, GoalInfo? Goal = null, TeamLineup? HomeXI = null, TeamLineup? AwayXI = null,
-    int PrevHome = -1, int PrevAway = -1, string Tag = "", IReadOnlyList<TableRow>? Table = null, IReadOnlyList<MatchStat>? Stats = null);
+    int PrevHome = -1, int PrevAway = -1, string Tag = "", IReadOnlyList<TableRow>? Table = null, IReadOnlyList<MatchStat>? Stats = null,
+    string Guess = "", IReadOnlyList<char>? HomeForm = null, IReadOnlyList<char>? AwayForm = null);
 
 /// <summary>Sizes of the match card (pure, testable).</summary>
 public static class MatchViewLayout
 {
-    public const double Width = 404, BoardRowH = 28, BoardHeader = 46, XiLineH = 15.5;
+    public const double Width = 404, BoardRowH = 28, BoardHeader = 46, XiLineH = 15.5, PitchH = 178;
     public const int BoardCollapsedRows = 3, BoardMaxRows = 10, TableCollapsedRows = 5, TableMaxRows = 20;
     public const double TableRowH = 21;
 
@@ -32,7 +33,7 @@ public static class MatchViewLayout
     {
         MatchViewKind.Goal => (Width, 128),
         MatchViewKind.Update => (Width, HasStats(v) ? 62 + StatRows(v) * StatRowH + 14 : HasTimeline(v) ? 136 : 100),
-        MatchViewKind.Prematch => (Width, expanded && HasLineups(v) ? 132 + 30 + XiLineH * 11 : 132),
+        MatchViewKind.Prematch => (Width, expanded && HasLineups(v) ? 140 + PitchH + 12 : 132),
         MatchViewKind.Table => (Width, BoardHeader + 16 + Math.Max(1, TableRows(v, expanded)) * TableRowH + 10),
         _ => (Width, BoardHeader + Math.Max(1, BoardRows(v, expanded)) * BoardRowH + 12 + (v.Rows.Count > BoardRows(v, expanded) ? 14 : 0)),
     };
