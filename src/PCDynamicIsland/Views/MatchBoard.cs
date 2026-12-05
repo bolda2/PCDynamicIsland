@@ -372,7 +372,10 @@ public sealed partial class MatchBoard : FrameworkElement
         // the celebration of this competition (Premier League streamers, LaLiga fire, Bundesliga pyro...), behind everything else
         bool mine = v.Tag == "mine";
         if (!_reduced && h > 0) DrawCelebration(dc, Celebrations.For(v.League.Id), _t - Land, w, h, teamC, home ? m.AwayArgb : m.HomeArgb, v.League.Argb, mine);
-        ScoreBug(dc, v, m, w / 2, BugY, P(0, 0.45), home ? 1 : 2, P(0.6, 0.5), Math.Max(0, 1 - P(0.6, 0.8)) * (_t >= 0.6 ? 1 : 0));
+        // the score bug: GOAL with the scorers' crest takes it over first, then the new score rolls in underneath
+        double rollAt = _reduced ? 0.6 : TakeOut + 0.1;
+        ScoreBug(dc, v, m, w / 2, BugY, P(0, 0.45), home ? 1 : 2, P(rollAt, 0.5), Math.Max(0, 1 - P(rollAt, 0.8)) * (_t >= rollAt ? 1 : 0));
+        if (!_reduced) GoalTakeover(dc, v, m, home, w / 2, BugY);
         var crest = home ? _homeLogo : _awayLogo;
         var centre = new Point(w / 2, 84);
 

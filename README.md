@@ -277,6 +277,8 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **12-hour clock** (Settings > Appearance, on by default): kick-off times, meetings, reminders and the in-game bar read 8:30 PM.
 - **Colour**: every kind of card has its own colour - a tinted icon tile, a soft glow behind it and a matching progress bar - and
   open cards sit on dark glass lit from above instead of flat black.
+- **GOAL in the score bug**: when a goal goes in, the score bug turns into the scoring team's colour and reads "G⚽AL" with that
+  team's crest and tag (the broadcast look), then wipes away and the new score rolls in.
 - **Fixed**: during live matches the scoreboard replaced whatever football card was on show (a goal celebration included) every
   few seconds.
 
