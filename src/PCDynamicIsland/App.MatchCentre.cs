@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using PCDynamicIsland.Core;
+using PCDynamicIsland.Modules;
 
 namespace PCDynamicIsland;
 
@@ -10,6 +11,7 @@ namespace PCDynamicIsland;
 public sealed partial class App
 {
     private FootballMatch? _tickerMatch;
+    private SpotifyQueueModule _spotifyQ = null!;
     private string _goalFocusId = "";
     private DateTime _goalFocusUntil = DateTime.MinValue;
     private string _centreId = "";
@@ -19,6 +21,7 @@ public sealed partial class App
     /// <summary>A live activity was clicked: a live match opens its match centre, everything else its own card.</summary>
     private void OpenActivity(LiveActivity a)
     {
+        if (a.Id == "download") { OpenDownloadsFolder(); return; }
         FootballMatch? m = a.Id == "match" ? _tickerMatch
             : a.Id.StartsWith("match:", StringComparison.Ordinal) ? AllMatches().FirstOrDefault(x => x.Id == a.Id[6..]) : null;
         if (m is { Live: true } && _s.FootballEnabled) { ShowMatchCentre(m); return; }
@@ -92,6 +95,14 @@ public sealed partial class App
             return MoreCards.WithSummary(card, star, () => OpenUrl(url));
         }
         catch (Exception ex) { Logger.Info("Full-time summary: " + ex.GetType().Name); return MoreCards.WithSummary(card, null, () => OpenUrl(MatchCentre.HighlightsUrl(m))); }
+    }
+
+    private System.Collections.Generic.IReadOnlyList<DownloadItem> _downloads = Array.Empty<DownloadItem>();
+
+    private static void OpenDownloadsFolder()
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads")) { UseShellExecute = true }); }
+        catch (Exception ex) { Logger.Error("Opening Downloads failed", ex); }
     }
 
     private static void OpenUrl(string url)

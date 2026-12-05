@@ -255,6 +255,17 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.12 — rain and dust on the island, downloads in progress, Spotify up next
+
+- **Rain and dust storms**: the island watches the next two hours of rain (in quarter hours) and the dust in the air, from
+  Open-Meteo: "Rain in about 30 minutes", "Thunderstorm", "Dust storm · close the windows", and when it's over. While it rains,
+  storms or the dust is up, the island itself shows it - thin rain across it, lightning now and then, a drifting amber haze -
+  live until it stops (24 fps, asleep while a game is in front). Settings > Widgets > Rain and dust storm alerts.
+- **Downloads in progress**: a download in any browser (Brave, Opera, Chrome, Edge, Firefox) shows on the island with its name,
+  size so far and speed; click it for the Downloads folder. The finished card (Open / Show) is as before.
+- **Spotify up next**: hover the music card and the line under the artist says what's next in your queue; click it to skip there.
+  Needs your own free Spotify app's Client ID (Settings > Spotify explains the 2-minute setup); no password or secret is stored.
+
 ## v1.11 — the score at once, colours from your wallpaper, occasions, smaller cards
 
 - **A goal changes the score at once**: the old number flies off and the new one slams in with a ring in the scoring team's

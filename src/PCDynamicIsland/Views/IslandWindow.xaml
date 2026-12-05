@@ -126,6 +126,8 @@
                         </LinearGradientBrush>
                     </Rectangle.Fill>
                 </Rectangle>
+                <!-- the weather, live while it lasts: rain, a thunderstorm or a dust storm across the island, behind its content -->
+                <v:SkyFx x:Name="SkyLayer"/>
                 <!-- music: a glow in the album's colour from the artwork side that breathes with the bass -->
                 <Rectangle x:Name="BeatGlow" IsHitTestVisible="False" Opacity="0">
                     <Rectangle.Fill>

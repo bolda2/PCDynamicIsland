@@ -276,3 +276,67 @@ public class OccasionAndLookTests
         Assert.Equal(PCDynamicIsland.Modules.ThemeService.Themes["Mint"], PCDynamicIsland.Modules.ThemeService.Resolve(s, null, wall));
     }
 }
+
+public class SkyDownloadsSpotifyTests
+{
+    [Fact]
+    public void SkyIsClassifiedFromRainCodesAndDust()
+    {
+        Assert.Equal(Sky.Rain, WeatherWatch.Classify(61, 0, 20, 10));
+        Assert.Equal(Sky.Rain, WeatherWatch.Classify(3, 0.4, 20, 10));
+        Assert.Equal(Sky.Storm, WeatherWatch.Classify(95, 2, 20, 10));
+        Assert.Equal(Sky.Dust, WeatherWatch.Classify(0, 0, 650, 20));
+        Assert.Equal(Sky.Dust, WeatherWatch.Classify(0, 0, 180, 55));      // dusty and windy
+        Assert.Equal(Sky.Clear, WeatherWatch.Classify(0, 0, 180, 15));     // dusty but calm
+        Assert.Equal(Sky.Clear, WeatherWatch.Classify(2, 0, null, null));
+    }
+
+    [Fact]
+    public void RainComingIsFoundInTheQuarterHours()
+    {
+        var now = new DateTime(2026, 12, 6, 14, 0, 0);
+        string json = """
+        { "current": { "precipitation": 0.0, "weather_code": 3, "wind_gusts_10m": 22.0 },
+          "minutely_15": { "time": ["2026-12-06T14:00","2026-12-06T14:15","2026-12-06T14:30","2026-12-06T14:45"], "precipitation": [0.0, 0.1, 0.6, 1.2] } }
+        """;
+        var f = WeatherWatch.ParseForecast(json, now);
+        Assert.Equal(30, f.RainIn);
+        Assert.Equal(3, f.Code);
+        var before = new SkyNow(Sky.Clear, 0, null, 20, 22, 3, "El Fayoum", DateTime.UtcNow);
+        var now1 = before with { RainInMinutes = 30 };
+        Assert.Equal("rainsoon", WeatherWatch.Alert(before, now1)!.Value.Key);
+        Assert.Null(WeatherWatch.Alert(now1, now1 with { RainInMinutes = 15 }));                 // said once
+        var raining = now1 with { State = Sky.Rain, RainInMinutes = 0 };
+        Assert.Null(WeatherWatch.Alert(now1, raining));                                           // it was announced: no second card
+        Assert.Equal("rainstop", WeatherWatch.Alert(raining, before)!.Value.Key);
+        Assert.Equal("dust", WeatherWatch.Alert(before, before with { State = Sky.Dust, Dust = 700 })!.Value.Key);
+        Assert.Equal(21.0, WeatherWatch.ParseDust("""{ "current": { "dust": 21.0 } }"""));
+    }
+
+    [Fact]
+    public void BrowserDownloadsAreReadFromTheirTemporaryFiles()
+    {
+        Assert.True(LiveDownloads.IsTemp(@"C:\x\setup.zip.crdownload"));
+        Assert.True(LiveDownloads.IsTemp(@"C:\x\movie.mkv.part"));
+        Assert.False(LiveDownloads.IsTemp(@"C:\x\setup.zip"));
+        Assert.Equal("setup.zip", LiveDownloads.FinalName(@"C:\x\setup.zip.crdownload"));
+        Assert.Equal("", LiveDownloads.FinalName(@"C:\x\Unconfirmed 123456.crdownload"));
+        Assert.Equal("45.0 MB", LiveDownloads.Size(45L << 20));
+        var one = new List<DownloadItem> { new(@"C:\x\a.zip.crdownload", "a.zip", 45L << 20, 2.1 * (1 << 20), DateTime.UtcNow) };
+        Assert.StartsWith("a.zip · 45.0 MB · ", LiveDownloads.Chip(one));
+        Assert.StartsWith("2 downloads", LiveDownloads.Chip(new List<DownloadItem> { one[0], one[0] with { Name = "b" } }));
+    }
+
+    [Fact]
+    public void SpotifyAnswersAreRead()
+    {
+        var next = PCDynamicIsland.Modules.SpotifyQueue.ParseNext("""{ "currently_playing": {}, "queue": [ { "name": "Blinding Lights", "artists": [ { "name": "The Weeknd" } ] } ] }""")!;
+        Assert.Equal(("Blinding Lights", "The Weeknd"), next);
+        Assert.Null(PCDynamicIsland.Modules.SpotifyQueue.ParseNext("""{ "queue": [] }"""));
+        var (code, state, err) = PCDynamicIsland.Modules.SpotifyQueue.ParseCallback("GET /callback?code=AQB%2Bx&state=s1 HTTP/1.1");
+        Assert.Equal(("AQB+x", "s1", ""), (code, state, err));
+        Assert.Equal("access_denied", PCDynamicIsland.Modules.SpotifyQueue.ParseCallback("GET /callback?error=access_denied&state=s1 HTTP/1.1").Error);
+        Assert.Equal(("a", "r", 3600), PCDynamicIsland.Modules.SpotifyQueue.ParseToken("""{ "access_token": "a", "refresh_token": "r", "expires_in": 3600 }"""));
+        Assert.DoesNotContain('=', PCDynamicIsland.Modules.SpotifyQueue.Base64Url(new byte[] { 1, 2, 3, 4 }));
+    }
+}

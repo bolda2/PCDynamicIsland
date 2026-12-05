@@ -124,12 +124,12 @@ public sealed partial class App : Application
         _predictions = new PredictionStore(System.IO.Path.Combine(Logger.Dir, "predictions.json"));
         _sysStats = new SystemStatsModule(); _privacy = new PrivacyModule(); _reminders = new ReminderModule();
         _update = new UpdateModule(); _adaptive = new AdaptiveModule(); _gpu = new GpuStatsModule(); _bright = new BrightnessModule(); _mouse = new MouseBatteryModule(); _headset = new HeadsetBatteryModule();
-        _calendar = new CalendarModule(); _lyrics = new LyricsModule(); _football = new FootballModule(); _thermal = new ThermalModule(); var appAware = new AppAwareModule(); _usage = new UsageModule(); _discord = new DiscordVoiceModule(); _assist = new AutoAssistModule(); var care = new SystemCareModule(); var away = new AwayModule(); var spectrum = new SpectrumModule(); _games = new GameCenterModule(_thermal, _gpu); _nethog = new NetHogModule(_games); _lights = new LightingModule(); var wall = new WallpaperModule();
+        _calendar = new CalendarModule(); _lyrics = new LyricsModule(); _football = new FootballModule(); _thermal = new ThermalModule(); var appAware = new AppAwareModule(); _usage = new UsageModule(); _discord = new DiscordVoiceModule(); _assist = new AutoAssistModule(); var care = new SystemCareModule(); var away = new AwayModule(); var spectrum = new SpectrumModule(); _games = new GameCenterModule(_thermal, _gpu); _nethog = new NetHogModule(_games); _lights = new LightingModule(); var wall = new WallpaperModule(); _spotifyQ = new SpotifyQueueModule();
         _arbiter = new MediaArbiter(_bus);
         _arbiter.Register(SpotifyModule.ProviderId, spotify);
         _arbiter.Register(VlcModule.ProviderId, vlc);
         _arbiter.Register(BraveBridgeModule.ProviderId, brave);
-        _modules = new IIslandModule[] { spotify, vlc, brave, volume, toast, _battery, _network, _weather, _clip, _focus, _sysStats, _privacy, _reminders, _adaptive, _update, _gpu, _bright, _mouse, _headset, _calendar, _lyrics, _football, _thermal, appAware, _usage, _discord, _assist, care, away, spectrum, _games, _nethog, _lights, wall };
+        _modules = new IIslandModule[] { spotify, vlc, brave, volume, toast, _battery, _network, _weather, _clip, _focus, _sysStats, _privacy, _reminders, _adaptive, _update, _gpu, _bright, _mouse, _headset, _calendar, _lyrics, _football, _thermal, appAware, _usage, _discord, _assist, care, away, spectrum, _games, _nethog, _lights, wall, _spotifyQ };
 
         _island = new IslandWindow(_s, _arbiter) { PeakProvider = volume.GetPeak, AppPeakProvider = volume.GetPeakFor, BandsProvider = spectrum.Bands };
         _island.SpectrumWanted += spectrum.SetActive;
@@ -196,7 +196,7 @@ public sealed partial class App : Application
 
     private void WireEvents()
     {
-        _bus.Subscribe<MediaUpdated>(m => UI(() => { _lastMedia = m.Info; if (!_studio) _island.UpdateMedia(m.Info); _playing = m.Info.HasSession && m.Info.IsPlaying; UpdateTray(); }));
+        _bus.Subscribe<MediaUpdated>(m => UI(() => { if (m.Info.Key != _lastMedia?.Key) _island.SetUpNext(null); _lastMedia = m.Info; if (!_studio) _island.UpdateMedia(m.Info); _playing = m.Info.HasSession && m.Info.IsPlaying; UpdateTray(); }));
         _bus.Subscribe<TrackStarted>(t => UI(() =>
         {
             _trackCounter++;
@@ -211,6 +211,7 @@ public sealed partial class App : Application
         _bus.Subscribe<BreakDue>(b => UI(() => { _mgr.Submit(BreakCard(b.Streak)); Play(Cue.Break); }));
         _bus.Subscribe<MorningDue>(_ => UI(() => _mgr.Submit(MorningCard())));
         _bus.Subscribe<DownloadFinished>(d => UI(() => OnDownload(d)));
+        _bus.Subscribe<DownloadsProgress>(d => UI(() => { _downloads = d.Items; UpdateBadge(); }));
         _mgr.Gate = r =>
         {
             if (_studio) return false;                 // recording the reel: nothing real shows
@@ -374,6 +375,10 @@ public sealed partial class App : Application
         _bus.Subscribe<NetworkStatusChanged>(n => UI(() => { if (_s.NetworkNotifications) _mgr.Submit(WidgetCards.NetworkStatus(n)); }));
         _bus.Subscribe<NetworkSpeed>(n => UI(() => { _speed = n; _island.RefreshWidget(WidgetCards.NetSpeed(n)); SetNetChip(n); }));
         _bus.Subscribe<WeatherUpdated>(w => UI(() => _island.RefreshWidget(WidgetCards.Weather(w.Snapshot, w.Error, _s.WeatherFahrenheit, _s.ColoredWeatherIcons))));
+        _bus.Subscribe<SkyChanged>(c => UI(() => OnSky(c)));
+        _bus.Subscribe<UpNextChanged>(u => UI(() => _island.SetUpNext(u.Title.Length > 0 && _s.SpotifyUpNext ? $"{u.Title} — {u.Artist}" : null)));
+        SettingsWindow.SpotifyStatus = () => "Spotify: " + _spotifyQ.Status;
+        SettingsWindow.SpotifyDisconnect = () => _spotifyQ.Disconnect();
         _bus.Subscribe<ClipboardCopied>(c => UI(() =>
         {
             if (_s.SmartClipboard && SmartClipCard(c.Text)) return;
@@ -509,6 +514,7 @@ public sealed partial class App : Application
             case "team": ShowTeam(false); break;
             case "predictions": ShowPredictions(); break;
             case var oc when oc.StartsWith("occasion", StringComparison.Ordinal): DemoOccasion(oc); break;
+            case var sk when sk.StartsWith("sky-", StringComparison.Ordinal): DemoSky(sk); break;
             case "centre": if ((_tickerMatch is { Live: true } tm ? tm : AllMatches().FirstOrDefault(m => m.Live)) is { } cm) ShowMatchCentre(Fresh(cm)); break;
             case "freeram": ShowFreeRam(); break;
             case "netuse": WhoUsesTheInternet(); break;
@@ -669,6 +675,8 @@ public sealed partial class App : Application
             acts.Add(new LiveActivity("call", $"{label} {Formatters.Clock(DateTime.UtcNow - cs)}", -1, 0xFFFF453A, Glyph: "🎙", Pulse: true, Opens: IslandKind.Discord));
         }
         if (_focusBadge != null) acts.Add(new LiveActivity("focus", _focusBadge, -1, 0xFF5AC8FA, Glyph: "🎯", Opens: IslandKind.Focus));
+        if (_downloads.Count > 0 && _s.DownloadCards)
+            acts.Add(new LiveActivity("download", LiveDownloads.Chip(_downloads), -1, 0xFF4C9DFF, Glyph: "⬇", Opens: IslandKind.Shelf));
         if (_timer.Running) acts.Add(new LiveActivity("timer", Formatters.Clock(_timer.Remaining(now)), 1 - _timer.Fraction(now), 0xFFFF9F0A, Glyph: "⏱", Opens: IslandKind.Timer));
         if (_games.Current is { } gs)
             acts.Add(new LiveActivity("game", GameCenter.Chip(now - gs.StartUtc, gs.LastHottest, gs.LastPing), -1, 0xFFBF5AF2, Glyph: "🎮", Opens: IslandKind.Thermal));

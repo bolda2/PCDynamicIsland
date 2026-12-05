@@ -33,6 +33,27 @@ public sealed partial class App
         }
     }
 
+    /// <summary>Rain, a storm or dust: the island takes the weather's live look while it lasts, and says when it starts, is coming or stops.</summary>
+    private void OnSky(SkyChanged c)
+    {
+        _island.SetSky(_s.SkyWatch ? c.Now.State : Sky.Clear);
+        if (!_s.SkyWatch || WeatherWatch.Alert(c.Before, c.Now) is not { } a) return;
+        bool big = a.Key is "storm" or "dust";
+        var fx = c.Now.State switch { Sky.Storm => FxKind.Storm, Sky.Rain => FxKind.Rain, Sky.Dust => FxKind.Fog, _ => c.Now.RainInMinutes != null ? FxKind.Rain : FxKind.Cloud };
+        uint col = c.Now.State == Sky.Dust ? 0xFFE0A860u : 0xFF5AC8FAu;
+        _mgr.Submit(new IslandRequest(IslandKind.Weather, big ? 3 : 2, "sky:" + a.Key + ":" + DateTime.Now.ToString("yyyyMMddHH", System.Globalization.CultureInfo.InvariantCulture), big ? 12 : 8,
+            a.Title, a.Subtitle, Glyph: "☁", EmojiGlyph: true, IconKey: c.Now.State switch { Sky.Storm => "wx:storm", Sky.Dust => "wx:fog", Sky.Rain => "wx:rain", _ => c.Now.RainInMinutes != null ? "wx:rain" : "wx:cloud" },
+            Fx: new FxSpec(fx), Tint: Color.FromRgb((byte)(col >> 16), (byte)(col >> 8), (byte)col)));
+    }
+
+    /// <summary>Terminal "sky-rain" / "sky-storm" / "sky-dust" / "sky-clear": shows a look now, for trying it.</summary>
+    private void DemoSky(string cmd)
+    {
+        var s = Enum.TryParse<Sky>(cmd.Length > 4 ? cmd[4..] : "", true, out var parsed) ? parsed : Sky.Rain;
+        var before = new SkyNow(Sky.Clear, 0, null, 20, 10, 0, "Demo", DateTime.UtcNow);
+        OnSky(new SkyChanged(before, before with { State = s, Dust = s == Sky.Dust ? 640 : 20, Gusts = s == Sky.Dust ? 55 : 10, RainNow = s is Sky.Rain or Sky.Storm ? 1.2 : 0 }));
+    }
+
     /// <summary>Tray / terminal "occasion" (or "occasion-ramadan"...): plays a moment now, for trying them out.</summary>
     private void DemoOccasion(string cmd)
     {

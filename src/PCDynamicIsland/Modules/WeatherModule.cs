@@ -60,6 +60,55 @@ public sealed class WeatherModule : IIslandModule
         _appliedKey = key;
         _timer?.Dispose();
         _timer = new Timer(state => { _ = FetchAsync(); }, null, 500, (long)minutes * 60_000);
+        _sky ??= new Timer(_ => _ = WatchSkyAsync(), null, TimeSpan.FromSeconds(20), Timeout.InfiniteTimeSpan);
+    }
+
+    // ------------------------------------------------------------------ rain and dust
+    private Timer? _sky;
+    private int _skyBusy;
+    /// <summary>The sky now (rain, storm, dust), or null before the first look.</summary>
+    public SkyNow? SkyState { get; private set; }
+
+    /// <summary>
+    /// Every 10 minutes (every 5 while it rains, a storm or dust is up, or rain is coming): the next two hours of rain in quarter hours and
+    /// the dust in the air, from Open-Meteo (free, no key). Publishes SkyChanged when the state or the coming rain changes.
+    /// </summary>
+    private async Task WatchSkyAsync()
+    {
+        if (_disposed || Interlocked.Exchange(ref _skyBusy, 1) == 1) return;
+        TimeSpan next = TimeSpan.FromMinutes(10);
+        try
+        {
+            if (!_ctx.Settings.WeatherWidget || !_ctx.Settings.SkyWatch) return;
+            var loc = await ResolveAsync(_ctx.Settings.WeatherLocation.Trim());
+            if (loc == null) return;
+            var now = DateTime.Now;
+            string fUrl = FormattableString.Invariant(
+                $"https://api.open-meteo.com/v1/forecast?latitude={loc.Value.Lat:F4}&longitude={loc.Value.Lon:F4}&current=precipitation,weather_code,wind_gusts_10m&minutely_15=precipitation&forecast_minutely_15=8&timezone=auto");
+            string aUrl = FormattableString.Invariant(
+                $"https://air-quality-api.open-meteo.com/v1/air-quality?latitude={loc.Value.Lat:F4}&longitude={loc.Value.Lon:F4}&current=dust&timezone=auto");
+            var fTask = Http.GetStringAsync(fUrl); var aTask = Http.GetStringAsync(aUrl);
+            (double RainNow, int Code, double? Gusts, int? RainIn) f;
+            try { f = WeatherWatch.ParseForecast(await fTask, now); }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException) { next = TimeSpan.FromMinutes(3); Logger.Info("Sky watch: forecast unreachable"); return; }
+            double? dust = null;
+            try { dust = WeatherWatch.ParseDust(await aTask); } catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException) { }
+            var sky = new SkyNow(WeatherWatch.Classify(f.Code, f.RainNow, dust, f.Gusts), f.RainNow, f.RainIn, dust, f.Gusts, f.Code, loc.Value.Place, DateTime.UtcNow);
+            var before = SkyState;
+            SkyState = sky;
+            if (before == null || before.State != sky.State || (before.RainInMinutes == null) != (sky.RainInMinutes == null))
+            {
+                Logger.Info($"Sky: {sky.State}" + (sky.RainInMinutes is int m ? $", rain in {m} min" : "") + (dust is { } du ? $", dust {Math.Round(du)}" : ""));
+                _ctx.Bus.Publish(new SkyChanged(before, sky));
+            }
+            if (sky.State != Sky.Clear || sky.RainInMinutes != null) next = TimeSpan.FromMinutes(5);
+        }
+        catch (Exception ex) { Logger.Error("Sky watch failed", ex); }
+        finally
+        {
+            Interlocked.Exchange(ref _skyBusy, 0);
+            if (!_disposed) _sky?.Change(next, Timeout.InfiniteTimeSpan);
+        }
     }
 
     private async Task<(double Lat, double Lon, string Place)?> ResolveAsync(string city)
@@ -137,5 +186,6 @@ public sealed class WeatherModule : IIslandModule
         _disposed = true;
         if (_ctx != null) _ctx.Settings.Changed -= Apply;
         _timer?.Dispose();
+        _sky?.Dispose();
     }
 }

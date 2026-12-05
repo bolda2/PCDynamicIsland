@@ -31,6 +31,37 @@ public partial class IslandWindow : Window, IIslandPresenter
     public Occasion PendingOccasion { get; set; }
     public event Action<Occasion>? OccasionPlayed;
 
+    /// <summary>The live weather look (rain, storm, dust; Clear = none).</summary>
+    public void SetSky(Sky s) => SkyLayer.State = s;
+
+    // ------------------------------------------------------------------ Spotify: up next
+    private string? _upNext;
+    private bool _upNextShown;
+
+    /// <summary>The next song in the Spotify queue ("Title — Artist"), or null.</summary>
+    public void SetUpNext(string? text) { _upNext = text; RefreshUpNext(); }
+
+    /// <summary>Hovering the music card (Spotify playing): the line under the artist says what's up next; a click on it skips there.</summary>
+    private void RefreshUpNext()
+    {
+        bool show = _hovering && _mode == IslandMode.Media && _upNext != null && _info.HasSession && _info.Source == MediaSource.Spotify;
+        if (show)
+        {
+            StatusText.FontSize = 11.5; StatusText.FontWeight = FontWeights.SemiBold;
+            StatusText.Text = "Up next · " + _upNext;
+            StatusText.Cursor = Cursors.Hand; StatusText.ToolTip = "Skip to it";
+            if (!_upNextShown) StatusText.BeginAnimation(OpacityProperty, new DoubleAnimation(0.2, 1, TimeSpan.FromMilliseconds(220)));
+            _upNextShown = true;
+        }
+        else if (_upNextShown)
+        {
+            _upNextShown = false;
+            StatusText.Cursor = null; StatusText.ToolTip = null;
+            _lyricIdx = -2;                       // the lyric line (if any) comes back on the next tick
+            RestoreStatus();
+        }
+    }
+
     public void SetWallpaperAccent(Color? c) { if (c == _wallAccent) return; _wallAccent = c; ApplyAccent(); }
     private ImageSource? _shownArt;
     private readonly SolidColorBrush _accent = new(Color.FromRgb(0x5A, 0xC8, 0xFA));
@@ -125,6 +156,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         {
             if (_effectsReduced == value) return; _effectsReduced = value;
             foreach (var rt in new[] { CompactBadge, BatteryChipText, NetDnVal, NetUpVal, BubbleText, DualDownVal, DualUpVal }) rt.Animate = !value;
+            SkyLayer.Allowed = !value;
             UpdateMedia(_info); UpdateTimers();
         }
     }
@@ -153,8 +185,9 @@ public partial class IslandWindow : Window, IIslandPresenter
         _progressTimer.Tick += (_, _) => UpdateProgress();
         _vizTimer.Tick += VizTick;
 
-        Pill.MouseEnter += (_, _) => { _hovering = true; UpdateIdleVisibility(); Manager?.HoverEnter(); _eyesTimer.Stop(); _eyesTimer.Start(); };
-        Pill.MouseLeave += (_, _) => { _hovering = false; UpdateIdleVisibility(); Manager?.HoverLeave(); _eyesTimer.Stop(); ShowEyes(false); ParallaxReset(); };
+        Pill.MouseEnter += (_, _) => { _hovering = true; UpdateIdleVisibility(); Manager?.HoverEnter(); _eyesTimer.Stop(); _eyesTimer.Start(); RefreshUpNext(); };
+        Pill.MouseLeave += (_, _) => { _hovering = false; UpdateIdleVisibility(); Manager?.HoverLeave(); _eyesTimer.Stop(); ShowEyes(false); ParallaxReset(); RefreshUpNext(); };
+        StatusText.MouseLeftButtonUp += (_, e) => { if (!_upNextShown) return; e.Handled = true; Fire(_media.NextAsync); };
         Pill.MouseLeftButtonDown += (_, e) =>
         {
             _downPoint = e.GetPosition(this); _dragged = false; Press(true);
@@ -479,7 +512,7 @@ public partial class IslandWindow : Window, IIslandPresenter
 
     private void UpdateLyricLine(TimeSpan pos)
     {
-        if (_lyrics == null || !_s.LyricsEnabled) return;
+        if (_lyrics == null || !_s.LyricsEnabled || _upNextShown) return;
         int idx = Lyrics.IndexAt(_lyrics, pos + TimeSpan.FromMilliseconds(250));
         if (idx == _lyricIdx) return;
         _lyricIdx = idx;
@@ -1670,6 +1703,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         bool modeChanged = m != _mode;
         var before = _mode;
         _mode = m; _lastTarget = target;
+        if (modeChanged) RefreshUpNext();
         if (modeChanged && m == IslandMode.Media && before == IslandMode.Compact) MorphArtIn();
         if (modeChanged && m == IslandMode.Compact && before == IslandMode.Media) MorphArtOut();
         if (modeChanged) RefreshTint();
@@ -1963,6 +1997,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         CardFxBack.Corner = ir;
         CardGlow.RadiusX = CardGlow.RadiusY = ir;
         OccFx.Corner = ir;
+        SkyLayer.Corner = ir;
         AmbienceGlow.RadiusX = AmbienceGlow.RadiusY = BeatGlow.RadiusX = BeatGlow.RadiusY = ir;
         Backdrop.RadiusX = Backdrop.RadiusY = AmbientArt.RadiusX = AmbientArt.RadiusY = AmbientShade.RadiusX = AmbientShade.RadiusY = ir;
     }

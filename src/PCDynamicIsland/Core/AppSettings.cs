@@ -49,7 +49,10 @@ public sealed class AppSettings
     public bool NetHogAlerts { get; set; } = true;        // ping jumps in a game: tell who is using the connection (and offer to pause it)
     public bool AutoPauseDownloads { get; set; }          // pause downloaders (Steam, Epic, torrents, OneDrive...) by themselves during games
     public bool Clock12h { get; set; } = true;
-    public bool WallpaperColors { get; set; } = true;     // the island's colour comes from the desktop wallpaper (album art still wins while music plays)
+    public bool WallpaperColors { get; set; } = true;
+    public bool SkyWatch { get; set; } = true;
+    public bool SpotifyUpNext { get; set; } = true;       // the next song in your Spotify queue on the music card (needs your own Spotify app's Client ID)
+    public string SpotifyClientId { get; set; } = "";            // rain and dust storm alerts, and the island's live rain / dust look while it lasts     // the island's colour comes from the desktop wallpaper (album art still wins while music plays)
     public bool Occasions { get; set; } = true;
     public string OccasionShown { get; set; } = "";      // the last occasion moment shown ("Winter:2026-12-05"): once a day           // a short seasonal moment once a day: winter snow, Ramadan lanterns, Eid, New Year, Champions League nights
     public int CardSize { get; set; }                     // open cards: 0 small (default), 1 normal, 2 large; the resting pill keeps its size            // times on the island in the 12-hour clock (8:30 PM)
@@ -211,6 +214,8 @@ public sealed class AppSettings
     public string DiscordSecretProtected { get; set; } = "";
     [JsonIgnore] public string DiscordAccessToken { get => SecretProtector.Unprotect(DiscordAccessTokenProtected); set => DiscordAccessTokenProtected = SecretProtector.Protect(value); }
     public string DiscordAccessTokenProtected { get; set; } = "";
+    [JsonIgnore] public string SpotifyRefreshToken { get => SecretProtector.Unprotect(SpotifyRefreshTokenProtected); set => SpotifyRefreshTokenProtected = SecretProtector.Protect(value); }
+    public string SpotifyRefreshTokenProtected { get; set; } = "";
     [JsonIgnore] public string DiscordRefreshToken { get => SecretProtector.Unprotect(DiscordRefreshTokenProtected); set => DiscordRefreshTokenProtected = SecretProtector.Protect(value); }
     public string DiscordRefreshTokenProtected { get; set; } = "";
     public DateTime DiscordTokenExpiryUtc { get; set; }

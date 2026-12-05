@@ -56,6 +56,8 @@ public sealed class SettingsWindow : Window
     /// <summary>RGB lighting: which devices are connected, and a test run (set by the app).</summary>
     public static Func<string>? LightsStatus;
     public static Func<string>? FpsStatus;
+    public static Func<string>? SpotifyStatus;
+    public static Action? SpotifyDisconnect;
     public static Action? TestLights;
 
     public SettingsWindow(AppSettings s, EventBus bus)
@@ -678,12 +680,22 @@ public sealed class SettingsWindow : Window
         TextField("Client secret", () => _s.DiscordSecret, v => _s.DiscordSecret = v.Trim(), true);
         Button("Connect / authorize again", () => _bus.Publish(new PCDynamicIsland.Modules.DiscordConnectRequested()), false);
 
+        // ---------------- Spotify up next
+        Section("Spotify", "", "The next song in your queue, on the music card when you hover it.");
+        Toggle("Show what's up next (hover the music card; click the line to skip to it)", () => _s.SpotifyUpNext, v => _s.SpotifyUpNext = v);
+        Note("Spotify only shares your queue with an app you own. One-time setup (2 minutes): open developer.spotify.com/dashboard > Create app (any name and description); under Redirect URIs add exactly " + PCDynamicIsland.Modules.SpotifyQueueModule.RedirectUri + " and tick Web API; save, open Settings and copy the Client ID. Paste it below and press Connect: Spotify asks you to agree in your browser. No password or secret is stored; the sign-in stays encrypted on this PC and is only sent to Spotify.");
+        TextField("Spotify Client ID", () => _s.SpotifyClientId, v => _s.SpotifyClientId = new string(v.Trim().Where(char.IsLetterOrDigit).ToArray()), false);
+        Button("Connect Spotify", () => _bus.Publish(new PCDynamicIsland.Modules.SpotifyConnectRequested()), false);
+        Button("Disconnect Spotify", () => SpotifyDisconnect?.Invoke(), false);
+        Note(SpotifyStatus?.Invoke() ?? "");
+
         // ---------------- Widgets
         Section("Widgets", "", "Cards you can open with the mouse wheel over the island or from the tray menu.");
         Toggle("Control center (pull the island down - or up, for bottom corners - for volume, brightness, Wi-Fi, Bluetooth, Focus and Quiet)", () => _s.ControlCenter, v => _s.ControlCenter = v);
         Toggle("Weather (from open-meteo.com, animated rain, snow, storms, sun and stars)", () => _s.WeatherWidget, v => _s.WeatherWidget = v, "");
         TextField("Weather city (empty = Windows location, if allowed)", () => _s.WeatherLocation, v => _s.WeatherLocation = v.Trim(), false);
         Toggle("Show °F instead of °C", () => _s.WeatherFahrenheit, v => _s.WeatherFahrenheit = v);
+        Toggle("Rain and dust storm alerts (rain coming in the next hour, a thunderstorm, a dust storm, and when it's over; the island itself shows the rain or the dust while it lasts)", () => _s.SkyWatch, v => _s.SkyWatch = v);
         Slider("Weather refresh every", 10, 180, 10, () => _s.WeatherIntervalMinutes, v => _s.WeatherIntervalMinutes = (int)v, "{0:0} min");
         Toggle("Coloured weather icons", () => _s.ColoredWeatherIcons, v => _s.ColoredWeatherIcons = v);
         Group("PC");

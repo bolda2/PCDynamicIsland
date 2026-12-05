@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,6 +12,8 @@ namespace PCDynamicIsland.Modules;
 public sealed record BreakDue(TimeSpan Streak);
 public sealed record MorningDue;
 public sealed record DownloadFinished(string Path, long Size);
+/// <summary>Downloads in progress right now (empty when the last one finished or was cancelled).</summary>
+public sealed record DownloadsProgress(IReadOnlyList<DownloadItem> Items);
 
 /// <summary>
 /// Things the island does by itself, without being asked:
@@ -27,6 +31,10 @@ public sealed class AutoAssistModule : IIslandModule
     private readonly object _gate = new();
     private bool _focusRunning, _onCall;
     private readonly ConcurrentDictionary<string, DateTime> _seen = new(StringComparer.OrdinalIgnoreCase);
+    // downloads in progress: temp file -> (name, bytes, speed, started, last sample)
+    private readonly Dictionary<string, (string Name, long Bytes, double Speed, DateTime Started, DateTime Sampled)> _live = new(StringComparer.OrdinalIgnoreCase);
+    private Timer? _liveTimer;
+    private bool _liveAny;
 
     public void Start(IslandContext ctx)
     {
@@ -69,9 +77,11 @@ public sealed class AutoAssistModule : IIslandModule
             string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
             if (!Directory.Exists(dir)) return;
             _watch = new FileSystemWatcher(dir) { IncludeSubdirectories = false, NotifyFilter = NotifyFilters.FileName | NotifyFilters.Size };
-            _watch.Created += (_, e) => Consider(e.FullPath);
-            _watch.Renamed += (_, e) => Consider(e.FullPath);      // browsers rename "x.crdownload" -> "x.zip" when done
+            _watch.Created += (_, e) => { Track(e.FullPath, null); Consider(e.FullPath); };
+            _watch.Renamed += (_, e) => { Track(e.FullPath, e.OldFullPath); Consider(e.FullPath); };      // browsers rename "x.crdownload" -> "x.zip" when done
+            _watch.Deleted += (_, e) => Track(null, e.FullPath);   // cancelled
             _watch.EnableRaisingEvents = true;
+            foreach (var f in Directory.EnumerateFiles(dir)) if (LiveDownloads.IsTemp(f) && (DateTime.UtcNow - File.GetLastWriteTimeUtc(f)).TotalMinutes < 2) Track(f, null);
         }
         catch (Exception ex) { Logger.Error("Downloads watcher failed", ex); _watch = null; }
     }
@@ -101,6 +111,43 @@ public sealed class AutoAssistModule : IIslandModule
         });
     }
 
+    /// <summary>A temporary download file appeared, was renamed (Unconfirmed -> its name, or done) or went away.</summary>
+    private void Track(string? now, string? before)
+    {
+        lock (_live)
+        {
+            (string Name, long Bytes, double Speed, DateTime Started, DateTime Sampled) prev = default;
+            bool had = before != null && _live.Remove(before, out prev);
+            if (now != null && LiveDownloads.IsTemp(now))
+                _live[now] = had ? prev with { Name = LiveDownloads.FinalName(now) } : (LiveDownloads.FinalName(now), 0, 0, DateTime.UtcNow, DateTime.UtcNow);
+            if (_live.Count > 0 && _liveTimer == null) _liveTimer = new Timer(_ => SampleLive(), null, 0, 1000);
+        }
+    }
+
+    /// <summary>Once a second while something downloads: sizes and speeds; a temp file that stopped changing for two minutes is dropped.</summary>
+    private void SampleLive()
+    {
+        List<DownloadItem> items;
+        lock (_live)
+        {
+            var now = DateTime.UtcNow;
+            foreach (var path in _live.Keys.ToList())
+            {
+                var d = _live[path];
+                long size;
+                try { var fi = new FileInfo(path); if (!fi.Exists) { _live.Remove(path); continue; } size = fi.Length; if ((now - fi.LastWriteTimeUtc).TotalMinutes > 2 && size == d.Bytes) { _live.Remove(path); continue; } }
+                catch { continue; }
+                double dt = Math.Max(0.2, (now - d.Sampled).TotalSeconds);
+                double inst = Math.Max(0, (size - d.Bytes) / dt);
+                _live[path] = d with { Bytes = size, Speed = d.Sampled == d.Started && d.Bytes == 0 ? inst : d.Speed * 0.6 + inst * 0.4, Sampled = now };
+            }
+            items = _live.Select(p => new DownloadItem(p.Key, p.Value.Name, p.Value.Bytes, p.Value.Speed, p.Value.Started)).OrderBy(i => i.StartedUtc).ToList();
+            if (items.Count == 0) { _liveTimer?.Dispose(); _liveTimer = null; }
+        }
+        if (items.Count > 0 || _liveAny) _ctx.Bus.Publish(new DownloadsProgress(items));
+        _liveAny = items.Count > 0;
+    }
+
     private static bool CanOpen(string path)
     {
         try { using var f = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read); return true; }
@@ -108,5 +155,5 @@ public sealed class AutoAssistModule : IIslandModule
         catch (UnauthorizedAccessException) { return false; }
     }
 
-    public void Dispose() { _timer?.Dispose(); _watch?.Dispose(); }
+    public void Dispose() { _timer?.Dispose(); _watch?.Dispose(); _liveTimer?.Dispose(); }
 }
