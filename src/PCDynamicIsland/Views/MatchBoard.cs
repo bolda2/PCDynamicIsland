@@ -122,8 +122,10 @@ public sealed partial class MatchBoard : FrameworkElement
     /// <summary>Shows a view; a different match / moment replays the intro, a refresh of the same one keeps its timeline.</summary>
     public void Set(MatchView? v, bool expanded, bool reduced)
     {
-        string key = v == null ? "" : $"{v.Kind}|{v.Tag}|{v.Match?.Id}|{v.Match?.HomeScore}-{v.Match?.AwayScore}|{v.League.Id}|{v.Rows.Count}|{v.Goal?.Scorer}|{v.Match?.HomeId}|{v.Match?.AwayId}|{v.Table?.Count}";
+        string key = v == null ? "" : $"{v.Kind}|{v.Tag}|{v.Match?.Id}|{v.Match?.HomeScore}-{v.Match?.AwayScore}|{v.League.Id}|{v.Rows.Count}|{v.Match?.HomeId}|{v.Match?.AwayId}|{v.Table?.Count}";
         if (key != _key) { _key = key; _t = 0; _photo = null; _photoAt = -1; _homeLogo = _awayLogo = null; _texts.Clear(); _confetti = null; }
+        // the scorer filled in on a goal already on show: same timeline, new face
+        if (v?.Goal?.Scorer != _v?.Goal?.Scorer && _photo != null && v?.Kind == MatchViewKind.Goal) { _photo = null; _photoAt = -1; }
         _v = v; _expanded = expanded; _reduced = reduced;
         Visibility = v == null ? Visibility.Collapsed : Visibility.Visible;
         if (reduced) _t = 99;

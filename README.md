@@ -268,6 +268,10 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
   Bundesliga pyro, Ligue 1 lightning, a spinning ring of stars on European nights, drum rings and falling gold for the African club
   competitions, gold coins in the Saudi Pro League and the Club World Cup, fireworks at the World Cup and AFCON, ticker tape in the
   FA Cup. The banner says it in the competition's language: GOAL! / ¡GOL! / TOR! / BUT! / GOLO! / جووول!
+- **Goals arrive faster**: a league with a live match is now checked every 6 seconds (was 20), only the leagues that are due are
+  asked, all at once (a slow or quiet league no longer holds up a live one), and the goal card goes out before anything else.
+  When the score moves before the scorer is known, the goal shows at once and the name and photo fill in on the same card later
+  (it used to celebrate the same goal twice, and could look up the team's name as if it were a player).
 - **Fixed**: the Logitech G HUB mouse battery never showed (the connection to G HUB timed out every time); a volume level that
   wasn't known yet broke every later slider animation; a repeated Bluetooth line no longer fills the log.
 

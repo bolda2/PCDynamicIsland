@@ -82,6 +82,35 @@ public class CornerFootballThermalTests
     }
 
     [Fact]
+    public void Football_GoalAnnouncedOnceThenScorerFilledIn()
+    {
+        var a = Football.ParseScoreboard(Board("in", "STATUS_FIRST_HALF", 0, 0, "11'", ""), "eng.1").Single();
+        var b = Football.ParseScoreboard(Board("in", "STATUS_FIRST_HALF", 1, 0, "12'", ""), "eng.1").Single();       // score first
+        var c = Football.ParseScoreboard(Board("in", "STATUS_FIRST_HALF", 1, 0, "13'", Goal1), "eng.1").Single();    // then the scorer
+        Assert.Equal("goal", Football.Diff(a, b).Single().Kind);
+        var fill = Football.Diff(b, c).Single();
+        Assert.Equal("scorer", fill.Kind);
+        Assert.Equal("Mohamed Salah", fill.Goal!.Scorer);
+        // score and details together: one goal, nothing more
+        Assert.Equal("goal", Football.Diff(a, c).Single().Kind);
+        // two goals in one poll, details for one: two goals
+        var d = Football.ParseScoreboard(Board("in", "STATUS_SECOND_HALF", 1, 1, "56'", Goal1 + "," + Goal2), "eng.1").Single();
+        var two = Football.Diff(a, d);
+        Assert.Equal(2, two.Count(x => x.Kind == "goal"));
+    }
+
+    [Fact]
+    public void Football_PollsFastOnlyWhileLive()
+    {
+        var now = new DateTime(2026, 12, 5, 20, 0, 0, DateTimeKind.Utc);
+        FootballMatch M(string state, DateTime start) => Football.ParseScoreboard(Board(state, "x", 0, 0, "1'", ""), "eng.1").Single() with { StartUtc = start };
+        Assert.Equal(PCDynamicIsland.Modules.FootballModule.LiveEvery, PCDynamicIsland.Modules.FootballModule.NextPoll(new[] { M("in", now) }, now, 15));
+        Assert.True(PCDynamicIsland.Modules.FootballModule.LiveEvery <= TimeSpan.FromSeconds(8));
+        Assert.Equal(PCDynamicIsland.Modules.FootballModule.SoonEvery, PCDynamicIsland.Modules.FootballModule.NextPoll(new[] { M("pre", now.AddMinutes(20)) }, now, 15));
+        Assert.Equal(PCDynamicIsland.Modules.FootballModule.IdleEvery, PCDynamicIsland.Modules.FootballModule.NextPoll(new[] { M("post", now.AddHours(-3)) }, now, 15));
+    }
+
+    [Fact]
     public void Football_ScoreBeforeDetailsStillCountsAsGoal()
     {
         var a = Football.ParseScoreboard(Board("in", "STATUS_FIRST_HALF", 0, 0, "20'", ""), "eng.1").Single();

@@ -149,8 +149,13 @@ public static class Football
         var res = new List<MatchChange>();
         if (old == null) return res;
         if (old.State == "pre" && now.State == "in") res.Add(new MatchChange(now, "kickoff"));
-        for (int i = old.Goals.Count; i < now.Goals.Count; i++) res.Add(new MatchChange(now, "goal", now.Goals[i]));
-        if (now.Goals.Count == old.Goals.Count && now.HomeScore + now.AwayScore > old.HomeScore + old.AwayScore)
+        // every goal is announced once: as soon as the score moves (the scorer may not be known yet), or when its details arrive,
+        // whichever comes first; details that arrive for a goal already announced only fill in the scorer ("scorer")
+        int announced = Math.Max(old.Goals.Count, old.HomeScore + old.AwayScore);
+        for (int i = old.Goals.Count; i < now.Goals.Count; i++)
+            res.Add(new MatchChange(now, i < announced ? "scorer" : "goal", now.Goals[i]));
+        int extra = now.HomeScore + now.AwayScore - Math.Max(announced, now.Goals.Count);
+        for (int i = 0; i < extra; i++)
             res.Add(new MatchChange(now, "goal", new GoalInfo("", now.Clock, now.HomeScore > old.HomeScore, false, false)));   // score moved before the details did
         for (int i = old.Yellows.Count; i < now.Yellows.Count; i++) res.Add(new MatchChange(now, "yellow", Card: now.Yellows[i]));
         for (int i = old.RedCards.Count; i < now.RedCards.Count; i++) res.Add(new MatchChange(now, "red", Card: now.RedCards[i]));

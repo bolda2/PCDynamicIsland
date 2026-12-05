@@ -1764,7 +1764,8 @@ public partial class IslandWindow : Window, IIslandPresenter
         }
         Apply(FootballImages.LogoAsync(m.HomeId), b => Board.HomeLogo = b);
         Apply(FootballImages.LogoAsync(m.AwayId), b => Board.AwayLogo = b);
-        if (v.Kind == MatchViewKind.Goal && v.Goal != null && _s.FootballPhotos) Apply(FootballImages.PlayerAsync(v.Goal, m), b => Board.Photo = b);
+        // no photo search while the scorer is unknown (the card then shows the team's name, not a player's)
+        if (v.Kind == MatchViewKind.Goal && v.Goal != null && _s.FootballPhotos && v.Goal.Scorer != m.Home && v.Goal.Scorer != m.Away) Apply(FootballImages.PlayerAsync(v.Goal, m), b => Board.Photo = b);
     }
 
     private static string Strip(string s) => new string(s.Where(c => !char.IsDigit(c)).ToArray());

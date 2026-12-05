@@ -151,6 +151,15 @@ public sealed class SmartExpansionManager
 
     private bool _releasing;
 
+    /// <summary>Updates the card on show in place (same key) without replaying it or queueing a second one; false when it isn't showing.</summary>
+    public bool Refresh(IslandRequest r)
+    {
+        if (_active == null || _active.Key != r.Key) return false;
+        _active = r with { Seconds = _active.Seconds };
+        _w.Present(_active);
+        return true;
+    }
+
     /// <summary>Deferred cards come out as soon as you pause typing (or after 25 s at most), the newest first.</summary>
     internal void ReleaseDeferred(bool force)
     {

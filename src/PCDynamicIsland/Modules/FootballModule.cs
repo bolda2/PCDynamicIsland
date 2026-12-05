@@ -18,8 +18,8 @@ public sealed record FootballPrematch(FootballMatch Match, TeamLineup? Home, Tea
 public sealed record FootballLineups(FootballMatch Match, TeamLineup Home, TeamLineup Away);
 
 /// <summary>
-/// Live football from ESPN's public scoreboard feed (no account, no key). Only the selected leagues are requested: every 20 s while a match
-/// of those leagues is live or kicks off within 15 minutes, every 10 minutes otherwise. Standings are fetched on demand and cached 30 min.
+/// Live football from ESPN's public scoreboard feed (no account, no key). Only the selected leagues are requested, each on its own clock:
+/// every 6 s while one of its matches is live, every 20 s around kick-off, every 10 minutes otherwise (see <see cref="NextPoll"/>). Standings are fetched on demand and cached 30 min.
 /// </summary>
 public sealed class FootballModule : IIslandModule
 {
@@ -64,76 +64,117 @@ public sealed class FootballModule : IIslandModule
         _appliedKey = key;
         _timer?.Dispose(); _timer = null;
         lock (_last) _last.Clear();
+        lock (_due) _due.Clear();
         _byLeague = new Dictionary<string, IReadOnlyList<FootballMatch>>(); Loaded = false;
         if (key.Length == 0) return;
         _timer = new Timer(_ => _ = PollAsync(), null, TimeSpan.FromSeconds(4), Timeout.InfiniteTimeSpan);
     }
 
     /// <summary>Refresh now (e.g. when the scoreboard card is opened).</summary>
-    public void Poke() { if (_timer != null) _ = PollAsync(); }
+    public void Poke() { if (_timer != null) _ = PollAsync(all: true); }
 
-    private async Task PollAsync()
+    /// <summary>When each league is due again: every 6 s while one of its matches is live, every 20 s around kick-off, every
+    /// 10 minutes otherwise. Only the leagues that are due are asked, all at once, so a quiet or slow league never holds up a live one.</summary>
+    private readonly Dictionary<string, DateTime> _due = new();
+    public static readonly TimeSpan LiveEvery = TimeSpan.FromSeconds(6), SoonEvery = TimeSpan.FromSeconds(20), IdleEvery = TimeSpan.FromMinutes(10);
+
+    private async Task PollAsync(bool all = false)
     {
         if (Interlocked.Exchange(ref _busy, 1) == 1) return;
-        bool hot = false;
         try
         {
             var leagues = _ctx.Settings.FootballLeagues.ToArray();
-            var result = new Dictionary<string, IReadOnlyList<FootballMatch>>();
-            var changes = new List<MatchChange>();
-            var pre = new List<FootballMatch>();
+            var start = DateTime.UtcNow;
+            string[] due;
+            lock (_due) due = leagues.Where(id => all || !_due.TryGetValue(id, out var at) || at <= start.AddMilliseconds(300)).ToArray();
             int window = Math.Clamp(_ctx.Settings.FootballPrematchMinutes, 1, 120);
-            string err = "";
-            foreach (var id in leagues)
+            var fetched = await Task.WhenAll(due.Select(async id =>
             {
                 try
                 {
-                    string json = await Http.GetStringAsync($"apis/site/v2/sports/soccer/{Uri.EscapeDataString(id)}/scoreboard");
-                    var list = Football.ParseScoreboard(json, id);
-                    result[id] = list;
-                    lock (_last)
+                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                    // a fresh query every time, so no cache between here and ESPN hands back an older score
+                    string json = await Http.GetStringAsync($"apis/site/v2/sports/soccer/{Uri.EscapeDataString(id)}/scoreboard?_={DateTime.UtcNow.Ticks / TimeSpan.TicksPerSecond}", cts.Token);
+                    return (Id: id, List: Football.ParseScoreboard(json, id), Error: (Exception?)null);
+                }
+                catch (Exception ex) { return (Id: id, List: (List<FootballMatch>?)null, Error: (Exception?)ex); }
+            }));
+            var result = new Dictionary<string, IReadOnlyList<FootballMatch>>(_byLeague.Where(kv => leagues.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value));
+            var changes = new List<MatchChange>();
+            var pre = new List<FootballMatch>();
+            string err = "";
+            var now = DateTime.UtcNow;
+            foreach (var (id, list, error) in fetched)
+            {
+                if (list == null)
+                {
+                    err = "Couldn't reach the scores service";
+                    Logger.Info($"Football {id} failed: {error?.GetType().Name}");
+                    // a live league is retried quickly, the others later
+                    bool wasLive = result.TryGetValue(id, out var prev) && prev.Any(m => m.Live);
+                    lock (_due) _due[id] = now + (wasLive ? LiveEvery : TimeSpan.FromMinutes(1));
+                    continue;
+                }
+                result[id] = list;
+                lock (_last)
+                    foreach (var m in list)
+                    {
+                        _last.TryGetValue(m.Id, out var old);
+                        changes.AddRange(Football.Diff(old, m));
+                        _last[m.Id] = m;
+                    }
+                lock (_due) _due[id] = now + NextPoll(list, now, window);
+                // my teams: look for the line-ups from 75 minutes before kick-off (checked every 3 minutes until they appear)
+                foreach (var m in list.Where(m => m.State == "pre" && Football.IsFollowed(m, _ctx.Settings.FootballTeams)))
+                {
+                    double mins = (m.StartUtc - now).TotalMinutes;
+                    if (mins is <= 20 or > 75 || _xiSent.Contains(m.Id)) continue;
+                    if (_xiChecked.TryGetValue(m.Id, out var at) && (now - at).TotalMinutes < 3) continue;
+                    _xiChecked[m.Id] = now;
+                    if (await LineupAsync(m.LeagueId, m.Id) is { } xi && _xiSent.Add(m.Id)) _ctx.Bus.Publish(new FootballLineups(m, xi.Home, xi.Away));
+                }
+                if (_ctx.Settings.FootballPrematch)
+                    lock (_preSent)
                         foreach (var m in list)
                         {
-                            _last.TryGetValue(m.Id, out var old);
-                            changes.AddRange(Football.Diff(old, m));
-                            _last[m.Id] = m;
+                            double mins = (m.StartUtc - now).TotalMinutes;
+                            if (m.State == "pre" && mins > 0.5 && mins <= window + 0.5 && _preSent.Add(m.Id)) pre.Add(m);
                         }
-                    var now = DateTime.UtcNow;
-                    // poll every 30 s from a little before the pre-match window, so the countdown fires on time
-                    if (list.Any(m => m.Live || (m.State == "pre" && (m.StartUtc - now).TotalMinutes < window + 15))) hot = true;
-                    // my teams: look for the line-ups from 75 minutes before kick-off (checked every 3 minutes until they appear)
-                    foreach (var m in list.Where(m => m.State == "pre" && Football.IsFollowed(m, _ctx.Settings.FootballTeams)))
-                    {
-                        double mins = (m.StartUtc - now).TotalMinutes;
-                        if (mins is <= 20 or > 75 || _xiSent.Contains(m.Id)) continue;
-                        if (_xiChecked.TryGetValue(m.Id, out var at) && (now - at).TotalMinutes < 3) continue;
-                        _xiChecked[m.Id] = now;
-                        if (await LineupAsync(m.LeagueId, m.Id) is { } xi && _xiSent.Add(m.Id)) _ctx.Bus.Publish(new FootballLineups(m, xi.Home, xi.Away));
-                    }
-                    if (_ctx.Settings.FootballPrematch)
-                        lock (_preSent)
-                            foreach (var m in list)
-                            {
-                                double mins = (m.StartUtc - now).TotalMinutes;
-                                if (m.State == "pre" && mins > 0.5 && mins <= window + 0.5 && _preSent.Add(m.Id)) pre.Add(m);
-                            }
-                }
-                catch (Exception ex) { err = "Couldn't reach the scores service"; Logger.Error($"Football {id} failed", ex); }
             }
+            // the goal first: alerts go out before anything else is published
+            foreach (var c in changes) _ctx.Bus.Publish(new FootballAlert(c));
             _byLeague = result; Loaded = true; LastError = result.Count == 0 ? err : "";
             _ctx.Bus.Publish(new FootballUpdated(result, LastError));
-            foreach (var c in changes) _ctx.Bus.Publish(new FootballAlert(c));
             foreach (var m in pre)
             {
                 var xi = await LineupAsync(m.LeagueId, m.Id);
                 _ctx.Bus.Publish(new FootballPrematch(m, xi?.Home, xi?.Away));
             }
         }
+        catch (Exception ex) { Logger.Error("Football poll failed", ex); }
         finally
         {
             Interlocked.Exchange(ref _busy, 0);
-            if (!_disposed) _timer?.Change(hot ? TimeSpan.FromSeconds(20) : TimeSpan.FromMinutes(10), Timeout.InfiniteTimeSpan);
+            if (!_disposed) _timer?.Change(UntilNext(), Timeout.InfiniteTimeSpan);
         }
+    }
+
+    /// <summary>How soon a league is asked again, from its matches.</summary>
+    public static TimeSpan NextPoll(IReadOnlyList<FootballMatch> list, DateTime nowUtc, int prematchWindowMinutes)
+    {
+        if (list.Any(m => m.Live)) return LiveEvery;
+        // from a little before the pre-match window (so the countdown fires on time) and right at kick-off
+        if (list.Any(m => m.State == "pre" && (m.StartUtc - nowUtc).TotalMinutes < prematchWindowMinutes + 15)) return SoonEvery;
+        return IdleEvery;
+    }
+
+    private TimeSpan UntilNext()
+    {
+        var now = DateTime.UtcNow;
+        DateTime next;
+        lock (_due) next = _due.Count == 0 ? now + IdleEvery : _due.Values.Min();
+        var wait = next - now;
+        return wait < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : wait > IdleEvery ? IdleEvery : wait;
     }
 
     /// <summary>Starting XIs of one match (ESPN match summary); null when not published yet or unreachable.</summary>

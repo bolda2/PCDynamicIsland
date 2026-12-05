@@ -1098,6 +1098,16 @@ public sealed class App : Application
     private async void OnFootballAlert(MatchChange c)
     {
         bool mine = Football.IsFollowed(c.Match, _s.FootballTeams);
+        if (c.Kind == "scorer")
+        {
+            // the scorer of a goal already on show: fill the name and photo in, no second celebration
+            if (!_s.FootballEnabled || c.Goal == null) return;
+            var upd = MoreCards.Goal(c.Match, c.Goal);
+            if (upd.Match != null && Football.IsFollowed(c.Goal.ForHome ? c.Match with { Away = "", AwayTag = "" } : c.Match with { Home = "", HomeTag = "" }, _s.FootballTeams))
+                upd = upd with { Match = upd.Match with { Tag = "mine" } };
+            _mgr.Refresh(upd);
+            return;
+        }
         if (!_s.FootballEnabled || (!_s.FootballAlertAll && !mine)) return;
         if (c.Kind == "yellow" && !mine) return;                 // yellow cards only from my team's matches
         // RGB: the moment on the keys (my team's matches)
