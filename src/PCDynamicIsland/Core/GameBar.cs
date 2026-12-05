@@ -29,17 +29,31 @@ public static class GameBarLogic
         "telegram", "code", "devenv", "windowsterminal", "wt", "cmd", "powershell", "pcdynamicisland", "steamwebhelper", "epicgameslauncher",
         "vlc", "iptvsmarterspro", "netflix", "primevideo", "disneyplus", "potplayer", "potplayermini64", "mpc-hc64", "mpc-be64", "kmplayer",
         "wmplayer", "video.ui", "microsoft.media.player", "mpv", "stremio", "plex", "kodi",
+        // launchers, tools and shells that go fullscreen-sized but aren't games
+        "claude", "chatgpt", "shellhost", "riotclientservices", "riot client", "riotclientux", "riotclientuxrender", "malwarebytes", "mbamtray",
+        "steam", "battle.net", "eadesktop", "eaapp", "origin", "ubisoftconnect", "upc", "galaxyclient", "rockstarlauncher", "xboxpcapp",
+        "gamebar", "gamebarftserver", "nvidia app", "nvcontainer", "radeonsoftware", "amdrsserv", "msedgewebview2", "textinputhost",
+        "lockapp", "logonui", "screensaver", "lghub", "lghub_agent", "discordptb", "discordcanary", "obs32", "streamlabs obs", "pcdynamicisland",
     };
 
-    /// <summary>The bar shows over a fullscreen app that is a game: a known game, or any fullscreen app that isn't a browser, player or
-    /// office app.</summary>
-    public static bool ShouldShow(bool enabled, bool fullscreen, string foregroundProcess)
+    /// <summary>
+    /// The bar shows over the game in front: a known game that fills the screen (borderless or exclusive), or any other app whose own
+    /// window fills its screen without a title bar and isn't a browser, player, launcher or tool. A game left running in the background
+    /// doesn't put the bar over whatever is in front.
+    /// </summary>
+    public static bool ShouldShow(bool enabled, bool frontFillsScreen, bool exclusiveFullscreen, string foregroundProcess)
     {
-        if (!enabled || !fullscreen) return false;
+        if (!enabled) return false;
         string p = AppThemes.Normalize(foregroundProcess);
-        if (p.Length == 0) return false;
-        return Awareness.IsGame(p) || !NotGames.Contains(p);
+        if (p.Length == 0 || NotGames.Contains(p)) return false;
+        if (Awareness.IsGame(p)) return frontFillsScreen || exclusiveFullscreen;
+        return frontFillsScreen;
     }
+
+    /// <summary>The card after a game whose exclusive fullscreen kept the bar from showing (Windows lets nothing draw over it).</summary>
+    public static (string Title, string Subtitle) ExclusiveTip(string game) =>
+        ($"The in-game bar couldn't show over {game}",
+         "It runs in exclusive Fullscreen, where Windows lets nothing on top. Set its display mode to Windowed Fullscreen (Borderless) and the bar shows.");
 
     // calm by default: numbers in soft white, colour only when something needs a look (low fps, heat, lag)
     public const uint Value = 0xEBFFFFFF, Good = 0xFF6EE7B7, Warn = 0xFFFFC94A, Bad = 0xFFFF6B7A, Speak = 0xFFA5B4FC, Label = 0x6BFFFFFF;

@@ -11,14 +11,19 @@ public class GameBarTests
     [Fact]
     public void ShowsOverFullscreenGamesOnly()
     {
-        Assert.True(GameBarLogic.ShouldShow(true, true, "VALORANT-Win64-Shipping"));
-        Assert.True(GameBarLogic.ShouldShow(true, true, "SomeNewGame"));          // any fullscreen app that isn't a known non-game
-        Assert.False(GameBarLogic.ShouldShow(true, true, "chrome"));
-        Assert.False(GameBarLogic.ShouldShow(true, true, "vlc"));
-        Assert.False(GameBarLogic.ShouldShow(true, true, "POWERPNT"));
-        Assert.False(GameBarLogic.ShouldShow(true, false, "cs2"));               // windowed: no bar
-        Assert.False(GameBarLogic.ShouldShow(false, true, "cs2"));               // setting off
-        Assert.False(GameBarLogic.ShouldShow(true, true, ""));
+        Assert.True(GameBarLogic.ShouldShow(true, true, false, "VALORANT-Win64-Shipping"));
+        Assert.True(GameBarLogic.ShouldShow(true, false, true, "VALORANT-Win64-Shipping"));   // a known game in exclusive fullscreen
+        Assert.True(GameBarLogic.ShouldShow(true, true, false, "SomeNewGame"));               // any borderless app that isn't a known non-game
+        Assert.False(GameBarLogic.ShouldShow(true, false, true, "SomeNewGame"));              // exclusive elsewhere doesn't make this app a game
+        Assert.False(GameBarLogic.ShouldShow(true, true, false, "chrome"));
+        Assert.False(GameBarLogic.ShouldShow(true, true, true, "claude"));                    // a game in the background: no bar over Claude
+        Assert.False(GameBarLogic.ShouldShow(true, true, true, "Riot Client"));
+        Assert.False(GameBarLogic.ShouldShow(true, true, true, "Malwarebytes"));
+        Assert.False(GameBarLogic.ShouldShow(true, true, false, "vlc"));
+        Assert.False(GameBarLogic.ShouldShow(true, false, false, "cs2"));                     // windowed: no bar
+        Assert.False(GameBarLogic.ShouldShow(false, true, false, "cs2"));                     // setting off
+        Assert.False(GameBarLogic.ShouldShow(true, true, false, ""));
+        Assert.Contains("Windowed Fullscreen", GameBarLogic.ExclusiveTip("VALORANT").Subtitle);
     }
 
     [Fact]

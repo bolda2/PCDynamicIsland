@@ -266,6 +266,9 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
   crescent in Ramadan, gold and green sparkles for Eid, fireworks at New Year, stars on Champions League nights; Ramadan, Eid and
   New Year also get a greeting card. Try them from a terminal: `PCDynamicIsland.exe --widget occasion-ramadan`.
 - **Smaller cards** by default (Settings > Appearance > Card size: small, normal, large); the resting island keeps its size.
+- **In-game bar**: only over the game in front (a game left running no longer puts it over Claude, launchers or other apps).
+  Games in exclusive *Fullscreen* (VALORANT's default) let Windows draw nothing on top: the island now says so once after the
+  game, with the fix - set the game's display mode to *Windowed Fullscreen* / *Borderless*.
 
 ## v1.10 — in-game bar, match centre, player of the match, lighter and more colourful
 

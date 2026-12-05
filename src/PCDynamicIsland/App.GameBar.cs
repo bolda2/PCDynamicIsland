@@ -20,6 +20,20 @@ public sealed partial class App
     private int _barTicks;
 
     private bool BarOn => _bar?.IsVisible == true;
+    private string _exclusiveGame = "";
+
+    /// <summary>Once per game: the bar was hidden by the game's exclusive fullscreen, and how to fix it.</summary>
+    private void TellExclusive()
+    {
+        string p = _exclusiveGame; _exclusiveGame = "";
+        if (p.Length == 0) return;
+        var told = (_s.GameBarExclusiveTold ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries).ToList();
+        if (told.Contains(p, StringComparer.OrdinalIgnoreCase)) return;
+        told.Add(p); _s.GameBarExclusiveTold = string.Join("|", told.TakeLast(20)); _s.Commit();
+        var (title, sub) = GameBarLogic.ExclusiveTip(GameCenter.Name(p));
+        Logger.Info($"In-game bar hidden by exclusive fullscreen: {p}");
+        _mgr.Submit(new IslandRequest(IslandKind.Notification, 3, "gamebar:exclusive:" + p, 14, title, sub, Glyph: "\uE7FC", Tint: System.Windows.Media.Color.FromRgb(0xBF, 0x5A, 0xF2)));
+    }
 
     private void InitGameBar()
     {
@@ -34,7 +48,8 @@ public sealed partial class App
     private void UpdateGameBar()
     {
         if (_fs == null) return;
-        bool want = !_studio && GameBarLogic.ShouldShow(_s.GameBar, _fs.IsFullscreen, _fs.IsFullscreen ? ForegroundProcess() : _fgProcess);
+        string front = _fs.IsFullscreen ? ForegroundProcess() : _fgProcess;
+        bool want = !_studio && _fs.IsFullscreen && GameBarLogic.ShouldShow(_s.GameBar, FullscreenDetector.FrontFillsScreen(), FullscreenDetector.ExclusiveNow(), front);
         var corner = (GameBarCorner)Math.Clamp(_s.GameBarCorner, 0, 4);
         if (want == BarOn) { if (want) _bar!.Corner = corner; return; }
         if (want)
@@ -54,6 +69,7 @@ public sealed partial class App
         {
             _barTick.Stop();
             _bar?.Hide();
+            TellExclusive();
             _fpsMeter.Stop();
             _gpu.KeepSampling(false, "bar");
             SetGameLite(false);
@@ -75,6 +91,8 @@ public sealed partial class App
             var speakers = _voice?.Speakers.Select(m => m.Name).ToList() ?? new System.Collections.Generic.List<string>();
             _bar.Update(new GameBarStats(fps, cpu, gpuLoad, t?.CpuTemp, t?.GpuTemp, _games.Current?.LastPing, speakers, DateTime.Now));
             if (++_barTicks % 5 == 0) { _bar.Raise(); if (_barTicks % 30 == 0) _bar.Place(); }
+            // exclusive fullscreen: Windows draws nothing over the game, so the bar is there but can't be seen - say so afterwards
+            if (_barTicks % 3 == 0 && FullscreenDetector.ExclusiveNow()) _exclusiveGame = ForegroundProcess();
             if (_barTicks is 3 or 10) Logger.Info($"In-game bar: fps {fps?.ToString() ?? "-"} (front pid {pid}, {_fpsMeter.Events} trace events, {_fpsMeter.Tracked} drawing)");
         }
         catch (Exception ex) { Logger.Error("In-game bar tick failed", ex); }

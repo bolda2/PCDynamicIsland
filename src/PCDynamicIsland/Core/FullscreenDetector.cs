@@ -68,6 +68,24 @@ public sealed class FullscreenDetector : IDisposable
         return FullscreenLogic.IsFullscreenWindow(r, mi.rcMonitor, NativeMethods.GetStyle(hwnd));
     }
 
+    /// <summary>The window in front fills its whole screen without a title bar (a borderless or fullscreen game).</summary>
+    public static bool FrontFillsScreen()
+    {
+        try
+        {
+            var hwnd = NativeMethods.GetForegroundWindow();
+            if (hwnd == IntPtr.Zero || hwnd == NativeMethods.GetShellWindow()) return false;
+            if (!NativeMethods.GetWindowRect(hwnd, out var r)) return false;
+            var mi = new NativeMethods.MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.MONITORINFO>() };
+            if (!NativeMethods.GetMonitorInfo(NativeMethods.MonitorFromWindow(hwnd, 2), ref mi)) return false;
+            return FullscreenLogic.IsFullscreenWindow(r, mi.rcMonitor, NativeMethods.GetStyle(hwnd));
+        }
+        catch { return false; }
+    }
+
+    /// <summary>A Direct3D game runs in exclusive fullscreen right now (nothing can be drawn over it).</summary>
+    public static bool ExclusiveNow() => NativeMethods.SHQueryUserNotificationState(out int s) == 0 && s == 3;
+
     public void Dispose()
     {
         _safety.Stop();

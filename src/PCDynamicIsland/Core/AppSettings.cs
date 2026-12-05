@@ -54,7 +54,8 @@ public sealed class AppSettings
     public string OccasionShown { get; set; } = "";      // the last occasion moment shown ("Winter:2026-12-05"): once a day           // a short seasonal moment once a day: winter snow, Ramadan lanterns, Eid, New Year, Champions League nights
     public int CardSize { get; set; }                     // open cards: 0 small (default), 1 normal, 2 large; the resting pill keeps its size            // times on the island in the 12-hour clock (8:30 PM)
     public bool GameBar { get; set; } = true;             // in-game bar over fullscreen games: FPS, CPU / GPU, ping, Discord, goals
-    public int GameBarCorner { get; set; } = 2;           // GameBarCorner: 0 top left, 1 top centre, 2 top right, 3 bottom left, 4 bottom right
+    public int GameBarCorner { get; set; } = 2;
+    public string GameBarExclusiveTold { get; set; } = "";   // games already told that their exclusive fullscreen hides the bar           // GameBarCorner: 0 top left, 1 top centre, 2 top right, 3 bottom left, 4 bottom right
     public bool GameAlertsOverGames { get; set; } = true; // important game alerts show for a few seconds even over a fullscreen game           // High performance power plan while a game runs (your plan comes back afterwards)
     public bool RgbLighting { get; set; } = true;         // the island's moments on RGB lights (OpenRGB / Logitech G HUB, when one runs)
     public bool RgbMusic { get; set; } = true;            // lights breathe with the music's bass in the album colour (not while gaming)
