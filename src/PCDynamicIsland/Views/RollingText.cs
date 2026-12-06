@@ -138,23 +138,7 @@ public sealed class RollingText : FrameworkElement
     {
         var ft = new FormattedText(s, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(_family, FontStyles.Normal, _weight, FontStretches.Normal),
             _size, _fg, VisualTreeHelper.GetDpi(this).PixelsPerDip);
-        if (!_emph) return ft;
-        int i = 0;
-        while (i < s.Length)
-        {
-            var kd = KindAt(kinds, i);
-            int j = i + 1;
-            while (j < s.Length && KindAt(kinds, j) == kd) j++;
-            if (kd == RunKind.Number)
-            {
-                ft.SetFontWeight(FontWeights.Bold, i, j - i); ft.SetFontSize(_size * StatLook.NumberScale, i, j - i); ft.SetForegroundBrush(_numBrush, i, j - i);
-            }
-            else if (kd == RunKind.Unit)
-            {
-                ft.SetFontWeight(FontWeights.Normal, i, j - i); ft.SetFontSize(_size * StatLook.UnitScale, i, j - i); ft.SetForegroundBrush(_unitBrush, i, j - i);
-            }
-            i = j;
-        }
+        if (_emph) StatFormat.Apply(ft, s, kinds, _size, _weight.ToOpenTypeWeight(), _numBrush, _unitBrush);
         return ft;
     }
 

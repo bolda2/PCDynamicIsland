@@ -260,8 +260,9 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Highlight text and numbers** (Settings > Appearance, on by default): scores, clocks, percentages and speeds are drawn bold, a size
   bigger and brighter, with their unit (PM, %, MB/s, °C) small and quiet and the words left as they are. "ATH–RMA 5:15 PM" reads
   as **5:15** first. It covers the resting pill (kick-off times, the live score and minute, battery and network chips) and the
-  cards made of figures (CPU / RAM, weather, battery, football, your day). Names with digits ("WH-1000XM4", "Ethernet 2"),
-  messages and clipboard text are left alone.
+  cards made of figures (CPU / RAM, weather, battery, temperatures). The drawn boards get it too: kick-off times and countdowns, the
+  live minute and the "in 14m" lines on the football board, the league table's header, and the durations on *Your day*
+  (**1**h **58**m, **36**m). Names with digits ("WH-1000XM4", "Ethernet 2"), messages and clipboard text are left alone.
 - **The stone darkens behind the text**: on black marble a soft dark cloud sits under the letters so the gold veins fade behind them and
   stay bright around them, and the pill's letters get a thin dark outline. The details under the headline are a little brighter too.
 

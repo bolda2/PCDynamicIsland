@@ -978,6 +978,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void ApplyTextLook()
     {
         bool on = _s.HighlightText, marble = _s.MarbleFinish;
+        StatFormat.Enabled = on;                                                   // the football boards and "Your day" draw their own text
         foreach (var rt in new[] { CompactBadge, BubbleText, BatteryChipText, NetDnVal, NetUpVal }) rt.Emphasis = on;
         foreach (var rt in new[] { CompactBadge, BatteryChipText, NetDnVal, NetUpVal }) rt.Halo = on && marble;
         Brush? plate = on && marble ? MarbleFinish.Plate : null;

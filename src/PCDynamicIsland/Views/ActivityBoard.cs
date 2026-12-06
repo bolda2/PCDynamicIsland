@@ -86,10 +86,12 @@ public sealed class ActivityBoard : FrameworkElement
     private static uint Alpha(uint argb, double a) => ((uint)Math.Clamp(a * 255, 0, 255) << 24) | (argb & 0xFFFFFF);
     private static double Out(double x) { x = Math.Clamp(x, 0, 1); return 1 - Math.Pow(1 - x, 3); }
 
-    private void Text(DrawingContext dc, string s, double size, double x, double y, int weight, uint color, double maxW = 0, int align = -1)
+    /// <summary><paramref name="stat"/>: the numbers are drawn bold and bright and their units small and quiet (when Settings > Highlight text and numbers is on).</summary>
+    private void Text(DrawingContext dc, string s, double size, double x, double y, int weight, uint color, double maxW = 0, int align = -1, bool stat = false)
     {
         var ft = new FormattedText(s, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
             new Typeface(Display, FontStyles.Normal, FontWeight.FromOpenTypeWeight(weight), FontStretches.Normal), size, B(color), 1.25);
+        if (stat && StatFormat.Enabled && TextRuns.HasNumber(s)) StatFormat.Apply(ft, s, size, weight, B(StatLook.Number(color)), B(StatLook.Unit(color)));
         if (maxW > 0) { ft.MaxTextWidth = maxW; ft.MaxLineCount = 1; ft.Trimming = TextTrimming.CharacterEllipsis; }
         double w = maxW > 0 ? Math.Min(ft.WidthIncludingTrailingWhitespace, maxW) : ft.WidthIncludingTrailingWhitespace;
         dc.DrawText(ft, new Point(align < 0 ? x : align == 0 ? x - w / 2 : x - w, y));
@@ -164,7 +166,7 @@ public sealed class ActivityBoard : FrameworkElement
         dc.DrawRoundedRectangle(B(tint.Argb), null, new Rect(16, 14, 26, 26), 8, 8);
         Text(dc, "☾", 15, 29, 15.5, 600, 0xFF111111, 0, 0);
         Text(dc, "Your day", 14.5, 52, 10, 700, 0xFFFFFFFF, 200);
-        Text(dc, d.Headline, 11.5, 52, 28, 500, 0x99FFFFFF, w - 70);
+        Text(dc, d.Headline, 11.5, 52, 28, 500, 0x99FFFFFF, w - 70, stat: true);
         dc.Pop();
         double max = Math.Max(1, d.Top.Count == 0 ? 1 : d.Top[0].Minutes), y0 = 56, barX = 140, barMax = w - barX - 70;
         for (int i = 0; i < d.Top.Count; i++)
@@ -181,13 +183,13 @@ public sealed class ActivityBoard : FrameworkElement
             var g = new LinearGradientBrush(Color.FromArgb(0xFF, (byte)(a.Argb >> 16), (byte)(a.Argb >> 8), (byte)a.Argb),
                 Color.FromArgb(0x99, (byte)(a.Argb >> 16), (byte)(a.Argb >> 8), (byte)a.Argb), 0);
             dc.DrawRoundedRectangle(g, null, new Rect(barX, y + 4, bw, 10), 5, 5);
-            Text(dc, Formatters.Duration(TimeSpan.FromMinutes(a.Minutes)), 11.5, w - 16, y + 1, 600, 0xCCFFFFFF, 0, 1);
+            Text(dc, Formatters.Duration(TimeSpan.FromMinutes(a.Minutes)), 11.5, w - 16, y + 1, 600, 0xCCFFFFFF, 0, 1, stat: true);
             dc.Pop();
         }
         double fy = y0 + Math.Max(1, d.Top.Count) * 24 + 4;
         dc.PushOpacity(Out((_t - 0.7) / 0.5));
         string focus = d.FocusSessions > 0 ? $"🎯 {d.FocusSessions} focus session{(d.FocusSessions == 1 ? "" : "s")} · {Formatters.Duration(TimeSpan.FromMinutes(d.FocusMinutes))} deep work" : "No focus sessions today - Ctrl+Alt+F starts one";
-        Text(dc, focus, 11.5, 16, fy, 500, 0xB3FFFFFF, w - 32);
+        Text(dc, focus, 11.5, 16, fy, 500, 0xB3FFFFFF, w - 32, stat: true);
         dc.Pop();
     }
 }

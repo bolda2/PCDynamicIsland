@@ -12,14 +12,16 @@ public static class StatLook
     public const double NumberScale = 1.14;
     /// <summary>Units ("%", "PM", "MB/s") are drawn this much smaller.</summary>
     public const double UnitScale = 0.80;
-    /// <summary>The unit keeps this share of its text colour's opacity.</summary>
+    /// <summary>The unit keeps this share of its text colour's opacity, but never falls below <see cref="UnitFloor"/> (a unit of faint text must stay readable).</summary>
     public const double UnitOpacity = 0.66;
+    public const uint UnitFloor = 0x70;
 
     /// <summary>The colour numbers get, from the colour of the words: near-white text becomes whiter, coloured text only a little lighter
-    /// (a green battery stays green), dark text on a light body darker.</summary>
+    /// (a green battery stays green), dark text on a light body darker. Translucent text (a dimmed line) becomes mostly opaque.</summary>
     public static uint Number(uint argb)
     {
-        uint a = argb & 0xFF000000;
+        uint a0 = argb >> 24;
+        uint a = (uint)Math.Round(a0 + (255 - a0) * 0.8) << 24;
         if (Luma(argb) < 0.45) return a | (Mix(argb, 0, 0.45) & 0x00FFFFFF);
         return a | (CardColors.Light(argb, Saturation(argb) < 0.25 ? 0.6 : 0.3) & 0x00FFFFFF);
     }
@@ -27,7 +29,9 @@ public static class StatLook
     /// <summary>The colour units get: the words' colour, quieter.</summary>
     public static uint Unit(uint argb)
     {
-        uint a = (uint)Math.Round((argb >> 24) * UnitOpacity);
+        uint a0 = argb >> 24;
+        uint a = (uint)Math.Round(a0 * UnitOpacity);
+        a = Math.Max(a, Math.Min(a0, UnitFloor));
         return (a << 24) | (argb & 0x00FFFFFF);
     }
 

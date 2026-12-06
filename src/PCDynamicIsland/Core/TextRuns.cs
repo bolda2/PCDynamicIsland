@@ -16,7 +16,7 @@ public static class TextRuns
     private static readonly string[] Units =
     {
         "KB/s", "MB/s", "GB/s", "B/s", "Kbps", "Mbps", "Gbps", "km/h", "mph", "m/s", "GHz", "MHz", "Hz",
-        "TB", "GB", "MB", "KB", "AM", "PM", "am", "pm", "min", "ms", "mm", "km", "°C", "°F", "°", "%",
+        "TB", "GB", "MB", "KB", "AM", "PM", "am", "pm", "min", "ms", "mm", "km", "pts", "°C", "°F", "°", "%",
         "W", "V", "h", "m", "s", "d", "K", "M", "G", "B"     // the last four are the compact speeds of the resting pill: "72K", "1.2M"
     };
 

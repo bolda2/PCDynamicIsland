@@ -92,9 +92,9 @@ public sealed partial class MatchBoard : FrameworkElement
     }
 
     /// <summary>Text centred vertically on <paramref name="cy"/>; <paramref name="align"/> -1 left / 0 centre / 1 right of <paramref name="x"/>.</summary>
-    private void TextV(DrawingContext dc, string s, double size, double x, double cy, int weight, uint color, int align, double maxW = 0, bool display = true)
+    private void TextV(DrawingContext dc, string s, double size, double x, double cy, int weight, uint color, int align, double maxW = 0, bool display = true, bool stat = false)
     {
-        var ft = Txt(s, size, weight, color, maxW, display);
+        var ft = Txt(s, size, weight, color, maxW, display, stat);
         double w = maxW > 0 ? Math.Min(ft.WidthIncludingTrailingWhitespace, maxW) : ft.WidthIncludingTrailingWhitespace;
         dc.DrawText(ft, new Point(align < 0 ? x : align == 0 ? x - w / 2 : x - w, cy - ft.Height / 2));
     }
@@ -210,21 +210,25 @@ public sealed partial class MatchBoard : FrameworkElement
     private static double OutBack(double x) { x = C01(x); const double c1 = 1.5, c3 = c1 + 1; return 1 + c3 * Math.Pow(x - 1, 3) + c1 * Math.Pow(x - 1, 2); }
     private double P(double start, double dur) => C01((_t - start) / dur);
 
-    private FormattedText Txt(string s, double size, int weight = 600, uint color = White, double maxW = 0, bool display = true)
+    /// <summary>A piece of text, built once and reused. <paramref name="stat"/>: its numbers are drawn bold and bright and their units small and
+    /// quiet (times, minutes, percentages), when Settings > Highlight text and numbers is on.</summary>
+    private FormattedText Txt(string s, double size, int weight = 600, uint color = White, double maxW = 0, bool display = true, bool stat = false)
     {
-        var k = (s + "\u0001" + maxW, size, weight, color);
+        stat = stat && StatFormat.Enabled && TextRuns.HasNumber(s);
+        var k = (s + "\u0001" + maxW + (stat ? "\u0002" : ""), size, weight, color);
         if (_texts.TryGetValue(k, out var ft)) return ft;
         var face = new Typeface(display ? Display : TextFont, FontStyles.Normal, FontWeight.FromOpenTypeWeight(weight), FontStretches.Normal);
         ft = new FormattedText(s, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, face, size, B(color), 1.25);
+        if (stat) StatFormat.Apply(ft, s, size, weight, B(StatLook.Number(color)), B(StatLook.Unit(color)));
         if (maxW > 0) { ft.MaxTextWidth = maxW; ft.MaxLineCount = 1; ft.Trimming = TextTrimming.CharacterEllipsis; }
         if (_texts.Count > 400) _texts.Clear();
         _texts[k] = ft;
         return ft;
     }
 
-    private void TextAt(DrawingContext dc, string s, double size, double x, double y, int weight = 600, uint color = White, double maxW = 0, int align = -1, bool display = true)
+    private void TextAt(DrawingContext dc, string s, double size, double x, double y, int weight = 600, uint color = White, double maxW = 0, int align = -1, bool display = true, bool stat = false)
     {
-        var ft = Txt(s, size, weight, color, maxW, display);
+        var ft = Txt(s, size, weight, color, maxW, display, stat);
         double w = maxW > 0 ? Math.Min(ft.WidthIncludingTrailingWhitespace, maxW) : ft.WidthIncludingTrailingWhitespace;
         dc.DrawText(ft, new Point(align < 0 ? x : align == 0 ? x - w / 2 : x - w, y));
     }
@@ -709,10 +713,10 @@ public sealed partial class MatchBoard : FrameworkElement
         uint lc = v.League.Argb;
         LeagueChip(dc, v.League, new Point(28, 26), 12);
         TextAt(dc, v.League.Name, 13, 48, 12, 650, White, 220);
-        TextAt(dc, "Kick-off " + Formatters.Time(m.StartUtc.ToLocalTime()), 11, 48, 29, 500, Faint, 220, display: false);
+        TextAt(dc, "Kick-off " + Formatters.Time(m.StartUtc.ToLocalTime()), 11, 48, 29, 500, Faint, 220, display: false, stat: true);
         TextAt(dc, v.Headline, 9.5, w - 16, 10, 700, Faint, 0, 1);
         string cd = MatchViewLayout.Countdown(m.StartUtc, DateTime.UtcNow);
-        TextAt(dc, cd, 27, w - 16, 20, 800, White, 0, 1);
+        TextAt(dc, cd, 27, w - 16, 20, 800, White, 0, 1, stat: true);
         dc.Pop();
         // teams: crest + name, coloured underline growing from the centre
         dc.PushOpacity(k2);
@@ -859,7 +863,7 @@ public sealed partial class MatchBoard : FrameworkElement
         bool pre = v.Tag == "pre";
         TextAt(dc, pre ? "Kick-off soon" : v.League.Name, 14.5, 52, 9, 700, White, 200);
         string sub = pre && v.Rows.Count > 0 ? "in " + MatchViewLayout.Countdown(v.Rows[0].StartUtc, DateTime.UtcNow) + " · " + v.League.Name : v.Detail;
-        TextAt(dc, sub, 11.5, 52, 28, 500, Faint, 230, display: false);
+        TextAt(dc, sub, 11.5, 52, 28, 500, Faint, 230, display: false, stat: true);
         dc.Pop();
 
         int n = MatchViewLayout.BoardRows(v, _expanded);
@@ -895,7 +899,7 @@ public sealed partial class MatchBoard : FrameworkElement
             if (m.State == "pre")
             {
                 string when = pre ? MatchViewLayout.Countdown(m.StartUtc, DateTime.UtcNow) : Formatters.Time(m.StartUtc.ToLocalTime());
-                var ft = Txt(when, 11.5, 700, Dim);
+                var ft = Txt(when, 11.5, 700, Dim, stat: true);
                 double pw = ft.WidthIncludingTrailingWhitespace + 14;
                 dc.DrawRoundedRectangle(B(0x1AFFFFFF), null, new Rect(cx - pw / 2, cy - 9, pw, 18), 9, 9);
                 dc.DrawText(ft, new Point(cx - ft.WidthIncludingTrailingWhitespace / 2, cy - ft.Height / 2));
@@ -909,14 +913,14 @@ public sealed partial class MatchBoard : FrameworkElement
             double sx = x1 - statusW / 2;
             if (m.Live && !m.HalfTime)
             {
-                var ft = Txt(m.Clock, 11, 750, LiveText);
+                var ft = Txt(m.Clock, 11, 750, LiveText, stat: true);
                 double tw = ft.WidthIncludingTrailingWhitespace, lx = sx - (tw + 9) / 2;
                 double pa = 0.55 + 0.45 * (0.5 + 0.5 * Math.Sin(_t * 4.2));
                 dc.DrawEllipse(B(Alpha(LiveRed, pa)), null, new Point(lx + 2.5, cy), 2.6, 2.6);
                 dc.DrawText(ft, new Point(lx + 9, cy - ft.Height / 2));
             }
             else if (m.State != "pre") TextV(dc, m.HalfTime ? "HT" : m.Finished ? "FT" : m.Status, 11, sx, cy, 750, m.HalfTime ? 0xFFFF9F0A : Faint, 0);
-            else if (!pre) TextV(dc, MatchViewLayout.StartsIn(m.StartUtc, DateTime.UtcNow), 10.5, sx, cy, 650, Faint, 0);
+            else if (!pre) TextV(dc, MatchViewLayout.StartsIn(m.StartUtc, DateTime.UtcNow), 10.5, sx, cy, 650, Faint, 0, stat: true);
             dc.Pop(); dc.Pop();
         }
         if (v.Rows.Count > n)
@@ -947,7 +951,7 @@ public sealed partial class MatchBoard : FrameworkElement
         dc.PushOpacity(k);
         LeagueChip(dc, v.League, new Point(29, 25), 13);
         TextAt(dc, v.Tag == "live" ? v.League.Name + " · live" : v.League.Name, 14.5, 52, 9, 700, White, 220);
-        TextAt(dc, v.Detail, 11.5, 52, 28, 500, v.Tag == "live" ? LiveText : Faint, 260, display: false);
+        TextAt(dc, v.Detail, 11.5, 52, 28, 500, v.Tag == "live" ? LiveText : Faint, 260, display: false, stat: true);
         double xP = w - 104, xGd = w - 66, xPts = w - 22, y0 = MatchViewLayout.BoardHeader;
         TextAt(dc, "#", 9.5, 24, y0 - 2, 700, Faint, 0, 0, false);
         TextAt(dc, "TEAM", 9.5, 64, y0 - 2, 700, Faint, 0, -1, false);

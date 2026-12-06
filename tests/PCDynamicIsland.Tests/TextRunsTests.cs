@@ -25,6 +25,12 @@ public class TextRunsTests
     [InlineData("↓72K ↑8.6K", ".NNu..NNNu")]            // the resting pill's compact speeds
     [InlineData("1.2M", "NNNu")]
     [InlineData("512B", "NNNu")]
+    [InlineData("1h 05m", "Nu.NNu")]                              // "Your day": durations
+    [InlineData("<1m", ".Nu")]
+    [InlineData("2:15:30", "NNNNNNN")]                           // the kick-off countdown stays one number
+    [InlineData("05:12", "NNNNN")]
+    [InlineData("54%", "NNu")]                                    // match stats
+    [InlineData("30 pts", "NNuuuu")]                              // the league table's header
     [InlineData("-3°C", "NNuu")]
     [InlineData("45'+2'", "NNNNNN")]                              // stoppage time stays in one piece
     [InlineData("Wi-Fi 6", "......N")]                            // a dash inside a word is not part of a number
@@ -78,6 +84,44 @@ public class TextRunsTests
         Assert.Equal(0xFFu << 24, StatLook.Number(0xFF123456) & 0xFF000000);                             // never loses its opacity
         Assert.Equal(0xA8FFFFFFu, StatLook.Unit(0xFFFFFFFF));                                            // the unit keeps 66% of it
         Assert.True(StatLook.NumberScale > 1 && StatLook.UnitScale < 1);
+    }
+
+    [Fact]
+    public void DimmedTextKeepsItsNumbersReadableAndItsUnitsFromVanishing()
+    {
+        Assert.True((StatLook.Number(0x80FFFFFF) >> 24) >= 0xE0);          // a faint line: its number is nearly opaque
+        Assert.Equal(0xFFFFFFFFu, StatLook.Number(0xFFFFFFFF));
+        Assert.Equal(0x70u, StatLook.Unit(0x80FFFFFF) >> 24);              // the unit of faint text stays above the floor
+        Assert.Equal(0x76u, StatLook.Unit(0xB3FFFFFF) >> 24);
+        Assert.Equal(0x20u, StatLook.Unit(0x20FFFFFF) >> 24);              // never brighter than the text itself
+        Assert.Equal(0xA8u, StatLook.Unit(0xFFFFFFFF) >> 24);
+    }
+
+    [Fact]
+    public void NumbersGetAHeavierWeightAndUnitsALighterOne()
+    {
+        Assert.Equal(700, StatFormat.NumberWeight(600));
+        Assert.Equal(900, StatFormat.NumberWeight(800));
+        Assert.Equal(700, StatFormat.NumberWeight(400));
+        Assert.Equal(400, StatFormat.UnitWeight(600));
+        Assert.Equal(600, StatFormat.UnitWeight(800));
+        Assert.Equal(400, StatFormat.UnitWeight(500));
+    }
+
+    [Fact]
+    public void DrawnTextWithANumberChangesAndTextWithoutOneDoesNot()
+    {
+        static System.Windows.Media.FormattedText Plain(string s) => new(s, System.Globalization.CultureInfo.InvariantCulture, System.Windows.FlowDirection.LeftToRight,
+            new System.Windows.Media.Typeface("Segoe UI"), 12, System.Windows.Media.Brushes.White, 1.0);
+        static System.Windows.Media.FormattedText Styled(string s)
+        {
+            var ft = Plain(s);
+            StatFormat.Apply(ft, s, 12, 600, System.Windows.Media.Brushes.White, System.Windows.Media.Brushes.Gray);
+            return ft;
+        }
+        Assert.True(Styled("5:15").Width > Plain("5:15").Width);           // the number is bigger and bolder
+        Assert.Equal(Plain("Overcast").Width, Styled("Overcast").Width);   // nothing to highlight
+        Assert.True(Styled("5:15 PM").Height >= Plain("5:15 PM").Height);  // a bigger number never makes the line shorter
     }
 
     [Fact]
