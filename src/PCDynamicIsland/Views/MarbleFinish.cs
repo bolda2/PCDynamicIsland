@@ -1,0 +1,89 @@
+using System;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Media;
+using PCDynamicIsland.Core;
+
+namespace PCDynamicIsland.Views;
+
+/// <summary>
+/// The black marble finish (Settings > Appearance): the slab as a brush for the island's body (drawn once, then kept as a picture, so it
+/// costs nothing while the island animates), a gold rim that catches the light at the top-left and glints at the bottom-right, and the
+/// polish over it: a soft light from above and a faint gold inner edge.
+/// </summary>
+public static class MarbleFinish
+{
+    public static readonly Brush Body = BuildBody();
+
+    public static readonly Brush Rim = F(new LinearGradientBrush(new GradientStopCollection
+    {
+        new(Color.FromArgb(0xD8, 0xF0, 0xD9, 0x9E), 0), new(Color.FromArgb(0x78, 0xCB, 0xA6, 0x5E), 0.18), new(Color.FromArgb(0x26, 0xC9, 0xA4, 0x5C), 0.5),
+        new(Color.FromArgb(0x44, 0xC9, 0xA4, 0x5C), 0.82), new(Color.FromArgb(0xA8, 0xE8, 0xCA, 0x86), 1)
+    }, new Point(0, 0), new Point(1, 1)));
+
+    public static readonly Brush InnerRim = F(new LinearGradientBrush(Color.FromArgb(0x3A, 0xE6, 0xC8, 0x86), Color.FromArgb(0x08, 0xE6, 0xC8, 0x86), 90));
+
+    public static readonly Brush Polish = F(new LinearGradientBrush(new GradientStopCollection
+    {
+        new(Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF), 0), new(Color.FromArgb(0x07, 0xFF, 0xF4, 0xE0), 0.3), new(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 0.55),
+        new(Color.FromArgb(0x0A, 0xD9, 0xB5, 0x6A), 1)
+    }, new Point(0, 0), new Point(0.35, 1)));
+
+    /// <summary>Text on the marble for skins that are made for a light body (champagne, like the veins).</summary>
+    public static readonly Brush Champagne = F(new SolidColorBrush(Color.FromRgb(0xE6, 0xD5, 0xB0)));
+
+    private static T F<T>(T f) where T : Freezable { f.Freeze(); return f; }
+
+    private static Brush BuildBody()
+    {
+        var g = new DrawingGroup();
+        using (var dc = g.Open())
+        {
+            var slab = new Rect(0, 0, Marble.Width, Marble.Height);
+            dc.PushClip(new RectangleGeometry(slab));
+            dc.DrawRectangle(F(new SolidColorBrush(Color.FromRgb(0x10, 0x10, 0x13))), null, slab);
+            // the stone's depth: broad soft patches a shade lighter (warm grey) or darker
+            foreach (var (x, y, rx, ry, a, light) in new[]
+            {
+                (110.0, 40.0, 170.0, 70.0, 0x12, true), (390.0, 190.0, 210.0, 110.0, 0x0E, true), (230.0, 340.0, 190.0, 100.0, 0x0F, true),
+                (300.0, 110.0, 150.0, 80.0, 0x70, false), (40.0, 250.0, 130.0, 120.0, 0x60, false), (470.0, 40.0, 120.0, 70.0, 0x58, false),
+            })
+            {
+                var c = light ? Color.FromArgb((byte)a, 0xC8, 0xC2, 0xB8) : Color.FromArgb((byte)a, 0, 0, 0);
+                dc.DrawEllipse(F(new RadialGradientBrush(c, Color.FromArgb(0, c.R, c.G, c.B))), null, new Point(x, y), rx, ry);
+            }
+            foreach (var v in Marble.Slab())
+            {
+                var core = v.Gold ? Color.FromRgb(0xDB, 0xB7, 0x6C) : Color.FromRgb(0xE9, 0xE5, 0xDD);
+                var soak = v.Gold ? Color.FromRgb(0xB0, 0x8A, 0x45) : core;
+                dc.DrawGeometry(Solid(soak, v.Alpha * (v.Gold ? 0.16 : 0.35)), null, Poly(v.Bleed));
+                dc.DrawGeometry(Solid(core, v.Alpha), null, Poly(v.Core));
+            }
+            dc.Pop();
+        }
+        g.Freeze();
+        // the island is a window onto the slab: its top centre at the slab's top centre, the rest cut off by the island's rounded edge
+        var b = new DrawingBrush(g) { Stretch = Stretch.None, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Top };
+        RenderOptions.SetCachingHint(b, CachingHint.Cache);
+        RenderOptions.SetCacheInvalidationThresholdMinimum(b, 0.5);
+        RenderOptions.SetCacheInvalidationThresholdMaximum(b, 2);
+        b.Freeze();
+        return b;
+    }
+
+    private static Brush Solid(Color c, double a) => F(new SolidColorBrush(Color.FromArgb((byte)Math.Round(Math.Clamp(a, 0, 1) * 255), c.R, c.G, c.B)));
+
+    private static Geometry Poly((double X, double Y)[] pts)
+    {
+        var g = new StreamGeometry { FillRule = FillRule.Nonzero };
+        using (var ctx = g.Open())
+        {
+            ctx.BeginFigure(new Point(pts[0].X, pts[0].Y), true, true);
+            var rest = new List<Point>(pts.Length - 1);
+            for (int i = 1; i < pts.Length; i++) rest.Add(new Point(pts[i].X, pts[i].Y));
+            ctx.PolyLineTo(rest, false, true);
+        }
+        g.Freeze();
+        return g;
+    }
+}

@@ -255,6 +255,16 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.15 — black marble, and an island that's never see-through
+
+- **Black marble** (Settings > Appearance, on by default): the island and its cards are black marble with thin gold veins that wander
+  and branch, a gold rim that catches the light, and a soft polish from above. It's one fixed slab: the resting island shows a strip of
+  it and a big card shows more, and nothing moves while it opens. The stone is drawn once and kept as a picture, so it costs nothing
+  while the island animates. Music skins keep their wave and ring on it.
+- **Solid, not see-through**: the calm look and the night dim now make the island darker instead of fading it, so the desktop never
+  shows through it, and liquid glass is nearly solid (it shows in its light and edges). It only fades away for *Hide while nothing is
+  playing* and *Make way* (holding Ctrl over it, or dragging across it).
+
 ## v1.14 — how the goal came about, penalties kick by kick, the rain map, a colour line on every card
 
 - **How the goal came about**: a few seconds after a goal card opens, the last moments before the goal (the corner, the blocked shot,

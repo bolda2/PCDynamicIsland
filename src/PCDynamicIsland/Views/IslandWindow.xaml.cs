@@ -178,8 +178,14 @@ public partial class IslandWindow : Window, IIslandPresenter
             UpdateMedia(_info); UpdateTimers();
         }
     }
-    /// <summary>Adaptive night dim: window opacity multiplier (1 = none). Applied to the whole layered window, no per-frame cost.</summary>
-    public double AdaptiveDim { get => Opacity; set { double v = Math.Clamp(value, 0.3, 1.0); if (Math.Abs(Opacity - v) > 0.001) Opacity = v; } }
+    /// <summary>Adaptive night dim (1 = none): the island gets darker by this much - a black veil inside it, so it never turns
+    /// see-through. No per-frame cost.</summary>
+    public double AdaptiveDim
+    {
+        get => _nightDim;
+        set { double v = Math.Clamp(value, 0.3, 1.0); if (Math.Abs(_nightDim - v) < 0.001) return; _nightDim = v; UpdateIdleVisibility(); }
+    }
+    private double _nightDim = 1;
     public SmartExpansionManager? Manager { get; set; }
 
     public IslandWindow(AppSettings settings, IMediaControl media)
@@ -324,22 +330,26 @@ public partial class IslandWindow : Window, IIslandPresenter
         RefreshChips();
     }
 
-    /// <summary>Background and edge of the pill: the compact style while resting, plain black (cards are designed on black) when expanded.</summary>
+    /// <summary>Background and edge of the pill: the compact style while resting, plain black (cards are designed on black) when expanded;
+    /// black marble with its gold rim for both when that finish is on.</summary>
     private void ApplyPillChrome(bool compact)
     {
         StopChromeMotion();
+        bool marble = _s.MarbleFinish;
         if (compact && _skinSpec is { } sk)
         {
-            // island skin: its own glassy gradient and edge
-            Pill.Background = new LinearGradientBrush(Argb(sk.BgTop), Argb(sk.BgBottom), 90);
-            Pill.BorderBrush = sk.Wave == WaveKind.Line ? new SolidColorBrush(Argb(sk.Edge))
+            // island skin: its own glassy gradient and edge (on marble: the stone and the gold rim, the skin keeps its wave and ring)
+            Pill.Background = marble ? MarbleFinish.Body : new LinearGradientBrush(Argb(sk.BgTop), Argb(sk.BgBottom), 90);
+            Pill.BorderBrush = marble ? MarbleFinish.Rim : sk.Wave == WaveKind.Line ? new SolidColorBrush(Argb(sk.Edge))
                 : new LinearGradientBrush(Argb(sk.Edge), Color.FromArgb((byte)((sk.Edge >> 24) / 3), (byte)(sk.Edge >> 16), (byte)(sk.Edge >> 8), (byte)sk.Edge), 90);
-            Pill.BorderThickness = Docked ? new Thickness(sk.EdgeWidth, 0, sk.EdgeWidth, sk.EdgeWidth) : new Thickness(sk.EdgeWidth);
+            double ew = marble ? 1.2 : sk.EdgeWidth;
+            Pill.BorderThickness = Docked ? new Thickness(ew, 0, ew, ew) : new Thickness(ew);
+            ApplyGlassLayer();
             return;
         }
         var c = _chromeColor ?? _accent.Color;
         Brush bg = compact ? Brushes.Black : CardSurface; Brush edge = _border; double th = 1;
-        if (compact)
+        if (compact && !marble)
             switch (_cstyle)
             {
                 case CompactStyle.Classic when _chromeColor is { } ac:
@@ -384,7 +394,8 @@ public partial class IslandWindow : Window, IIslandPresenter
                 case CompactStyle.Minimal:
                     edge = Brushes.Transparent; break;
             }
-        if (_s.LiquidGlass)
+        if (marble) { bg = MarbleFinish.Body; edge = MarbleFinish.Rim; th = 1.2; }
+        else if (_s.LiquidGlass)
         {
             // liquid glass: a see-through body (the desktop shows through a little), an edge that catches the light at the top-left and
             // glints again at the bottom-right; neon keeps its moving edge and aurora its moving body
@@ -397,9 +408,10 @@ public partial class IslandWindow : Window, IIslandPresenter
         ApplyGlassLayer();
     }
 
-    private static readonly Brush GlassCompact = Frozen(new LinearGradientBrush(Color.FromArgb(0xBC, 0x22, 0x24, 0x2C), Color.FromArgb(0xC8, 0x08, 0x09, 0x0D), 90));
+    // nearly solid: the glass shows in its light and edges, not by letting the desktop through
+    private static readonly Brush GlassCompact = Frozen(new LinearGradientBrush(Color.FromArgb(0xF4, 0x22, 0x24, 0x2C), Color.FromArgb(0xF8, 0x08, 0x09, 0x0D), 90));
     private static readonly Brush GlassCard = Frozen(new LinearGradientBrush(new GradientStopCollection
-        { new(Color.FromArgb(0xD2, 0x20, 0x22, 0x2A), 0), new(Color.FromArgb(0xDA, 0x0E, 0x0F, 0x14), 0.45), new(Color.FromArgb(0xE2, 0x04, 0x04, 0x06), 1) }, new Point(0, 0), new Point(0, 1)));
+        { new(Color.FromArgb(0xF5, 0x20, 0x22, 0x2A), 0), new(Color.FromArgb(0xF8, 0x0E, 0x0F, 0x14), 0.45), new(Color.FromArgb(0xFA, 0x04, 0x04, 0x06), 1) }, new Point(0, 0), new Point(0, 1)));
     private static readonly Brush GlassRim = Frozen(new LinearGradientBrush(new GradientStopCollection
     {
         new(Color.FromArgb(0xC0, 0xFF, 0xFF, 0xFF), 0), new(Color.FromArgb(0x50, 0xFF, 0xFF, 0xFF), 0.16), new(Color.FromArgb(0x12, 0xFF, 0xFF, 0xFF), 0.5),
@@ -410,9 +422,12 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// <summary>The glass's inner rim and the light from above, tinted faintly with the island's colour (skins bring their own finish).</summary>
     private void ApplyGlassLayer()
     {
-        bool on = _s.LiquidGlass && !(_mode == IslandMode.Compact && _skinSpec != null);
+        bool marble = _s.MarbleFinish;
+        bool on = marble || _s.LiquidGlass && !(_mode == IslandMode.Compact && _skinSpec != null);
         GlassLayer.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         if (!on) return;
+        // polished stone: a soft light from above and a faint gold inner edge
+        if (marble) { GlassLayer.Background = MarbleFinish.Polish; GlassLayer.BorderBrush = MarbleFinish.InnerRim; return; }
         var c = _chromeColor ?? _accent.Color;
         var light = new LinearGradientBrush(new GradientStopCollection
         {
@@ -714,7 +729,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// these (update check, profile memory, ...) re-applies nothing, so the island never jolts for a background save.</summary>
     private string LookKey() => string.Join("|", _s.IslandScale, _s.Position, _s.DockToTop, _s.Ambience, _s.CompactStyleMode, _s.AppAwareLook, _s.CalmLook,
         _s.DepthEffects, _s.IslandSkinMode, _s.SettingsTheme, _s.ThemeName, _s.CustomAccentHex, _s.DynamicThemes, _s.ClickThrough, _s.SmartGlowEnabled,
-        _s.AnimationSpeed, _s.LiveBubble, _s.HideWhenIdle, _s.SmartAwareness, _s.CardSize, _s.LiquidGlass, _s.CardTopBar);
+        _s.AnimationSpeed, _s.LiveBubble, _s.HideWhenIdle, _s.SmartAwareness, _s.CardSize, _s.LiquidGlass, _s.CardTopBar, _s.MarbleFinish);
 
     public void ApplySettings()
     {
@@ -923,12 +938,14 @@ public partial class IslandWindow : Window, IIslandPresenter
         SkinWaveView.Spec = _skinSpec;
         if (_skinSpec is { } sk)
         {
-            _skinText = new SolidColorBrush(Argb(sk.Text));
+            // on black marble a skin made for a light body (Nord Frost) reads light-on-dark: champagne text, a dark disc
+            bool light = sk.Light && !_s.MarbleFinish;
+            _skinText = sk.Light && _s.MarbleFinish ? MarbleFinish.Champagne : new SolidColorBrush(Argb(sk.Text));
             SkinRingTrack.Stroke = new SolidColorBrush(Argb(sk.RingTrack));
             SkinRingArc.Stroke = sk.Wave == WaveKind.Neon
                 ? new LinearGradientBrush(Argb(sk.WaveColors[0]), Argb(sk.WaveColors[^1]), 45) : new SolidColorBrush(Argb(sk.Ring));
-            SkinRingDisc.Fill = sk.Light ? new SolidColorBrush(Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF)) : new SolidColorBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
-            SkinRingGlyph.Foreground = sk.Light ? new SolidColorBrush(Argb(sk.Text)) : Brushes.White;
+            SkinRingDisc.Fill = light ? new SolidColorBrush(Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF)) : new SolidColorBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
+            SkinRingGlyph.Foreground = light ? new SolidColorBrush(Argb(sk.Text)) : Brushes.White;
             // a dial: fine ticks around the ring (Tech Minimalist)
             SkinRingTicks.Visibility = sk.Ticks ? Visibility.Visible : Visibility.Collapsed;
             if (sk.Ticks) { SkinRingTicks.Stroke = new SolidColorBrush(Color.FromArgb(0x8C, 0xE6, 0xDC, 0xC8)); SkinRingTicks.Data = DialTicks(new Point(12, 12), 9.2, 11.9, 40); }
@@ -2071,6 +2088,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         CardTopBar.Margin = new Thickness(ir * 0.8 + 6, 1, ir * 0.8 + 6, 0);
         OccFx.Corner = ir;
         GlassLayer.CornerRadius = Docked ? new CornerRadius(0, 0, Math.Max(0, ir - 1), Math.Max(0, ir - 1)) : new CornerRadius(Math.Max(0, ir - 1));
+        DimShade.CornerRadius = Docked ? new CornerRadius(0, 0, ir, ir) : new CornerRadius(ir);
         SkyLayer.Corner = ir;
         AmbienceGlow.RadiusX = AmbienceGlow.RadiusY = BeatGlow.RadiusX = BeatGlow.RadiusY = ir;
         Backdrop.RadiusX = Backdrop.RadiusY = AmbientArt.RadiusX = AmbientArt.RadiusY = AmbientShade.RadiusX = AmbientShade.RadiusY = ir;
@@ -2257,25 +2275,27 @@ public partial class IslandWindow : Window, IIslandPresenter
         UpdateTimers();
     }
 
-    /// <summary>Opacity of the pill: "Hide when idle" fades it out completely when there is no media session (fully transparent pixels of a
-    /// layered window are click-through, and hit-testing is disabled so hover can't trigger an empty expansion). "Calm look" instead dims
-    /// the resting compact pill (idle / paused) so it doesn't pull the eye; hovering or any expansion brings it back to full strength.</summary>
+    /// <summary>How the pill shows: "Hide when idle" fades it out completely when there is no media session (fully transparent pixels of a
+    /// layered window are click-through, and hit-testing is disabled so hover can't trigger an empty expansion). "Calm look" (the resting
+    /// pill while idle / paused) and the night dim make it darker with a black veil inside it - never see-through; hovering or any
+    /// expansion brings it back to full strength.</summary>
     private void UpdateIdleVisibility()
     {
         bool compact = _mode == IslandMode.Compact;
         bool hide = _s.HideWhenIdle && !_info.HasSession && !_chipsVisible && compact;
-        double target = 1;
-        if (hide) target = 0;
-        else if (_s.CalmLook && compact && !_hovering)
-            target = !_info.HasSession ? (_chipsVisible ? 0.75 : 0.45) : _info.IsPlaying ? 1.0 : 0.7;
-        if (Math.Abs(target - _idleOpacityKey) < 0.001) return;
-        _idleOpacityKey = target;
+        double calm = 1;
+        if (!hide && _s.CalmLook && compact && !_hovering)
+            calm = IslandDim.Calm(_info.HasSession, _info.IsPlaying, _chipsVisible);
+        double key = hide ? -1 : calm * _nightDim;
+        if (Math.Abs(key - _idleOpacityKey) < 0.001) return;
+        _idleOpacityKey = key;
         Pill.IsHitTestVisible = !hide;
-        double from = Pill.Opacity;
-        var dur = TimeSpan.FromMilliseconds((target > from ? 180 : 450) / Speed);
+        double target = hide ? 0 : 1, from = Pill.Opacity;
+        var dur = TimeSpan.FromMilliseconds((target >= from ? 180 : 450) / Speed);
         if (_makingWay) return;
         Pill.BeginAnimation(OpacityProperty, new DoubleAnimation(target, dur) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
         Shadow.BeginAnimation(OpacityProperty, new DoubleAnimation(target * 0.85, dur));
+        DimShade.BeginAnimation(OpacityProperty, new DoubleAnimation(hide ? 0 : IslandDim.Veil(calm, _nightDim), dur));
     }
     private double _idleOpacityKey = 1;
 

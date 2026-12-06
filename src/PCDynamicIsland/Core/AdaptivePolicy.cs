@@ -24,7 +24,7 @@ public static class AdaptivePolicy
 
     /// <summary>Animation-speed multiplier used while effects are reduced (&gt; 1 = shorter animations).</summary>
     public const double ReducedSpeedFactor = 1.5;
-    public const double NightDim = 0.78;
+    public const double NightDim = 0.85;      // the island a little darker at night (a veil inside it; it never turns see-through)
 
     /// <summary>True when <paramref name="hour"/> is inside [start, end) - the window may wrap past midnight (23 -> 7). start == end means never.</summary>
     public static bool IsNight(int hour, int startHour, int endHour)

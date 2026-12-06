@@ -443,6 +443,8 @@
                 <Rectangle x:Name="CardTopBar" Height="2.5" VerticalAlignment="Top" IsHitTestVisible="False" Visibility="Collapsed"/>
                 <!-- the occasion's moment (winter snow, Ramadan lanterns, Eid, New Year, Champions League night): once a day, a few seconds -->
                 <v:OccasionFx x:Name="OccFx"/>
+                <!-- calm look and night dim: a black veil inside the island makes it darker without ever making it see-through -->
+                <Border x:Name="DimShade" Background="Black" IsHitTestVisible="False" Opacity="0"/>
             </Grid>
         </Border>
     </Grid>
