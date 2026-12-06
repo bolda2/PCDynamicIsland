@@ -29,6 +29,12 @@ public static class MarbleFinish
         new(Color.FromArgb(0x0A, 0xD9, 0xB5, 0x6A), 1)
     }, new Point(0, 0), new Point(0.35, 1)));
 
+    /// <summary>A soft dark cloud laid under the island's text: the veins fade behind the letters and stay bright around them.</summary>
+    public static readonly Brush Plate = F(new RadialGradientBrush(new GradientStopCollection
+    {
+        new(Color.FromArgb(0xB0, 0, 0, 0), 0), new(Color.FromArgb(0x8C, 0, 0, 0), 0.5), new(Color.FromArgb(0x34, 0, 0, 0), 0.85), new(Color.FromArgb(0, 0, 0, 0), 1)
+    }));
+
     /// <summary>Text on the marble for skins that are made for a light body (champagne, like the veins).</summary>
     public static readonly Brush Champagne = F(new SolidColorBrush(Color.FromRgb(0xE6, 0xD5, 0xB0)));
 

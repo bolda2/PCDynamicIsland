@@ -729,7 +729,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// these (update check, profile memory, ...) re-applies nothing, so the island never jolts for a background save.</summary>
     private string LookKey() => string.Join("|", _s.IslandScale, _s.Position, _s.DockToTop, _s.Ambience, _s.CompactStyleMode, _s.AppAwareLook, _s.CalmLook,
         _s.DepthEffects, _s.IslandSkinMode, _s.SettingsTheme, _s.ThemeName, _s.CustomAccentHex, _s.DynamicThemes, _s.ClickThrough, _s.SmartGlowEnabled,
-        _s.AnimationSpeed, _s.LiveBubble, _s.HideWhenIdle, _s.SmartAwareness, _s.CardSize, _s.LiquidGlass, _s.CardTopBar, _s.MarbleFinish);
+        _s.AnimationSpeed, _s.LiveBubble, _s.HideWhenIdle, _s.SmartAwareness, _s.CardSize, _s.LiquidGlass, _s.CardTopBar, _s.MarbleFinish, _s.HighlightText);
 
     public void ApplySettings()
     {
@@ -964,12 +964,24 @@ public partial class IslandWindow : Window, IIslandPresenter
             NetDnArrow.Foreground = new SolidColorBrush(Color.FromRgb(0x64, 0xD2, 0xFF)); NetUpArrow.Foreground = new SolidColorBrush(Color.FromRgb(0x30, 0xD1, 0x58));
         }
         CompactBadge.Foreground = _skinText ?? _accent;
+        ApplyTextLook();
         ApplyAmbience();
         _cstyle = (CompactStyle)(-1);
         ApplyCompactStyle();
         ApplyPillChrome(_mode == IslandMode.Compact);
         UpdateSkinParts();
         Transition(_mode);
+    }
+
+    /// <summary>"Highlight text and numbers": scores, times and percentages bold, bigger and brighter with small quiet units, a soft dark outline
+    /// around the letters of the resting pill, and (on marble) a dark cloud under the text so the gold veins fade behind it.</summary>
+    private void ApplyTextLook()
+    {
+        bool on = _s.HighlightText, marble = _s.MarbleFinish;
+        foreach (var rt in new[] { CompactBadge, BubbleText, BatteryChipText, NetDnVal, NetUpVal }) rt.Emphasis = on;
+        foreach (var rt in new[] { CompactBadge, BatteryChipText, NetDnVal, NetUpVal }) rt.Halo = on && marble;
+        Brush? plate = on && marble ? MarbleFinish.Plate : null;
+        ChipPlate.Fill = plate; CardPlate.Fill = plate; GlancePlate.Fill = plate; NoticePlate.Fill = plate;
     }
 
     /// <summary>Saves a picture of the island as it is now (for checking looks without a screenshot of the desktop).</summary>
@@ -1091,7 +1103,8 @@ public partial class IslandWindow : Window, IIslandPresenter
         if (circle) { _glanceSize = new Size(46, 46); return; }
         string title = r.Kind == IslandKind.Device ? $"{r.Subtitle} · {r.Title}" : r.Title;
         string sub = r.Kind == IslandKind.Device ? "" : r.Subtitle;
-        GlanceTitle.Text = title; GlanceSub.Text = sub;
+        StatBlock.Set(GlanceTitle, title, _s.HighlightText && StatBlock.IsStatTitle(r.Kind));
+        StatBlock.Set(GlanceSub, sub, _s.HighlightText && StatBlock.IsStatSub(r.Kind));
         GlanceSub.Visibility = sub.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         GlanceText.Width = double.NaN;
         GlanceTitle.Measure(new Size(double.PositiveInfinity, 46)); GlanceSub.Measure(new Size(double.PositiveInfinity, 46));
@@ -1857,10 +1870,10 @@ public partial class IslandWindow : Window, IIslandPresenter
         TileFx.Set(tileFx ? r.Fx : null, _effectsReduced);
         if (tileFx) { WidgetGlyph.Visibility = Visibility.Collapsed; WidgetIcon.Visibility = Visibility.Collapsed; }
         PaintCard(r, colored != null || tileFx);
-        WidgetTitle.Text = r.Title;
+        StatBlock.Set(WidgetTitle, r.Title, _s.HighlightText && StatBlock.IsStatTitle(r.Kind));
         WidgetTile.Cursor = r.Kind == IslandKind.Shelf && DragOutProvider?.Invoke(IslandKind.Shelf) != null ? Cursors.SizeAll : null;
         WidgetTile.ToolTip = WidgetTile.Cursor != null ? "Drag out to drop the files anywhere" : null;
-        WidgetSub.Text = r.Subtitle;
+        StatBlock.Set(WidgetSub, r.Subtitle, _s.HighlightText && StatBlock.IsStatSub(r.Kind));
         WidgetSub.Visibility = string.IsNullOrEmpty(r.Subtitle) ? Visibility.Collapsed : Visibility.Visible;
 
         bool hasBody = !string.IsNullOrEmpty(r.Body);
@@ -2066,6 +2079,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         BatCap.Visibility = bat ? Visibility.Visible : Visibility.Collapsed;
         NetCap.Visibility = net ? Visibility.Visible : Visibility.Collapsed;
         CompactChips.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+        ChipPlate.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         double w = 0;
         if (any) { CompactChips.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); w = CompactChips.DesiredSize.Width; }
         bool changed = any != _chipsVisible || Math.Abs(w - _chipsW) > 0.5;

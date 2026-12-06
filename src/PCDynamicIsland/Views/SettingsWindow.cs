@@ -539,6 +539,7 @@ public sealed class SettingsWindow : Window
         Toggle("Colours from my wallpaper (the island takes a soft colour from your desktop picture and changes with it; the album's colour still wins while music plays)", () => _s.WallpaperColors, v => _s.WallpaperColors = v);
         Toggle("Liquid glass (a glassy island with light catching its edges)", () => _s.LiquidGlass, v => _s.LiquidGlass = v);
         Toggle("Black marble (the island and its cards in black marble with thin gold veins and a gold rim; it takes the place of the glass body)", () => _s.MarbleFinish, v => _s.MarbleFinish = v);
+        Toggle("Highlight text and numbers (scores, times and percentages bold and bright with small quiet units; on marble the stone darkens softly behind the letters)", () => _s.HighlightText, v => _s.HighlightText = v);
         Toggle("Colour line on top of cards (a thin line in each card's colour: blue for weather, green for batteries, the team's colour for a goal...)", () => _s.CardTopBar, v => _s.CardTopBar = v);
         Toggle("Occasions (once a day, a short moment for the season: snow in winter, lanterns in Ramadan, Eid, New Year, Champions League nights)", () => _s.Occasions, v => _s.Occasions = v);
         Combo("Island skin (the resting bar while music plays: artwork, a live wave and a progress ring you can click to play / pause)", IslandSkins.Names.ToList(),

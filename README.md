@@ -255,6 +255,16 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.16 — numbers that stand out
+
+- **Highlight text and numbers** (Settings > Appearance, on by default): scores, clocks, percentages and speeds are drawn bold, a size
+  bigger and brighter, with their unit (PM, %, MB/s, °C) small and quiet and the words left as they are. "ATH–RMA 5:15 PM" reads
+  as **5:15** first. It covers the resting pill (kick-off times, the live score and minute, battery and network chips) and the
+  cards made of figures (CPU / RAM, weather, battery, football, your day). Names with digits ("WH-1000XM4", "Ethernet 2"),
+  messages and clipboard text are left alone.
+- **The stone darkens behind the text**: on black marble a soft dark cloud sits under the letters so the gold veins fade behind them and
+  stay bright around them, and the pill's letters get a thin dark outline. The details under the headline are a little brighter too.
+
 ## v1.15 — black marble, and an island that's never see-through
 
 - **Black marble** (Settings > Appearance, on by default): the island and its cards are black marble with thin gold veins that wander

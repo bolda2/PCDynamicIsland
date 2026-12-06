@@ -59,6 +59,7 @@ public sealed class AppSettings
     public bool EpicFreeGames { get; set; } = true;       // the week's free games on the Epic Games Store
     public bool LiquidGlass { get; set; } = true;
     public bool MarbleFinish { get; set; } = true;        // black marble with gold veins for the island and its cards (wins over liquid glass's body)
+    public bool HighlightText { get; set; } = true;       // numbers bold and bright with small quiet units; on marble the stone darkens softly behind the text
     public bool CardTopBar { get; set; } = true;          // a thin line in the card's colour along the top of every open card
     public string EpicFreeSeen { get; set; } = "";       // the free games already announced
     public string BigMatchesDay { get; set; } = "";      // the evening card of big matches: shown for this day

@@ -1907,7 +1907,15 @@ public sealed partial class App : Application
         };
         void Ticker()
         {
-            var m = demo[(n / 3) % demo.Length];
+            int slot = (n / 3) % (demo.Length + 1);
+            if (slot == demo.Length)
+            {
+                // a match later today: the kick-off time (the clock is the number, AM / PM its quiet unit)
+                _island.SetCompactBadge("ATH–RMA " + Formatters.Time(DateTime.Today.AddHours(17.25)), false);
+                SetBadgeIcon(FootballMatch.LogoUrl("86"));
+                return;
+            }
+            var m = demo[slot];
             _island.SetCompactBadge(LiveTicker.Text(m, TimeSpan.FromMinutes(n % 3 == 2 ? 1 : 0)), false);
             SetBadgeIcon(FootballMatch.LogoUrl(m.HomeId));
         }
@@ -1921,7 +1929,7 @@ public sealed partial class App : Application
             n++;
             Ticker();
             if (n == 3) SetBubble(bubble with { Text = "LIV 3-1 EVE" });
-            if (n < 9) return;
+            if (n < 12) return;
             t.Stop(); _island.SetPrivacy(_privMic && _s.PrivacyIndicator, _privCam && _s.PrivacyIndicator, "", ""); UpdateBadge();
             // the secret moves, once each
             var sec = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.6) }; int k = 0;

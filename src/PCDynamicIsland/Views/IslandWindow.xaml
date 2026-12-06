@@ -148,6 +148,8 @@
                 </Rectangle>
                 <!-- COMPACT -->
                 <Grid x:Name="CompactPanel">
+                    <!-- marble: a soft dark cloud under the chips, so the veins fade behind the letters -->
+                    <Rectangle x:Name="ChipPlate" IsHitTestVisible="False" Visibility="Collapsed"/>
                     <Border x:Name="CompactArt" Width="18" Height="18" CornerRadius="5" HorizontalAlignment="Left"
                             Margin="8,0,0,0" Visibility="Collapsed"/>
                     <Ellipse x:Name="IdleDot" Width="5" Height="5" Fill="#55FFFFFF" HorizontalAlignment="Center"/>
@@ -298,6 +300,8 @@
                 <!-- WIDGET CARD (battery / network / weather / clipboard / focus) -->
                 <Grid x:Name="WidgetPanel" Width="380" Height="68" HorizontalAlignment="Center" VerticalAlignment="Top"
                       Visibility="Collapsed">
+                    <!-- marble: a soft dark cloud under the card's text, so the veins fade behind the letters -->
+                    <Rectangle x:Name="CardPlate" IsHitTestVisible="False"/>
                     <!-- live card animation behind the content (weather, charging, heat, football) -->
                     <!-- the card's own colour, as a soft light behind its icon tile (static brush: no per-frame cost) -->
                     <Rectangle x:Name="CardGlow" RadiusX="26" RadiusY="26" IsHitTestVisible="False"/>
@@ -337,7 +341,7 @@
                                         <TextBlock x:Name="DualUpUnit" Foreground="#99FFFFFF" FontSize="11.5" VerticalAlignment="Bottom" Margin="0,0,0,2"/>
                                     </StackPanel>
                                 </Grid>
-                                <TextBlock x:Name="WidgetSub" Foreground="#B3FFFFFF" FontSize="12" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="WidgetSub" Foreground="#D6FFFFFF" FontSize="12" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                 <Button x:Name="WidgetBtn1" Style="{StaticResource PillBtn}" Margin="8,0,0,0" Visibility="Collapsed"/>
@@ -362,6 +366,7 @@
 
                 <!-- MORPHING: a circle (level ring: volume) or a small card (a short glance) -->
                 <Grid x:Name="GlancePanel" Visibility="Collapsed">
+                    <Rectangle x:Name="GlancePlate" IsHitTestVisible="False"/>
                     <Grid x:Name="GlanceDot" Width="34" Height="34" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="6,0,0,0">
                         <Ellipse x:Name="GlanceTrack" Stroke="#33FFFFFF" StrokeThickness="3"/>
                         <Path x:Name="GlanceRing" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
@@ -374,7 +379,7 @@
                     <StackPanel x:Name="GlanceText" Margin="48,0,16,0" VerticalAlignment="Center">
                         <TextBlock x:Name="GlanceTitle" Foreground="White" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                    FontFamily="Segoe UI Variable Display, Segoe UI"/>
-                        <TextBlock x:Name="GlanceSub" Foreground="#A6FFFFFF" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"
+                        <TextBlock x:Name="GlanceSub" Foreground="#CCFFFFFF" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"
                                    FontFamily="Segoe UI Variable Text, Segoe UI"/>
                     </StackPanel>
                 </Grid>
@@ -382,6 +387,7 @@
                 <!-- NOTIFICATION / DEVICE -->
                 <Grid x:Name="NoticePanel" Width="360" Height="76" HorizontalAlignment="Center" VerticalAlignment="Top"
                       Visibility="Collapsed">
+                    <Rectangle x:Name="NoticePlate" IsHitTestVisible="False"/>
                     <Grid Margin="16,10">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="48"/>
@@ -398,7 +404,7 @@
                         </Border>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0">
                             <TextBlock x:Name="NoticeTitle" Foreground="White" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock x:Name="NoticeMsg" Foreground="#B3FFFFFF" FontSize="12" TextWrapping="Wrap" MaxHeight="32"
+                            <TextBlock x:Name="NoticeMsg" Foreground="#D6FFFFFF" FontSize="12" TextWrapping="Wrap" MaxHeight="32"
                                        TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
                         </StackPanel>
                     </Grid>
