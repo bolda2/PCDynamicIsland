@@ -528,6 +528,7 @@ public sealed partial class App : Application
             case "predictions": ShowPredictions(); break;
             case var oc when oc.StartsWith("occasion", StringComparison.Ordinal): DemoOccasion(oc); break;
             case var sk when sk.StartsWith("sky-", StringComparison.Ordinal): DemoSky(sk); break;
+            case var vc when vc.StartsWith("veins-", StringComparison.Ordinal): _island.DemoVeins(vc[6..]); break;
             case "rainmap": ShowRainMap(false); break;
             case "rainmap-demo": ShowRainMap(true); break;
             case "centre": if ((_tickerMatch is { Live: true } tm ? tm : AllMatches().FirstOrDefault(m => m.Live)) is { } cm) ShowMatchCentre(Fresh(cm)); break;

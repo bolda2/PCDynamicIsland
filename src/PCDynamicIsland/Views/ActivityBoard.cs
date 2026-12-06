@@ -91,7 +91,11 @@ public sealed class ActivityBoard : FrameworkElement
     {
         var ft = new FormattedText(s, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
             new Typeface(Display, FontStyles.Normal, FontWeight.FromOpenTypeWeight(weight), FontStretches.Normal), size, B(color), 1.25);
-        if (stat && StatFormat.Enabled && TextRuns.HasNumber(s)) StatFormat.Apply(ft, s, size, weight, B(StatLook.Number(color)), B(StatLook.Unit(color)));
+        if (stat && StatFormat.Enabled && TextRuns.HasNumber(s))
+        {
+            bool gold = StatFormat.Gold && StatLook.IsNeutral(color);
+            StatFormat.Apply(ft, s, size, weight, gold ? StatFormat.GoldBrush : B(StatLook.Number(color)), gold ? StatFormat.GoldUnit : B(StatLook.Unit(color)));
+        }
         if (maxW > 0) { ft.MaxTextWidth = maxW; ft.MaxLineCount = 1; ft.Trimming = TextTrimming.CharacterEllipsis; }
         double w = maxW > 0 ? Math.Min(ft.WidthIncludingTrailingWhitespace, maxW) : ft.WidthIncludingTrailingWhitespace;
         dc.DrawText(ft, new Point(align < 0 ? x : align == 0 ? x - w / 2 : x - w, y));

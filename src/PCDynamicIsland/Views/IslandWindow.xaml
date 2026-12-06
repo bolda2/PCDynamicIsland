@@ -115,6 +115,10 @@
         <Border x:Name="Pill" Background="#FF000000" BorderThickness="1" CornerRadius="17"
                 HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,4,0,0"
                 Width="84" Height="26" ClipToBounds="True" AllowDrop="True">
+            <Grid>
+            <!-- marble: the gold veins lit in the colour of the moment (a goal, a notification, a finished download); it sits under every layer and
+                 outside the parallax drift, so it stays exactly on the stone -->
+            <Border x:Name="VeinGlow" IsHitTestVisible="False" Opacity="0" Visibility="Collapsed"/>
             <Grid x:Name="Layers">
                 <Grid.RenderTransform><TranslateTransform x:Name="LayersMove"/></Grid.RenderTransform>
                 <!-- time-of-day light along the top edge (gold morning, warm afternoon, violet dusk, blue night) -->
@@ -451,6 +455,7 @@
                 <v:OccasionFx x:Name="OccFx"/>
                 <!-- calm look and night dim: a black veil inside the island makes it darker without ever making it see-through -->
                 <Border x:Name="DimShade" Background="Black" IsHitTestVisible="False" Opacity="0"/>
+            </Grid>
             </Grid>
         </Border>
     </Grid>

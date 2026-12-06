@@ -13,6 +13,9 @@ namespace PCDynamicIsland.Views;
 /// </summary>
 public static class MarbleFinish
 {
+    // the slab's veins, generated once: the stone and the lit veins are drawn from the same outlines, so a glow lies exactly on its vein
+    private static readonly IReadOnlyList<MarbleVein> Slab = Marble.Slab();
+
     public static readonly Brush Body = BuildBody();
 
     public static readonly Brush Rim = F(new LinearGradientBrush(new GradientStopCollection
@@ -38,6 +41,49 @@ public static class MarbleFinish
     /// <summary>Text on the marble for skins that are made for a light body (champagne, like the veins).</summary>
     public static readonly Brush Champagne = F(new SolidColorBrush(Color.FromRgb(0xE6, 0xD5, 0xB0)));
 
+    private static readonly Dictionary<uint, Brush> Lights = new();
+
+    /// <summary>The gold veins drawn again as light in the colour of a moment (a goal, a notification, a finished download): the vein itself
+    /// brighter and tinted, with a soft halo of the colour around it. Drawn once per colour and kept as a picture; the window lays it over
+    /// the stone and fades it in and out.</summary>
+    public static Brush VeinLight(uint argb)
+    {
+        argb |= 0xFF000000;
+        lock (Lights)
+        {
+            if (Lights.TryGetValue(argb, out var b)) return b;
+            if (Lights.Count >= 12) Lights.Clear();
+            return Lights[argb] = BuildLight(argb);
+        }
+    }
+
+    private static Brush BuildLight(uint argb)
+    {
+        var c = Color.FromRgb((byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);
+        uint hotArgb = CardColors.Light(argb, 0.55);
+        var hot = Color.FromRgb((byte)(hotArgb >> 16), (byte)(hotArgb >> 8), (byte)hotArgb);
+        var soft = new Pen(Solid(c, 0.14), 4.5) { LineJoin = PenLineJoin.Round }; soft.Freeze();
+        var g = new DrawingGroup();
+        using (var dc = g.Open())
+        {
+            dc.PushClip(new RectangleGeometry(new Rect(0, 0, Marble.Width, Marble.Height)));
+            foreach (var v in Slab)
+            {
+                if (!v.Gold) continue;                                           // the white hairlines stay dark
+                dc.DrawGeometry(Solid(c, Math.Min(0.6, v.Alpha * 0.9)), soft, Poly(v.Bleed));
+                dc.DrawGeometry(Solid(hot, Math.Min(1, v.Alpha * 1.5)), null, Poly(v.Core));
+            }
+            dc.Pop();
+        }
+        g.Freeze();
+        var b = new DrawingBrush(g) { Stretch = Stretch.None, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Top };
+        RenderOptions.SetCachingHint(b, CachingHint.Cache);
+        RenderOptions.SetCacheInvalidationThresholdMinimum(b, 0.5);
+        RenderOptions.SetCacheInvalidationThresholdMaximum(b, 2);
+        b.Freeze();
+        return b;
+    }
+
     private static T F<T>(T f) where T : Freezable { f.Freeze(); return f; }
 
     private static Brush BuildBody()
@@ -58,7 +104,7 @@ public static class MarbleFinish
                 var c = light ? Color.FromArgb((byte)a, 0xC8, 0xC2, 0xB8) : Color.FromArgb((byte)a, 0, 0, 0);
                 dc.DrawEllipse(F(new RadialGradientBrush(c, Color.FromArgb(0, c.R, c.G, c.B))), null, new Point(x, y), rx, ry);
             }
-            foreach (var v in Marble.Slab())
+            foreach (var v in Slab)
             {
                 var core = v.Gold ? Color.FromRgb(0xDB, 0xB7, 0x6C) : Color.FromRgb(0xE9, 0xE5, 0xDD);
                 var soak = v.Gold ? Color.FromRgb(0xB0, 0x8A, 0x45) : core;

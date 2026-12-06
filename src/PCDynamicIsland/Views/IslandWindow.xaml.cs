@@ -729,7 +729,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// these (update check, profile memory, ...) re-applies nothing, so the island never jolts for a background save.</summary>
     private string LookKey() => string.Join("|", _s.IslandScale, _s.Position, _s.DockToTop, _s.Ambience, _s.CompactStyleMode, _s.AppAwareLook, _s.CalmLook,
         _s.DepthEffects, _s.IslandSkinMode, _s.SettingsTheme, _s.ThemeName, _s.CustomAccentHex, _s.DynamicThemes, _s.ClickThrough, _s.SmartGlowEnabled,
-        _s.AnimationSpeed, _s.LiveBubble, _s.HideWhenIdle, _s.SmartAwareness, _s.CardSize, _s.LiquidGlass, _s.CardTopBar, _s.MarbleFinish, _s.HighlightText);
+        _s.AnimationSpeed, _s.LiveBubble, _s.HideWhenIdle, _s.SmartAwareness, _s.CardSize, _s.LiquidGlass, _s.CardTopBar, _s.MarbleFinish, _s.HighlightText, _s.GoldNumbers, _s.VeinGlow);
 
     public void ApplySettings()
     {
@@ -965,6 +965,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         }
         CompactBadge.Foreground = _skinText ?? _accent;
         ApplyTextLook();
+        ApplyVeinGlow();
         ApplyAmbience();
         _cstyle = (CompactStyle)(-1);
         ApplyCompactStyle();
@@ -979,7 +980,9 @@ public partial class IslandWindow : Window, IIslandPresenter
     {
         bool on = _s.HighlightText, marble = _s.MarbleFinish;
         StatFormat.Enabled = on;                                                   // the football boards and "Your day" draw their own text
-        foreach (var rt in new[] { CompactBadge, BubbleText, BatteryChipText, NetDnVal, NetUpVal }) rt.Emphasis = on;
+        StatFormat.Gold = on && marble && _s.GoldNumbers;                          // polished gold numbers on the black stone
+        foreach (var rt in new[] { CompactBadge, BubbleText, BatteryChipText, NetDnVal, NetUpVal }) { rt.Emphasis = on; rt.Restyle(); }
+        DualDownVal.Foreground = DualUpVal.Foreground = StatFormat.Gold ? StatFormat.GoldBrush : Brushes.White;   // the network card's big speeds
         foreach (var rt in new[] { CompactBadge, BatteryChipText, NetDnVal, NetUpVal }) rt.Halo = on && marble;
         Brush? plate = on && marble ? MarbleFinish.Plate : null;
         ChipPlate.Fill = plate; CardPlate.Fill = plate; GlancePlate.Fill = plate; NoticePlate.Fill = plate;
@@ -1297,6 +1300,8 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// <summary>Smart Glow: a flash for a notification, a calm breath for charging, a sweep when a download is done, a steady tint per activity.</summary>
     public void Glow(Color c, GlowKind kind)
     {
+        // the marble's veins light up with the same moments (they have their own switch, apart from Smart Glow's)
+        if (kind != GlowKind.Tint) PulseVeins(Warm(c), kind == GlowKind.Flash ? VeinPulse.Flash : kind == GlowKind.Breathe ? VeinPulse.Breathe : VeinPulse.Sweep);
         if (!_s.SmartGlowEnabled || _effectsReduced || !IsVisible) return;
         c = Warm(c);
         byte a = (byte)(0xA8 * _glowStrength);
@@ -1328,6 +1333,60 @@ public partial class IslandWindow : Window, IIslandPresenter
         inner.Completed += (_, _) => { _glowBusy = false; RefreshTint(); };
         SmartGlowRect.BeginAnimation(OpacityProperty, inner);
         if (_s.DepthEffects) Halo.BeginAnimation(OpacityProperty, halo);
+    }
+
+    // ------------------------------------------------------------------ glowing veins (black marble)
+    private int _veinGen;
+
+    /// <summary>The marble's gold veins light up in the colour of the moment, then die down: a goal (the scoring team's colour), a notification
+    /// (the app's), charging (a calm green breath), a finished download (a light that runs along the veins). The lit veins are a picture laid
+    /// over the stone, so only their opacity moves, and only while the pulse lasts. Nothing while the effects are reduced (a game in front).</summary>
+    public void PulseVeins(Color c, VeinPulse kind)
+    {
+        if (!_s.MarbleFinish || !_s.VeinGlow || _effectsReduced || !IsVisible) return;
+        int gen = ++_veinGen;
+        VeinGlow.Background = MarbleFinish.VeinLight(0xFF000000u | ((uint)c.R << 16) | ((uint)c.G << 8) | c.B);
+        VeinGlow.OpacityMask = null;
+        VeinGlow.Visibility = Visibility.Visible;
+        double k = Math.Max(0.5, _glowStrength);                       // softer on a dim screen and at night, like Smart Glow
+        var a = new DoubleAnimationUsingKeyFrames();
+        foreach (var (ms, v) in VeinGlowPlan.Keyframes(kind))
+            a.KeyFrames.Add(new EasingDoubleKeyFrame(v * k, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms)), new SineEase { EasingMode = EasingMode.EaseInOut }));
+        if (kind == VeinPulse.Sweep)
+        {
+            // only a band of the lit veins shows, and the band runs across the island
+            var mask = new LinearGradientBrush { StartPoint = new Point(0, 0.3), EndPoint = new Point(1, 0.7) };
+            var s0 = new GradientStop(Colors.Transparent, -0.4); var s1 = new GradientStop(Colors.White, -0.2); var s2 = new GradientStop(Colors.Transparent, 0);
+            mask.GradientStops.Add(s0); mask.GradientStops.Add(s1); mask.GradientStops.Add(s2);
+            VeinGlow.OpacityMask = mask;
+            void Run(GradientStop g, double from, double to) =>
+                g.BeginAnimation(GradientStop.OffsetProperty, new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(1400)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut } });
+            Run(s0, -0.4, 1.0); Run(s1, -0.2, 1.2); Run(s2, 0, 1.4);
+        }
+        a.Completed += (_, _) => { if (gen != _veinGen) return; VeinGlow.Visibility = Visibility.Collapsed; VeinGlow.OpacityMask = null; };
+        VeinGlow.BeginAnimation(OpacityProperty, a);
+    }
+
+    /// <summary>The glow is switched off (or the marble is): whatever is lit goes dark at once.</summary>
+    private void ApplyVeinGlow()
+    {
+        if (_s.MarbleFinish && _s.VeinGlow) return;
+        _veinGen++;
+        VeinGlow.BeginAnimation(OpacityProperty, null);
+        VeinGlow.Opacity = 0; VeinGlow.Visibility = Visibility.Collapsed; VeinGlow.OpacityMask = null;
+    }
+
+    /// <summary>Terminal preview: <c>--widget veins-goal</c> / <c>veins-gold</c> / <c>veins-note</c> / <c>veins-sweep</c> / <c>veins-charge</c>.</summary>
+    public void DemoVeins(string which)
+    {
+        switch (which)
+        {
+            case "goal": PulseVeins(Argb(VeinGlowPlan.GoalArgb(0xFFC8102E)), VeinPulse.Goal); break;      // a red kit
+            case "gold": PulseVeins(Argb(VeinGlowPlan.GoalArgb(0xFFF5F5F5)), VeinPulse.Goal); break;      // an all-white kit
+            case "note": PulseVeins(Color.FromRgb(0x25, 0xD3, 0x66), VeinPulse.Flash); break;
+            case "sweep": PulseVeins(Color.FromRgb(0x0A, 0x84, 0xFF), VeinPulse.Sweep); break;
+            default: PulseVeins(Color.FromRgb(0x30, 0xD1, 0x58), VeinPulse.Breathe); break;
+        }
     }
 
     /// <summary>The steady activity light, only in the resting pill and only when nothing else is glowing.</summary>
@@ -1547,6 +1606,9 @@ public partial class IslandWindow : Window, IIslandPresenter
                 uint lc = r.Match?.League.Argb ?? 0xFFFFFFFF;
                 var c = Color.FromRgb((byte)(lc >> 16), (byte)(lc >> 8), (byte)lc);
                 Ring(c, 0.18); Ring(c, 0.42);
+                // the veins of the stone light up in the scoring team's colour (gold for an all-white kit)
+                if (r.Match is { Kind: MatchViewKind.Goal, Goal: { } gl, Match: { } gm })
+                    PulseVeins(Argb(VeinGlowPlan.GoalArgb(gl.ForHome ? gm.HomeArgb : gm.AwayArgb)), VeinPulse.Goal);
                 // the island takes the hit as the GOAL banner lands
                 var shake = new DoubleAnimationUsingKeyFrames { BeginTime = TimeSpan.FromMilliseconds(300 / Speed + 900) };
                 double[] xs = { 0, -4, 4, -3, 3, -1.5, 1.5, 0 };
@@ -2104,6 +2166,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         OccFx.Corner = ir;
         GlassLayer.CornerRadius = Docked ? new CornerRadius(0, 0, Math.Max(0, ir - 1), Math.Max(0, ir - 1)) : new CornerRadius(Math.Max(0, ir - 1));
         DimShade.CornerRadius = Docked ? new CornerRadius(0, 0, ir, ir) : new CornerRadius(ir);
+        VeinGlow.CornerRadius = Docked ? new CornerRadius(0, 0, ir, ir) : new CornerRadius(ir);
         SkyLayer.Corner = ir;
         AmbienceGlow.RadiusX = AmbienceGlow.RadiusY = BeatGlow.RadiusX = BeatGlow.RadiusY = ir;
         Backdrop.RadiusX = Backdrop.RadiusY = AmbientArt.RadiusX = AmbientArt.RadiusY = AmbientShade.RadiusX = AmbientShade.RadiusY = ir;

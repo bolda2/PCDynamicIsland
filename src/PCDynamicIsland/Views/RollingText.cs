@@ -71,18 +71,23 @@ public sealed class RollingText : FrameworkElement
     public Brush Foreground
     {
         get => _fg;
-        set
-        {
-            _fg = value ?? Brushes.White;
-            if (_fg is SolidColorBrush sb)
-            {
-                var c = sb.Color; uint argb = ((uint)c.A << 24) | ((uint)c.R << 16) | ((uint)c.G << 8) | c.B;
-                _numBrush = Solid(StatLook.Number(argb)); _unitBrush = Solid(StatLook.Unit(argb));
-            }
-            else { _numBrush = _fg; _unitBrush = _fg; }
-            ClearCaches(); InvalidateVisual();
-        }
+        set { _fg = value ?? Brushes.White; Derive(); ClearCaches(); InvalidateVisual(); }
     }
+
+    // the colours numbers and units get from the text's own colour (polished gold for neutral text when gold numbers are on)
+    private void Derive()
+    {
+        if (_fg is SolidColorBrush sb)
+        {
+            var c = sb.Color; uint argb = ((uint)c.A << 24) | ((uint)c.R << 16) | ((uint)c.G << 8) | c.B;
+            _numBrush = StatFormat.NumberBrushOver(argb, StatFormat.Gold) ?? Solid(StatLook.Number(argb));
+            _unitBrush = StatFormat.UnitBrushOver(argb, StatFormat.Gold) ?? Solid(StatLook.Unit(argb));
+        }
+        else { _numBrush = _fg; _unitBrush = _fg; }
+    }
+
+    /// <summary>Picks the number and unit colours again (gold numbers were switched on or off).</summary>
+    public void Restyle() { Derive(); ClearCaches(); InvalidateMeasure(); InvalidateVisual(); }
     public FontFamily FontFamily { get => _family; set { _family = value; ClearCaches(); InvalidateMeasure(); InvalidateVisual(); } }
     public double FontSize { get => _size; set { _size = value; ClearCaches(); InvalidateMeasure(); InvalidateVisual(); } }
     public FontWeight FontWeight { get => _weight; set { _weight = value; ClearCaches(); InvalidateMeasure(); InvalidateVisual(); } }

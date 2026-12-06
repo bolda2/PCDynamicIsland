@@ -255,6 +255,19 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.17 — gold numbers, veins that light up
+
+- **Gold numbers** (Settings > Appearance, on by default, on black marble): the highlighted numbers (clocks, minutes, percentages, speeds,
+  durations) are polished gold instead of white, a foil lighter at the top and deeper at the bottom, with their units in a quiet gold-grey.
+  It covers the resting pill, the cards, the football board, *Your day* and the network card's big speeds. A coloured number keeps its colour
+  (a green battery level, a red live minute), and the scores inside a match row stay white on their team-coloured washes.
+- **Glowing veins** (Settings > Appearance, on by default, on black marble): the gold veins of the stone light up in the colour of the moment
+  and die down. A goal lights them in the scoring team's colour for about four seconds (gold for an all-white kit; a near-black kit is
+  lifted so it shows), a notification in the app's colour, charging as three slow green breaths, and a finished download as a light that
+  runs along the veins. The lit veins are a picture laid over the stone and only its opacity moves, only while the pulse lasts; nothing
+  happens while a game is in front. Preview from a terminal: `PCDynamicIsland.exe --widget veins-goal` (also `veins-gold`, `veins-note`,
+  `veins-sweep`, `veins-charge`).
+
 ## v1.16 — numbers that stand out
 
 - **Highlight text and numbers** (Settings > Appearance, on by default): scores, clocks, percentages and speeds are drawn bold, a size

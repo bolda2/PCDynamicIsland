@@ -35,6 +35,10 @@ public static class StatLook
         return (a << 24) | (argb & 0x00FFFFFF);
     }
 
+    /// <summary>True for white, grey and the warm whites (champagne): colours with hardly any saturation. A battery's green or a live
+    /// minute's red is not, and keeps its colour when numbers turn gold.</summary>
+    public static bool IsNeutral(uint argb) => Saturation(argb) < 0.30;
+
     public static double Luma(uint argb) => (0.2126 * ((argb >> 16) & 0xFF) + 0.7152 * ((argb >> 8) & 0xFF) + 0.0722 * (argb & 0xFF)) / 255;
 
     private static double Saturation(uint argb)

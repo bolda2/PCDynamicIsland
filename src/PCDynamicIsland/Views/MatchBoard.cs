@@ -215,11 +215,12 @@ public sealed partial class MatchBoard : FrameworkElement
     private FormattedText Txt(string s, double size, int weight = 600, uint color = White, double maxW = 0, bool display = true, bool stat = false)
     {
         stat = stat && StatFormat.Enabled && TextRuns.HasNumber(s);
-        var k = (s + "\u0001" + maxW + (stat ? "\u0002" : ""), size, weight, color);
+        var gold = stat && StatFormat.Gold && StatLook.IsNeutral(color);     // neutral text only: a live red minute keeps its colour
+        var k = (s + "\u0001" + maxW + (stat ? (gold ? "\u0003" : "\u0002") : ""), size, weight, color);
         if (_texts.TryGetValue(k, out var ft)) return ft;
         var face = new Typeface(display ? Display : TextFont, FontStyles.Normal, FontWeight.FromOpenTypeWeight(weight), FontStretches.Normal);
         ft = new FormattedText(s, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, face, size, B(color), 1.25);
-        if (stat) StatFormat.Apply(ft, s, size, weight, B(StatLook.Number(color)), B(StatLook.Unit(color)));
+        if (stat) StatFormat.Apply(ft, s, size, weight, gold ? StatFormat.GoldBrush : B(StatLook.Number(color)), gold ? StatFormat.GoldUnit : B(StatLook.Unit(color)));
         if (maxW > 0) { ft.MaxTextWidth = maxW; ft.MaxLineCount = 1; ft.Trimming = TextTrimming.CharacterEllipsis; }
         if (_texts.Count > 400) _texts.Clear();
         _texts[k] = ft;

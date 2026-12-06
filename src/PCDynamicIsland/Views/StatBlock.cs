@@ -24,16 +24,18 @@ public static class StatBlock
             return;
         }
         tb.Inlines.Clear();
+        var num = StatFormat.Gold ? StatFormat.GoldBrush : NumberBrush;      // card titles are white text: gold when gold numbers are on
+        var unit = StatFormat.Gold ? StatFormat.GoldUnit : UnitBrush;
         foreach (var (start, length, kind) in TextRuns.Segments(text))
         {
             var run = new Run(text.Substring(start, length));
             if (kind == RunKind.Number)
             {
-                run.FontWeight = FontWeights.Bold; run.FontSize = tb.FontSize * StatLook.NumberScale; run.Foreground = NumberBrush;
+                run.FontWeight = FontWeights.Bold; run.FontSize = tb.FontSize * StatLook.NumberScale; run.Foreground = num;
             }
             else if (kind == RunKind.Unit)
             {
-                run.FontWeight = FontWeights.Normal; run.FontSize = tb.FontSize * StatLook.UnitScale; run.Foreground = UnitBrush;
+                run.FontWeight = FontWeights.Normal; run.FontSize = tb.FontSize * StatLook.UnitScale; run.Foreground = unit;
             }
             tb.Inlines.Add(run);
         }
