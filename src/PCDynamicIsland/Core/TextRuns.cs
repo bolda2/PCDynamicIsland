@@ -17,7 +17,7 @@ public static class TextRuns
     {
         "KB/s", "MB/s", "GB/s", "B/s", "Kbps", "Mbps", "Gbps", "km/h", "mph", "m/s", "GHz", "MHz", "Hz",
         "TB", "GB", "MB", "KB", "AM", "PM", "am", "pm", "min", "ms", "mm", "km", "°C", "°F", "°", "%",
-        "W", "V", "h", "m", "s", "d"
+        "W", "V", "h", "m", "s", "d", "K", "M", "G", "B"     // the last four are the compact speeds of the resting pill: "72K", "1.2M"
     };
 
     /// <summary>The kind of every UTF-16 character of <paramref name="s"/> (same length as the text).</summary>

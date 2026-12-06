@@ -12,8 +12,9 @@ public sealed record ThermalAlert(string Part, double Temp);
 
 /// <summary>
 /// CPU / GPU temperatures from Argus Monitor (already running on many gaming PCs) through its documented shared-memory API: no admin
-/// rights and no driver. Needs Argus Monitor > Settings > Data API enabled. Reads every 2 s while the card is shown, every 5 s otherwise
-/// (one memory copy, no polling of hardware). If Argus is not available it retries once a minute.
+/// rights and no driver. Needs Argus Monitor > Settings > Data API enabled (version 6+); older versions without it are read from their CSV
+/// measurement log instead (Settings > Logging). Reads every 2 s while the card is shown, every 5 s otherwise (one memory copy or the tail
+/// of a small file, no polling of hardware). If Argus is not available it retries the Data API once a minute.
 /// </summary>
 public sealed class ThermalModule : IIslandModule
 {
@@ -50,7 +51,10 @@ public sealed class ThermalModule : IIslandModule
         catch (Exception ex) { Logger.Error("Thermal read failed", ex); }
     }
 
-    private ThermalReading? Read()
+    /// <summary>The Data API first (Argus 6+); an older Argus without it still hands over its numbers through its CSV measurement log.</summary>
+    private ThermalReading? Read() => ReadApi() ?? ArgusCsv.ReadLatest(ArgusCsv.DefaultPath, DateTime.UtcNow);
+
+    private ThermalReading? ReadApi()
     {
         if (_mmf == null)
         {

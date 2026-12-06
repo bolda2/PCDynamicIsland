@@ -22,6 +22,9 @@ public class TextRunsTests
     [InlineData("12 GB of 32 GB memory in use", "NNuuu....NNuuu..............")]
     [InlineData("↓ 1.2 MB/s", "..NNNuuuuu")]
     [InlineData("29m", "NNu")]
+    [InlineData("↓72K ↑8.6K", ".NNu..NNNu")]            // the resting pill's compact speeds
+    [InlineData("1.2M", "NNNu")]
+    [InlineData("512B", "NNNu")]
     [InlineData("-3°C", "NNuu")]
     [InlineData("45'+2'", "NNNNNN")]                              // stoppage time stays in one piece
     [InlineData("Wi-Fi 6", "......N")]                            // a dash inside a word is not part of a number

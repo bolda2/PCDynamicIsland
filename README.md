@@ -265,6 +265,11 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **The stone darkens behind the text**: on black marble a soft dark cloud sits under the letters so the gold veins fade behind them and
   stay bright around them, and the pill's letters get a thin dark outline. The details under the headline are a little brighter too.
 
+- **Temperatures from an older Argus Monitor**: Argus 5.x has no Data API, so the temperatures card (and the in-game bar) now read its
+  CSV measurement log when the API isn't there: CPU and GPU temperature and load, refreshed every 10 s (Argus > Settings > Logging >
+  *Log measurements to CSV file*, interval 10). Only the tail of the file is read, never written, and a newer Argus with the Data API
+  is still read first. The log grows about 1.4 MB a day at 10 s.
+
 ## v1.15 — black marble, and an island that's never see-through
 
 - **Black marble** (Settings > Appearance, on by default): the island and its cards are black marble with thin gold veins that wander

@@ -704,7 +704,7 @@ public sealed class SettingsWindow : Window
         Slider("Weather refresh every", 10, 180, 10, () => _s.WeatherIntervalMinutes, v => _s.WeatherIntervalMinutes = (int)v, "{0:0} min");
         Toggle("Coloured weather icons", () => _s.ColoredWeatherIcons, v => _s.ColoredWeatherIcons = v);
         Group("PC");
-        Toggle("Temperatures (CPU / GPU from Argus Monitor: Settings > enable the Data API)", () => _s.ThermalWidget, v => _s.ThermalWidget = v, "");
+        Toggle("Temperatures (CPU / GPU from Argus Monitor: its Data API, or on older versions Settings > Logging > log measurements to CSV every 10 s)", () => _s.ThermalWidget, v => _s.ThermalWidget = v, "");
         Slider("Warn when CPU or GPU stays above", 60, 105, 1, () => _s.ThermalAlertC, v => _s.ThermalAlertC = (int)v, "{0:0} °C");
         Toggle("System (CPU / RAM; sampled only while shown)", () => _s.SystemWidget, v => _s.SystemWidget = v, "");
         Toggle("GPU (load and video memory; sampled only while shown)", () => _s.GpuWidget, v => _s.GpuWidget = v);

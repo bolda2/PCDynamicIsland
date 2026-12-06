@@ -249,7 +249,7 @@ public static class MoreCards
     {
         if (r == null || (r.CpuTemp == null && r.GpuTemp == null))
             return new IslandRequest(IslandKind.Thermal, 2, "therm:none", 8, "Temperatures",
-                "Argus Monitor > Settings > enable the Data API to show CPU / GPU temperatures", Glyph: "");
+                "Argus Monitor > Settings > Logging > measurements to CSV (or the Data API)", Glyph: "");
         string T(double? v) => v is { } x ? $"{Math.Round(x)}°" : "–";
         string L(double? v) => v is { } x ? $"{Math.Round(x)}%" : "–";
         double hot = Math.Max(r.CpuTemp ?? 0, r.GpuTemp ?? 0);
