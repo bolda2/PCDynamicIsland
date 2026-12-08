@@ -528,7 +528,8 @@ public sealed partial class App : Application
             case "thermal": _mgr.Show(BuildCard(IslandKind.Thermal), false); break;
             case "fx-demo": FxDemo(); break;
             case "ticker": _island.Collapse(); DemoCompact(); break;
-            case "split": DemoSplit(); break;
+            case "split": DemoSplit(true); break;
+            case "bug": DemoSplit(false); break;
             case "skins": DemoSkins(); break;
             case "control": OpenControl(); break;
             case "snap": Logger.Info("Snapshot: " + _island.SaveSnapshot(System.IO.Path.Combine(Logger.Dir, "island.png"))); break;
@@ -1920,23 +1921,32 @@ public sealed partial class App : Application
         Next(); t.Start();
     }
 
-    /// <summary>Preview (<c>--widget split</c>): music beside a match as two islands, a goal after a few seconds, then back to normal.</summary>
-    private void DemoSplit()
+    /// <summary>Preview (<c>--widget split</c>): music beside a match as two islands (a red card, a goal with the scorer's name, added time),
+    /// then back to normal. <c>--widget bug</c> is the same match with no music, inside the island.</summary>
+    private void DemoSplit(bool music)
     {
         if (_studio) return;
         _studio = true;                                             // real updates wait while the preview runs
         _mgr.Show(null, false); _island.Collapse();
         var art = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/AppIcon.png"));
-        _island.UpdateMedia(new MediaInfo { HasSession = true, IsPlaying = true, Title = "Preview", Artist = "PC Dynamic Island", Status = "Playing",
+        _island.UpdateMedia(!music ? MediaInfo.Idle : new MediaInfo { HasSession = true, IsPlaying = true, Title = "Preview", Artist = "PC Dynamic Island", Status = "Playing",
             Duration = TimeSpan.FromMinutes(3.5), BasePosition = TimeSpan.FromSeconds(120), SnapshotUtc = DateTime.UtcNow, Art = art, CanPlayPause = true }, force: true);
-        var match = new ScoreBugData("demo", "VIL", "SAB", "102", "21922", 0xFFFFE100, 0xFFE0338A, "2 – 1", "HT", 2, 1);
+        var match = new ScoreBugData("demo", "AEK", "GAL", "887", "432", 0xFFFFD100, 0xFFA32638, "2 – 2", "67'", 2, 2) { AwayReds = 1 };
         _island.SetBubble(null, null, null);
         _island.SetScoreBug(match, null);
         _island.SetCompactNetwork(new NetChip("214K", "", false));
-        var goal = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
-        goal.Tick += (_, _) => { goal.Stop(); _island.SetScoreBug(match with { Middle = "3 – 1", HomeScore = 3, Status = "48'" }, null); };
-        goal.Start();
-        var end = new DispatcherTimer { Interval = TimeSpan.FromSeconds(12) };
+        var steps = new (double At, ScoreBugData Data)[]
+        {
+            (4, match with { Middle = "2 – 3", AwayScore = 3, Status = "86'", Scorer = "Mauro Icardi 86'", ScorerHome = false }),
+            (11, match with { Middle = "2 – 3", AwayScore = 3, Status = "90'+4'", Scorer = "Mauro Icardi 86'" }),
+        };
+        foreach (var (at, data) in steps)
+        {
+            var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(at) };
+            t.Tick += (_, _) => { t.Stop(); _island.SetScoreBug(data, null); };
+            t.Start();
+        }
+        var end = new DispatcherTimer { Interval = TimeSpan.FromSeconds(16) };
         end.Tick += (_, _) => { end.Stop(); _studio = false; _island.SetScoreBug(null, null); _island.SetCompactNetwork(null); _island.UpdateMedia(_lastMedia ?? MediaInfo.Idle, force: true); UpdateBadge(); UpdateCompactChips(); };
         end.Start();
     }

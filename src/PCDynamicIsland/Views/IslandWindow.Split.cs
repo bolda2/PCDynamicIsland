@@ -53,6 +53,7 @@ public partial class IslandWindow
         MatchBug.Show(bug, animate);
         LoadCrests(bug);
         RefreshChips();
+        UpdateIdleVisibility();
     }
 
     private async void LoadCrests(ScoreBugData? d)

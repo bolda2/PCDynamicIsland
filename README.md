@@ -255,6 +255,14 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.23 — the match like on television
+
+- **Match clock**: a dial beside the score whose ring fills with the minutes (a notch at half-time), added time in amber, and a red dot
+  that blinks while the match is on.
+- **A bigger, brighter bug**: slanted team-colour panels, crests on white discs, the score in two gold tiles, red cards beside the team.
+- **Goals**: the scorer's name sweeps across in their colour.
+- A match in play is no longer faded by the calm look or the night dim.
+
 ## v1.22 — two islands, a calmer second screen and a living tray icon
 
 - **Two islands**: while music plays, a match gets its own island beside the resting one, drawn like a TV score bug (each side's colour,

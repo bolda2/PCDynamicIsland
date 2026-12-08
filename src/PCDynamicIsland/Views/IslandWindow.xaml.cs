@@ -178,6 +178,7 @@ public partial class IslandWindow : Window, IIslandPresenter
             if (_effectsReduced == value) return; _effectsReduced = value;
             UpdateTwinkle();
             foreach (var rt in new[] { CompactBadge, BatteryChipText, NetDnVal, NetUpVal, BubbleText, DualDownVal, DualUpVal }) rt.Animate = !value;
+            PillBug.Motion = MatchBug.Motion = !value;
             SkyLayer.Allowed = !value;
             UpdateMedia(_info); UpdateTimers();
         }
@@ -1887,9 +1888,9 @@ public partial class IslandWindow : Window, IIslandPresenter
     private Size CompactSize()
     {
         var c = IslandLayout.Compact(_info.HasSession, _chipsVisible ? _chipsW : 0);
-        if (_skinSpec != null && _info.HasSession) return new Size(_chipsVisible ? Math.Ceiling(_chipsW + 158) : 196, 34);
-        if (TvOn && !SplitWanted && _chipsVisible) return new Size(Math.Min(430, Math.Max(c.Width, Math.Ceiling(_chipsW + 2 * IslandLayout.SidePad))), 30);
-        return new Size(c.Width, c.Height);
+        if (_skinSpec != null && _info.HasSession) return new Size(_chipsVisible ? Math.Ceiling(_chipsW + 158) : 196, SplitWanted ? 36 : 34);
+        if (TvOn && !SplitWanted && _chipsVisible) return new Size(Math.Min(430, Math.Max(c.Width, Math.Ceiling(_chipsW + 2 * IslandLayout.SidePad))), 36);
+        return new Size(c.Width, SplitWanted ? 36 : c.Height);
     }
 
     private void Transition(IslandMode m)
@@ -2482,10 +2483,12 @@ public partial class IslandWindow : Window, IIslandPresenter
     {
         bool compact = _mode == IslandMode.Compact;
         bool hide = _s.HideWhenIdle && !_info.HasSession && !_chipsVisible && compact;
+        bool playingNow = TvOn && _bug!.InPlay;                        // a match in play stays bright
         double calm = 1;
-        if (!hide && _s.CalmLook && compact && !_hovering)
+        if (!hide && _s.CalmLook && compact && !_hovering && !playingNow)
             calm = IslandDim.Calm(_info.HasSession, _info.IsPlaying, _chipsVisible);
-        double key = hide ? -1 : calm * _nightDim;
+        double night = playingNow ? Math.Max(_nightDim, 0.97) : _nightDim;
+        double key = hide ? -1 : calm * night;
         if (Math.Abs(key - _idleOpacityKey) < 0.001) return;
         _idleOpacityKey = key;
         Pill.IsHitTestVisible = !hide;
@@ -2494,8 +2497,8 @@ public partial class IslandWindow : Window, IIslandPresenter
         if (_makingWay) return;
         Pill.BeginAnimation(OpacityProperty, new DoubleAnimation(target, dur) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
         Shadow.BeginAnimation(OpacityProperty, new DoubleAnimation(target * 0.85, dur));
-        DimShade.BeginAnimation(OpacityProperty, new DoubleAnimation(hide ? 0 : IslandDim.Veil(calm, _nightDim), dur));
-        MatchShade.BeginAnimation(OpacityProperty, new DoubleAnimation(hide ? 0 : IslandDim.Veil(calm, _nightDim), dur));
+        DimShade.BeginAnimation(OpacityProperty, new DoubleAnimation(hide ? 0 : IslandDim.Veil(calm, night), dur));
+        MatchShade.BeginAnimation(OpacityProperty, new DoubleAnimation(hide ? 0 : IslandDim.Veil(calm, night), dur));
     }
     private double _idleOpacityKey = 1;
 
