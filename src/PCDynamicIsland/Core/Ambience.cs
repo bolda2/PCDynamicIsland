@@ -55,7 +55,7 @@ public static class OpenEffects
 
 /// <summary>A Live Activity shown beside the island when more than one thing is going on (like the phone's split island):
 /// short text, optional ring progress (0..1, -1 none), colour, optional picture key (avatar / artwork) and what a click opens.</summary>
-public sealed record LiveActivity(string Id, string Text, double Progress, uint Argb, string ImageKey = "", bool Pulse = false, IslandKind Opens = IslandKind.Track, string Glyph = "");
+public sealed record LiveActivity(string Id, string Text, double Progress, uint Argb, string ImageKey = "", bool Pulse = false, IslandKind Opens = IslandKind.Track, string Glyph = "", ScoreBugData? Bug = null);
 
 public static class LiveActivities
 {

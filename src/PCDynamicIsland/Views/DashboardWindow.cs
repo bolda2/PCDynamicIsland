@@ -18,10 +18,9 @@ public sealed record DashData(string Game, TimeSpan Playing, int? Fps, IReadOnly
     IReadOnlyList<string> Scores, string Track, DateTime Now);
 
 /// <summary>
-/// The second screen while you play: an instrument panel in black marble and gold, read from across the desk. The frame rate on a big
-/// dial in the middle, the processor and graphics card on one side (their heat in the centre), memory and ping on the other, and along
-/// the bottom who's talking on Discord, the live scores and the song. Between games the middle dial is a clock. It never takes the
-/// keyboard from the game.
+/// The second screen while you play, made to be easy on the eyes: the frame rate on a big dial in the middle with the processor's and the
+/// graphics card's temperatures on dials of their own either side, in soft colours on near-black; memory, ping, Discord, scores and the
+/// song in a quiet strip along the bottom. With no game the frame rate waits, empty. It never takes the keyboard from the game.
 /// </summary>
 public sealed class DashboardWindow : Window
 {
@@ -34,14 +33,14 @@ public sealed class DashboardWindow : Window
     {
         Title = "Game dashboard"; WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; ShowActivated = false;
         Background = Brushes.Black; Focusable = false;
-        var cross = new TextBlock { Text = "", FontFamily = DarkUi.Icons, FontSize = 12, Foreground = DarkUi.Soft };
+        var cross = new TextBlock { Text = "\uE8BB", FontFamily = DarkUi.Icons, FontSize = 12, Foreground = DarkUi.Soft };
         var close = new Button
         {
             Content = cross, Width = 36, Height = 36, Cursor = Cursors.Hand, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, 6, 6, 0), Background = Brushes.Transparent, BorderThickness = new Thickness(0), Focusable = false, Opacity = 0.35,
+            Margin = new Thickness(0, 6, 6, 0), Background = Brushes.Transparent, BorderThickness = new Thickness(0), Focusable = false, Opacity = 0.25,
         };
         close.MouseEnter += (_, _) => close.Opacity = 1;
-        close.MouseLeave += (_, _) => close.Opacity = 0.35;
+        close.MouseLeave += (_, _) => close.Opacity = 0.25;
         close.Click += (_, _) => { ClosedByUser?.Invoke(); Close(); };
         var root = new Grid();
         root.Children.Add(_view);
@@ -67,14 +66,13 @@ public sealed class DashboardWindow : Window
 
     private sealed class DashView : FrameworkElement
     {
-        // the palette: black stone, warm gold, ivory ink
-        private static readonly Color Gold = Color.FromRgb(0xE9, 0xC4, 0x6A), GoldLight = Color.FromRgb(0xF8, 0xE3, 0xA6), GoldDeep = Color.FromRgb(0xA8, 0x7F, 0x32);
-        private static readonly SolidColorBrush Ivory = DarkUi.Brush(0xFFF6F1E6), Muted = DarkUi.Brush(0xFF8F897C), Faint = DarkUi.Brush(0x338F897C),
-            Track = DarkUi.Brush(0x16FFFFFF), GoldInk = DarkUi.Brush(0xFFE9C46A), Good = DarkUi.Brush(0xFF7BD88F), Warn = DarkUi.Brush(0xFFF2B45A), Bad = DarkUi.Brush(0xFFFF6B6B);
+        // soft colours for long sessions: warm ivory ink (never pure white), champagne for the frame rate, sage / amber / coral for heat
+        private static readonly Color Champagne = Color.FromRgb(0xC9, 0xB0, 0x7A), Sage = Color.FromRgb(0x7F, 0xB4, 0x9E), Amber = Color.FromRgb(0xD3, 0x9E, 0x62), Coral = Color.FromRgb(0xD4, 0x77, 0x68);
+        private static readonly SolidColorBrush Ink = DarkUi.Brush(0xFFDDD7CA), Muted = DarkUi.Brush(0xFF8A857A), Dim = DarkUi.Brush(0xFF66625A),
+            Track = DarkUi.Brush(0x0FFFFFFF), Gold = DarkUi.Brush(0xFFC9B07A), Line = DarkUi.Brush(0x14FFFFFF);
         private static readonly FontFamily Dial = new("Bahnschrift, Segoe UI Variable Display, Segoe UI");
         private static readonly Typeface Light = new(Dial, FontStyles.Normal, FontWeights.Light, FontStretches.Normal),
             Regular = new(Dial, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
-            Semi = new(Dial, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal),
             Words = new(DarkUi.Display, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal),
             Plain = new(DarkUi.Text, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
         private static readonly Brush Stone = MakeStone();
@@ -108,7 +106,7 @@ public sealed class DashboardWindow : Window
         private void Frame(object? sender, EventArgs e)
         {
             double s = _tween.Elapsed.TotalSeconds;
-            if (s - _lastFrame < 0.032 && s < 0.5) return;           // about 30 frames a second, and only while the needles move
+            if (s - _lastFrame < 0.032 && s < 0.5) return;           // about 30 frames a second, and only while the dials move
             _lastFrame = s;
             double k = Math.Min(1, s / 0.5), ease = 1 - Math.Pow(1 - k, 3);
             for (int i = 0; i < _now.Length; i++) _now[i] = _from[i] + (_to[i] - _from[i]) * ease;
@@ -116,9 +114,9 @@ public sealed class DashboardWindow : Window
             if (k >= 1) Stop();
         }
 
-        private static FormattedText Ft(string s, double size, Brush ink, Typeface face, double maxW = 0, FlowDirection flow = FlowDirection.LeftToRight)
+        private static FormattedText Ft(string s, double size, Brush ink, Typeface face, double maxW = 0)
         {
-            var t = new FormattedText(s, CultureInfo.InvariantCulture, flow, face, size, ink, 1.25);
+            var t = new FormattedText(s, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, ink, 1.25);
             if (maxW > 0) { t.MaxTextWidth = maxW; t.MaxLineCount = 1; t.Trimming = TextTrimming.CharacterEllipsis; }
             return t;
         }
@@ -146,197 +144,152 @@ public sealed class DashboardWindow : Window
             return p;
         }
 
+        private static SolidColorBrush Solid(Color c, byte a = 0xFF) { var b = new SolidColorBrush(Color.FromArgb(a, c.R, c.G, c.B)); b.Freeze(); return b; }
+
+        /// <summary>The heat in a colour and a word: cool, warm, hot.</summary>
+        private static (Color Colour, string Word) Heat(double t) => t >= 80 ? (Coral, "hot") : t >= 65 ? (Amber, "warm") : (Sage, "cool");
+
         protected override void OnRender(DrawingContext dc)
         {
-            dc.DrawRectangle(Brushes.Black, null, new Rect(0, 0, ActualWidth, ActualHeight));
+            dc.DrawRectangle(DarkUi.Brush(0xFF08080A), null, new Rect(0, 0, ActualWidth, ActualHeight));
             if (ActualHeight <= 0 || ActualWidth <= 0) return;
             // a design 1000 high and as wide as the screen's shape: nothing is boxed off with black bars
             double k = ActualHeight / 1000, w = ActualWidth / k;
             dc.PushTransform(new ScaleTransform(k, k));
-            var full = new Rect(0, 0, w, 1000);
-            dc.PushOpacity(0.42);
-            dc.DrawRectangle(Stone, null, full);
+            dc.PushOpacity(0.2);
+            dc.DrawRectangle(Stone, null, new Rect(0, 0, w, 1000));
             dc.Pop();
-            var vignette = new RadialGradientBrush(new GradientStopCollection
-            {
-                new(Color.FromArgb(0, 0, 0, 0), 0.35), new(Color.FromArgb(0xB4, 0, 0, 0), 0.8), new(Color.FromArgb(0xF0, 0, 0, 0), 1),
-            }) { RadiusX = 0.72, RadiusY = 0.72 };
-            dc.DrawRectangle(vignette, null, full);
             var d = _d;
             if (d != null)
             {
-                var middle = new Point(w / 2, 486);
-                dc.DrawEllipse(new RadialGradientBrush(Color.FromArgb(0x20, Gold.R, Gold.G, Gold.B), Color.FromArgb(0, Gold.R, Gold.G, Gold.B)), null, middle, 440, 440);
                 Header(dc, d, w);
-                Hero(dc, d, middle);
-                double side = Math.Max(196, w * 0.135);
-                double cpuT = _now[2], gpuT = _now[4];
-                SideDial(dc, new Point(side, 322), _now[1] / 100, d.CpuTemp != null ? $"{cpuT:0}°" : d.Cpu != null ? $"{_now[1]:0}%" : "–",
-                    d.Cpu != null ? $"{_now[1]:0}% load" : "", "Processor", HeatInk(d.CpuTemp));
-                SideDial(dc, new Point(side, 650), _now[3] / 100, d.GpuTemp != null ? $"{gpuT:0}°" : d.Gpu != null ? $"{_now[3]:0}%" : "–",
-                    d.Gpu != null ? $"{_now[3]:0}% load" : "", "Graphics", HeatInk(d.GpuTemp));
-                SideDial(dc, new Point(w - side, 322), _now[5] / 100, d.Ram != null ? $"{_now[5]:0}%" : "–", "in use", "Memory", d.Ram >= 85 ? Bad : Ivory);
-                SideDial(dc, new Point(w - side, 650), _now[6] / 150, d.Ping != null ? $"{_now[6]:0}" : "–", d.Ping != null ? "ms" : "no game", "Ping",
-                    d.Ping > 90 ? Bad : d.Ping > 55 ? Warn : d.Ping != null ? Good : Muted, d.Ping > 90 ? Bad : d.Ping > 55 ? Warn : d.Ping != null ? Good : null);
-                Footer(dc, d, w);
+                Heart(dc, d, new Point(w / 2, 470));
+                double side = Math.Max(230, w / 2 - 480);
+                Temperature(dc, new Point(side, 480), "Processor", d.CpuTemp, _now[2], d.Cpu, _now[1]);
+                Temperature(dc, new Point(w - side, 480), "Graphics card", d.GpuTemp, _now[4], d.Gpu, _now[3]);
+                Strip(dc, d, w);
             }
             dc.Pop();
-        }
-
-        private static SolidColorBrush HeatInk(double? t) => t >= 85 ? Bad : t >= 75 ? Warn : Ivory;
-
-        private static void Hairline(DrawingContext dc, double x0, double x1, double y)
-        {
-            var b = new LinearGradientBrush(new GradientStopCollection
-            {
-                new(Color.FromArgb(0, Gold.R, Gold.G, Gold.B), 0), new(Color.FromArgb(0x66, Gold.R, Gold.G, Gold.B), 0.5), new(Color.FromArgb(0, Gold.R, Gold.G, Gold.B), 1),
-            }, 0);
-            dc.DrawRectangle(b, null, new Rect(x0, y, x1 - x0, 1.2));
         }
 
         private static void Header(DrawingContext dc, DashData d, double w)
         {
-            bool playing = d.Game.Length > 0;
-            dc.DrawText(Ft(playing ? d.Game : "Game dashboard", playing ? 46 : 30, playing ? Ivory : Muted, Semi, w * 0.5), new Point(64, playing ? 42 : 52));
-            if (playing)
+            dc.DrawText(Ft(d.Game.Length > 0 ? d.Game : "Game dashboard", 30, d.Game.Length > 0 ? Ink : Muted, Words, w * 0.5), new Point(60, 40));
+            if (d.Game.Length > 0)
             {
                 string how = d.Playing.TotalHours >= 1 ? $"{(int)d.Playing.TotalHours}h {d.Playing.Minutes:00}m" : $"{Math.Max(1, (int)d.Playing.TotalMinutes)} min";
-                dc.DrawText(Ft("playing for " + how, 21, Muted, Plain), new Point(66, 100));
-                var clock = Ft(d.Now.ToString("h:mm", CultureInfo.InvariantCulture), 66, Ivory, Light);
-                dc.DrawText(clock, new Point(w - 66 - clock.Width, 30));
-                var day = Ft(d.Now.ToString("dddd d MMMM", CultureInfo.InvariantCulture), 20, Muted, Plain);
-                dc.DrawText(day, new Point(w - 66 - day.Width, 106));
+                dc.DrawText(Ft("playing for " + how, 18, Muted, Plain), new Point(61, 84));
             }
-            Hairline(dc, 64, w - 64, 148);
+            var clock = Ft(d.Now.ToString("h:mm", CultureInfo.InvariantCulture), 30, Muted, Regular);
+            dc.DrawText(clock, new Point(w - 66 - clock.Width, 40));
         }
 
-        /// <summary>The big dial: the frame rate as a gold sweep with ticks; between games, the time.</summary>
-        private void Hero(DrawingContext dc, DashData d, Point c)
+        /// <summary>The frame rate: the biggest thing on the screen, its recent course smoothed under it.</summary>
+        private void Heart(DrawingContext dc, DashData d, Point c)
         {
-            const double r = 268, from = 135, sweep = 270;
-            bool live = d.Fps != null;
-            double top = d.FpsHistory.Count > 0 ? d.FpsHistory.Max() : 0;
-            double scale = Math.Max(144, Math.Ceiling(top * 1.08 / 30) * 30);
-            double value = live ? Math.Clamp(_now[0] / scale, 0, 1) : (d.Now.Second + d.Now.Millisecond / 1000.0) / 60;
-            for (int i = 0; i <= 60; i++)
+            const double r = 262, from = 135, sweep = 270;
+            dc.DrawGeometry(null, Round(Track, 18), Arc(c, r, from, sweep));
+            if (d.Fps == null)
             {
-                bool major = i % 10 == 0, lit = i / 60.0 <= value + 0.001;
-                double a = from + sweep * i / 60;
-                var ink = lit ? DarkUi.Brush(major ? 0xFFF8E3A6 : 0xB0E9C46A) : major ? DarkUi.Brush(0x66F6F1E6) : Faint;
-                dc.DrawLine(Round(ink, major ? 2.6 : 1.4), Polar(c, r + 20, a), Polar(c, r + (major ? 40 : 30), a));
+                Centre(dc, Ft("\u2014", 150, Dim, Light), c.X, c.Y - 40);
+                Centre(dc, Ft("FPS", 40, Muted, Words), c.X, c.Y + 76);
+                Centre(dc, Ft("waiting for a game", 22, Muted, Plain), c.X, c.Y + 130);
+                return;
             }
-            dc.DrawGeometry(null, Round(Track, 16), Arc(c, r, from, sweep));
+            double top = d.FpsHistory.Count > 0 ? d.FpsHistory.Max() : 0;
+            double scale = Math.Max(144, Math.Ceiling(top * 1.08 / 30) * 30), value = Math.Clamp(_now[0] / scale, 0, 1);
             if (value > 0.004)
             {
-                var gold = new LinearGradientBrush(new GradientStopCollection { new(GoldDeep, 0), new(Gold, 0.55), new(GoldLight, 1) }, new Point(0, 1), new Point(1, 0));
-                dc.DrawGeometry(null, Round(DarkUi.Brush(0x2EE9C46A), 34), Arc(c, r, from, sweep * value));
-                dc.DrawGeometry(null, Round(gold, 16), Arc(c, r, from, sweep * value));
-                var tip = Polar(c, r, from + sweep * value);
-                dc.DrawEllipse(new RadialGradientBrush(Color.FromArgb(0xC0, GoldLight.R, GoldLight.G, GoldLight.B), Color.FromArgb(0, GoldLight.R, GoldLight.G, GoldLight.B)), null, tip, 30, 30);
-                dc.DrawEllipse(Ivory, null, tip, 6, 6);
+                dc.DrawGeometry(null, Round(Solid(Champagne), 18), Arc(c, r, from, sweep * value));
+                dc.DrawEllipse(Ink, null, Polar(c, r, from + sweep * value), 5, 5);
             }
-            if (live)
+            Centre(dc, Ft($"{_now[0]:0}", 224, Ink, Light), c.X, c.Y - 38);
+            Centre(dc, Ft("FPS", 36, Gold, Words), c.X, c.Y + 104);
+            if (d.FpsHistory.Count > 4)
             {
-                Centre(dc, Ft($"{_now[0]:0}", 208, Ivory, Light), c.X, c.Y - 34);
-                Centre(dc, Ft("frames per second", 23, GoldInk, Words), c.X, c.Y + 96);
-                if (d.FpsHistory.Count > 4)
-                {
-                    Centre(dc, Ft($"low {d.FpsHistory.Min()}     average {d.FpsHistory.Average():0}", 21, Muted, Regular), c.X, c.Y + 134);
-                    Spark(dc, new Rect(c.X - 150, c.Y + 168, 300, 58), d.FpsHistory.Select(v => (double)v).ToList());
-                }
+                Centre(dc, Ft($"lowest {d.FpsHistory.Min()}    average {d.FpsHistory.Average():0}", 22, Muted, Regular), c.X, c.Y + 152);
+                Course(dc, new Rect(c.X - 150, c.Y + 186, 300, 44), d.FpsHistory);
+            }
+        }
+
+        /// <summary>A temperature on its own dial, coloured by how hot it is, with the load under it.</summary>
+        private static void Temperature(DrawingContext dc, Point c, string name, double? temp, double shown, double? load, double shownLoad)
+        {
+            const double r = 168, from = 135, sweep = 270;
+            dc.DrawGeometry(null, Round(Track, 14), Arc(c, r, from, sweep));
+            Centre(dc, Ft(name, 28, Ink, Words), c.X, c.Y + r + 34);
+            if (temp == null)
+            {
+                Centre(dc, Ft("\u2014", 100, Dim, Light), c.X, c.Y - 18);
+                Centre(dc, Ft("no reading", 20, Muted, Plain), c.X, c.Y + 62);
             }
             else
             {
-                Centre(dc, Ft(d.Now.ToString("h:mm", CultureInfo.InvariantCulture), 176, Ivory, Light), c.X, c.Y - 30);
-                Centre(dc, Ft(d.Now.ToString("dddd d MMMM", CultureInfo.InvariantCulture), 26, Muted, Plain), c.X, c.Y + 84);
-                Centre(dc, Ft(d.Game.Length > 0 ? "waiting for frames" : "frame rate appears when a game starts", 22, GoldInk, Words), c.X, c.Y + 140);
+                var (colour, word) = Heat(temp.Value);
+                double value = Math.Clamp((shown - 30) / 70, 0.02, 1);
+                dc.DrawGeometry(null, Round(Solid(colour), 14), Arc(c, r, from, sweep * value));
+                Centre(dc, Ft($"{shown:0}\u00B0", 132, Ink, Light), c.X + 12, c.Y - 18);
+                Centre(dc, Ft(word, 28, Solid(colour), Words), c.X, c.Y + 72);
             }
+            if (load != null) Centre(dc, Ft($"{shownLoad:0}% load", 21, Muted, Regular), c.X, c.Y + r + 72);
         }
 
-        private static void SideDial(DrawingContext dc, Point c, double fraction, string big, string small, string label, SolidColorBrush ink, SolidColorBrush? ring = null)
+        /// <summary>The recent frame rate, smoothed so it doesn't flicker.</summary>
+        private static void Course(DrawingContext dc, Rect r, IReadOnlyList<int> history)
         {
-            const double r = 112, from = 135, sweep = 270;
-            dc.DrawEllipse(DarkUi.Brush(0x66000000), null, c, r + 20, r + 20);
-            dc.DrawGeometry(null, Round(Track, 9), Arc(c, r, from, sweep));
-            double v = Math.Clamp(fraction, 0, 1);
-            if (v > 0.005)
-            {
-                var colour = ring?.Color ?? (ink == Bad ? Bad.Color : ink == Warn ? Warn.Color : Gold);
-                var b = new SolidColorBrush(colour); b.Freeze();
-                dc.DrawGeometry(null, Round(new SolidColorBrush(Color.FromArgb(0x30, colour.R, colour.G, colour.B)), 20), Arc(c, r, from, sweep * v));
-                dc.DrawGeometry(null, Round(b, 9), Arc(c, r, from, sweep * v));
-                dc.DrawEllipse(Ivory, null, Polar(c, r, from + sweep * v), 4, 4);
-            }
-            Centre(dc, Ft(big, 66, ink, Light), c.X, c.Y - 10);
-            if (small.Length > 0) Centre(dc, Ft(small, 19, Muted, Regular), c.X, c.Y + 44);
-            Centre(dc, Ft(label, 24, Ivory, Words), c.X, c.Y + r + 6);
-        }
-
-        private static void Spark(DrawingContext dc, Rect r, IReadOnlyList<double> values)
-        {
+            var values = history.Select((_, i) => history.Skip(Math.Max(0, i - 3)).Take(Math.Min(i, 3) + 4).Average()).ToList();
             if (values.Count < 2) return;
             double max = values.Max(), min = values.Min();
-            if (max - min < 12) { max += 6; min -= 6; }
+            if (max - min < 20) { max += 10; min -= 10; }
             var pts = values.Select((v, i) => new Point(r.Left + r.Width * i / (values.Count - 1), r.Bottom - r.Height * (v - min) / (max - min))).ToList();
             var line = new StreamGeometry();
             using (var g = line.Open()) { g.BeginFigure(pts[0], false, false); g.PolyLineTo(pts.Skip(1).ToList(), true, true); }
-            var area = new StreamGeometry();
-            using (var g = area.Open()) { g.BeginFigure(new Point(r.Left, r.Bottom), true, true); g.PolyLineTo(pts, false, false); g.LineTo(new Point(r.Right, r.Bottom), false, false); }
-            dc.DrawGeometry(new LinearGradientBrush(Color.FromArgb(0x40, Gold.R, Gold.G, Gold.B), Color.FromArgb(0, Gold.R, Gold.G, Gold.B), 90), null, area);
-            dc.DrawGeometry(null, new Pen(GoldInk, 2) { LineJoin = PenLineJoin.Round }, line);
+            dc.DrawGeometry(null, Round(Solid(Champagne, 0x90), 2.4), line);
         }
 
-        /// <summary>Along the bottom: Discord, the live scores, the song.</summary>
-        private static void Footer(DrawingContext dc, DashData d, double w)
+        /// <summary>The quiet strip: memory, ping, Discord, the scores and the song.</summary>
+        private void Strip(DrawingContext dc, DashData d, double w)
         {
-            Hairline(dc, 64, w - 64, 838);
-            double third = (w - 128) / 3;
+            const double top = 842;
+            dc.DrawRectangle(Line, null, new Rect(60, top, w - 120, 1));
+            double col = (w - 120) / 5;
+            for (int i = 1; i < 5; i++) dc.DrawRectangle(Line, null, new Rect(60 + i * col, top + 26, 1, 90));
+            double Cell(int i) => 60 + i * col + (i == 0 ? 0 : 28);
+            void Label(int i, string s) => dc.DrawText(Ft(s, 18, Muted, Plain, col - 50), new Point(Cell(i), top + 24));
 
-            // Discord: faces in a row, the one talking ringed in green
-            dc.DrawText(Ft(d.VoiceChannel.Length > 0 ? d.VoiceChannel : "Discord", 21, GoldInk, Words, third - 20), new Point(64, 860));
-            if (d.Voice.Count == 0) dc.DrawText(Ft("not in a voice channel", 20, Muted, Plain), new Point(64, 900));
-            int shown = Math.Min(d.Voice.Count, (int)((third - 30) / 68));
-            for (int i = 0; i < shown; i++)
+            Label(0, "Memory");
+            dc.DrawText(Ft(d.Ram != null ? $"{_now[5]:0}%" : "\u2014", 40, d.Ram >= 85 ? Solid(Coral) : Ink, Light), new Point(Cell(0), top + 50));
+            dc.DrawRoundedRectangle(Track, null, new Rect(Cell(0), top + 106, col - 56, 5), 2.5, 2.5);
+            if (d.Ram != null) dc.DrawRoundedRectangle(Gold, null, new Rect(Cell(0), top + 106, Math.Max(5, (col - 56) * _now[5] / 100), 5), 2.5, 2.5);
+
+            Label(1, "Ping");
+            var ping = Solid(d.Ping > 90 ? Coral : d.Ping > 55 ? Amber : Sage);
+            dc.DrawText(Ft(d.Ping != null ? $"{_now[6]:0} ms" : "\u2014", 40, d.Ping != null ? ping : Dim, Light), new Point(Cell(1), top + 50));
+
+            Label(2, d.VoiceChannel.Length > 0 ? d.VoiceChannel : "Discord");
+            if (d.Voice.Count == 0) dc.DrawText(Ft("not in voice", 20, Dim, Plain), new Point(Cell(2), top + 62));
+            int faces = Math.Min(d.Voice.Count, Math.Max(1, (int)((col - 40) / 50)));
+            for (int i = 0; i < faces; i++)
             {
                 var (name, speaking, muted) = d.Voice[i];
-                var c = new Point(88 + i * 68, 916);
-                if (speaking) dc.DrawEllipse(new RadialGradientBrush(Color.FromArgb(0x90, 0x7B, 0xD8, 0x8F), Color.FromArgb(0, 0x7B, 0xD8, 0x8F)), null, c, 40, 40);
-                dc.DrawEllipse(DarkUi.Brush(0xFF1B1B21), Round(speaking ? Good : Faint, speaking ? 3 : 1.5), c, 23, 23);
-                Centre(dc, Ft(name.Length > 0 ? name[..1].ToUpperInvariant() : "?", 21, muted ? Muted : Ivory, Semi), c.X, c.Y);
-                if (muted) dc.DrawEllipse(Bad, null, new Point(c.X + 17, c.Y + 17), 6, 6);
-                Centre(dc, Ft(name, 13, speaking ? Good : Muted, Plain, 62), c.X, c.Y + 38);
+                var c = new Point(Cell(2) + 20 + i * 50, top + 78);
+                dc.DrawEllipse(DarkUi.Brush(0xFF17171B), Round(speaking ? Solid(Sage) : Line, speaking ? 3 : 1.2), c, 20, 20);
+                Centre(dc, Ft(name.Length > 0 ? name[..1].ToUpperInvariant() : "?", 19, muted ? Muted : Ink, Words), c.X, c.Y);
+                if (muted) dc.DrawEllipse(Solid(Coral), null, new Point(c.X + 14, c.Y + 14), 5, 5);
+                Centre(dc, Ft(name, 13, speaking ? Solid(Sage) : Muted, Plain, 48), c.X, c.Y + 33);
             }
 
-            // live scores in the middle
-            double mid = w / 2;
-            Centre(dc, Ft("Live football", 21, GoldInk, Words), mid, 874);
-            if (d.Scores.Count == 0) Centre(dc, Ft("no live matches", 20, Muted, Plain), mid, 914);
-            for (int i = 0; i < Math.Min(2, d.Scores.Count); i++) Centre(dc, Ft(d.Scores[i], 27, Ivory, Regular, third - 20), mid, 912 + i * 38);
+            Label(3, "Live football");
+            if (d.Scores.Count == 0) dc.DrawText(Ft("no live matches", 20, Dim, Plain), new Point(Cell(3), top + 62));
+            for (int i = 0; i < Math.Min(2, d.Scores.Count); i++) dc.DrawText(Ft(d.Scores[i], 23, Ink, Regular, col - 40), new Point(Cell(3), top + 52 + i * 36));
 
-            // the song on the right, with little bars that move with each reading
-            string[] track = d.Track.Split('\n');
-            double right = w - 64;
-            var head = Ft("Now playing", 21, GoldInk, Words);
-            dc.DrawText(head, new Point(right - head.Width, 860));
-            if (d.Track.Length == 0)
+            Label(4, "Now playing");
+            var track = d.Track.Split('\n');
+            if (d.Track.Length == 0) dc.DrawText(Ft("nothing", 20, Dim, Plain), new Point(Cell(4), top + 62));
+            else
             {
-                var none = Ft("nothing", 20, Muted, Plain);
-                dc.DrawText(none, new Point(right - none.Width, 900));
-                return;
-            }
-            var title = Ft(track[0], 27, Ivory, Words, third - 60);
-            dc.DrawText(title, new Point(right - Math.Min(title.WidthIncludingTrailingWhitespace, third - 60), 892));
-            if (track.Length > 1)
-            {
-                var artist = Ft(track[1], 19, Muted, Plain, third - 60);
-                dc.DrawText(artist, new Point(right - Math.Min(artist.WidthIncludingTrailingWhitespace, third - 60), 932));
-            }
-            var rnd = new Random(d.Now.Second * 31 + d.Now.Minute);
-            double bx = right - Math.Min(title.WidthIncludingTrailingWhitespace, third - 60) - 42;
-            for (int i = 0; i < 4; i++)
-            {
-                double h = 10 + rnd.NextDouble() * 24;
-                dc.DrawRoundedRectangle(GoldInk, null, new Rect(bx + i * 8, 924 - h, 4.5, h), 2, 2);
+                dc.DrawText(Ft(track[0], 23, Ink, Words, col - 36), new Point(Cell(4), top + 54));
+                if (track.Length > 1) dc.DrawText(Ft(track[1], 17, Muted, Plain, col - 36), new Point(Cell(4), top + 90));
             }
         }
     }

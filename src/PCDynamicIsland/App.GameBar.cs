@@ -147,6 +147,7 @@ public sealed partial class App
     {
         _island.ReducedOnlyForIdle = _adaptiveReduce && _adaptiveIdleOnly && !_softwareRendering && !_gameLite;
         _island.EffectsReduced = _adaptiveReduce || _softwareRendering || _gameLite;
+        _tray?.Motion.SetPace(_gameLite, _island.EffectsReduced);
     }
 
     [DllImport("kernel32.dll")] private static extern bool SetProcessWorkingSetSize(IntPtr process, nint min, nint max);

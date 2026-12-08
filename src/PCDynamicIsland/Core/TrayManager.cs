@@ -6,18 +6,19 @@ using System.Windows.Forms;
 
 namespace PCDynamicIsland.Core;
 
-/// <summary>System-tray icon + menu (WinForms NotifyIcon). The icon is drawn at runtime, so no .ico asset is needed.</summary>
+/// <summary>System-tray icon + menu (WinForms NotifyIcon). The icon is drawn and animated at runtime by <see cref="TrayAnimator"/>.</summary>
 public sealed class TrayManager : IDisposable
 {
     private readonly NotifyIcon _icon;
-    private readonly ToolStripMenuItem _startItem, _hideItem, _gameItem, _clickItem;
-    private readonly IntPtr _hIcon;
-    private readonly System.Collections.Generic.Dictionary<TrayState, (Icon Icon, IntPtr Handle)> _stateIcons = new();
+    private readonly ToolStripMenuItem _startItem, _hideItem, _gameItem, _clickItem, _animateItem;
+    private readonly ToolStripMenuItem[] _styleItems;
     private TrayState _state = TrayState.Normal;
-    private bool _coloured;
-    private readonly Icon? _exeIcon;   // the app icon embedded in the .exe (falls back to the drawn icon)
+    private bool _coloured = true;
     private readonly ContextMenuStrip _menu;
     private string _themeName = "";
+
+    /// <summary>The icon's life: goals, notifications, music bars and the spark round the rim.</summary>
+    public TrayAnimator Motion { get; }
 
     /// <summary>Paints the menu in the Settings theme (Sand, Ember, Aurora Glass, Midnight).</summary>
     public void ApplyTheme(UiPalette p)
@@ -31,24 +32,6 @@ public sealed class TrayManager : IDisposable
                        Func<System.Collections.Generic.IReadOnlyList<string>>? listProfiles = null, Func<string>? activeProfile = null, Action<string>? switchProfile = null,
                        Func<System.Collections.Generic.IReadOnlyList<LauncherItem>>? launcherItems = null, Action<LauncherItem>? launch = null)
     {
-        using var bmp = new Bitmap(32, 32);
-        using (var g = Graphics.FromImage(bmp))
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using var path = new GraphicsPath();
-            var r = new Rectangle(2, 10, 28, 12);
-            int d = r.Height;
-            path.AddArc(r.X, r.Y, d, d, 90, 180);
-            path.AddArc(r.Right - d, r.Y, d, d, 270, 180);
-            path.CloseFigure();
-            g.FillPath(Brushes.Black, path);
-            using var pen = new Pen(Color.FromArgb(255, 90, 200, 250), 2);
-            g.DrawPath(pen, path);
-        }
-        _hIcon = bmp.GetHicon();
-        try { var exe = Environment.ProcessPath; if (!string.IsNullOrEmpty(exe)) _exeIcon = Icon.ExtractAssociatedIcon(exe); }
-        catch { _exeIcon = null; }
-
         var menu = new ContextMenuStrip();
         _menu = menu;
         menu.Items.Add(new ToolStripMenuItem("Settings…", null, (_, _) => openSettings()) { Tag = "" });
@@ -91,6 +74,21 @@ public sealed class TrayManager : IDisposable
             menu.Items.Add(new ToolStripMenuItem("Ask your PC  اسأل جهازك (Ctrl+Alt+Q)", null, (_, _) => widgetCommand("ask")) { Tag = "" });
             menu.Items.Add(new ToolStripMenuItem("New look ✨", null, (_, _) => widgetCommand("look-next")) { Tag = "" });
         }
+        var look = new ToolStripMenuItem("Tray icon") { Tag = "\uE790" };
+        string[] names = { "Island", "Gem", "Gold ring" };
+        _styleItems = new ToolStripMenuItem[names.Length];
+        for (int i = 0; i < names.Length; i++)
+        {
+            int pick = i;
+            _styleItems[i] = new ToolStripMenuItem(names[i], null, (_, _) => { s.TrayIconStyle = pick; s.Commit(); }) { Checked = s.TrayIconStyle == i };
+            look.DropDownItems.Add(_styleItems[i]);
+        }
+        look.DropDownItems.Add(new ToolStripSeparator());
+        _animateItem = new ToolStripMenuItem("Animate it") { Checked = s.TrayAnimation, CheckOnClick = true };
+        _animateItem.Click += (_, _) => { s.TrayAnimation = _animateItem.Checked; s.Commit(); };
+        look.DropDownItems.Add(_animateItem);
+        look.DropDownItems.Add("Play the goal animation", null, (_, _) => Motion!.Goal(0xFFC8102E));
+        menu.Items.Add(look);
         if (listProfiles != null && switchProfile != null)
         {
             var profiles = new ToolStripMenuItem("Profiles") { Tag = "" };
@@ -128,57 +126,28 @@ public sealed class TrayManager : IDisposable
         menu.Items.Add(new ToolStripMenuItem("Exit", null, (_, _) => exit()) { Tag = "", Name = "exit" });
 
 
-        _icon = new NotifyIcon
-        {
-            Icon = _exeIcon ?? Icon.FromHandle(_hIcon),
-            Text = "PC Dynamic Island",
-            ContextMenuStrip = menu,
-            Visible = s.ShowTrayIcon
-        };
+        _icon = new NotifyIcon { Text = "PC Dynamic Island", ContextMenuStrip = menu };
         _icon.DoubleClick += (_, _) => openSettings();
+        Motion = new TrayAnimator(_icon);            // draws the first picture before the icon shows up
+        Motion.Configure((TrayStyle)s.TrayIconStyle, s.TrayAnimation);
+        _icon.Visible = s.ShowTrayIcon;
     }
 
-    /// <summary>Draws the pill icon in the state's accent colour (cached per state). With <paramref name="coloured"/> false the plain app icon is used.</summary>
-    private static (Icon, IntPtr) RenderState(TrayState st)
-    {
-        var c = Color.FromArgb(unchecked((int)TrayStateLogic.Argb(st)));
-        using var bmp = new Bitmap(32, 32);
-        using (var g = Graphics.FromImage(bmp))
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using var path = new GraphicsPath();
-            var r = new Rectangle(2, 9, 28, 14);
-            int d = r.Height;
-            path.AddArc(r.X, r.Y, d, d, 90, 180);
-            path.AddArc(r.Right - d, r.Y, d, d, 270, 180);
-            path.CloseFigure();
-            g.FillPath(Brushes.Black, path);
-            using var pen = new Pen(c, 2.4f);
-            g.DrawPath(pen, path);
-            using var dot = new SolidBrush(c);
-            g.FillEllipse(dot, 20, 13, 6, 6);          // camera-dot of the island, in the state colour
-        }
-        IntPtr h = bmp.GetHicon();
-        return (Icon.FromHandle(h), h);
-    }
-
-    /// <summary>Applies the resolved tray state (icon colour + tooltip). Does nothing when nothing changed.</summary>
+    /// <summary>Applies the resolved tray state (rim colour, music bars, tooltip). Does nothing when nothing changed.</summary>
     public void SetState(TrayState st, bool coloured)
     {
         if (st == _state && coloured == _coloured) return;
         _state = st; _coloured = coloured;
-        if (coloured)
-        {
-            if (!_stateIcons.TryGetValue(st, out var e)) _stateIcons[st] = e = RenderState(st);
-            _icon.Icon = e.Icon;
-        }
-        else _icon.Icon = _exeIcon ?? Icon.FromHandle(_hIcon);
+        Motion.SetState(st, coloured);
         _icon.Text = TrayStateLogic.Tooltip(st);
     }
 
     public void Sync(AppSettings s)
     {
         ApplyTheme(UiThemes.Resolve(s.SettingsTheme, UiThemes.WindowsLight()));
+        Motion.Configure((TrayStyle)s.TrayIconStyle, s.TrayAnimation);
+        for (int i = 0; i < _styleItems.Length; i++) _styleItems[i].Checked = s.TrayIconStyle == i;
+        _animateItem.Checked = s.TrayAnimation;
         _icon.Visible = s.ShowTrayIcon;
         _startItem.Checked = s.StartWithWindows;
         _gameItem.Checked = s.HideInFullscreen;
@@ -189,9 +158,6 @@ public sealed class TrayManager : IDisposable
     {
         _icon.Visible = false;
         _icon.Dispose();
-        _exeIcon?.Dispose();
-        foreach (var e in _stateIcons.Values) NativeMethods.DestroyIcon(e.Handle);
-        _stateIcons.Clear();
-        NativeMethods.DestroyIcon(_hIcon);
+        Motion.Dispose();
     }
 }

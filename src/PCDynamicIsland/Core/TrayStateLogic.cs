@@ -1,6 +1,6 @@
 namespace PCDynamicIsland.Core;
 
-/// <summary>Colour variants of the tray icon. Normal = cyan, Playing = green, Warning = orange, Critical = red, Hidden = grey.</summary>
+/// <summary>The tray icon's state; its rim is gold (champagne while playing), orange when a battery is low, red when critical, grey when hidden.</summary>
 public enum TrayState { Normal, Playing, Warning, Critical, Hidden }
 
 public static class TrayStateLogic
@@ -22,8 +22,8 @@ public static class TrayStateLogic
     /// <summary>ARGB accent colour per state (0xAARRGGBB).</summary>
     public static uint Argb(TrayState s) => s switch
     {
-        TrayState.Playing => 0xFF30D158, TrayState.Warning => 0xFFFF9F0A, TrayState.Critical => 0xFFFF453A,
-        TrayState.Hidden => 0xFF8E8E93, _ => 0xFF5AC8FA
+        TrayState.Playing => 0xFFF7DE95, TrayState.Warning => 0xFFFF7A1A, TrayState.Critical => 0xFFFF453A,
+        TrayState.Hidden => 0xFF8E8E93, _ => 0xFFE5BE62
     };
 
     public static string Tooltip(TrayState s) => s switch

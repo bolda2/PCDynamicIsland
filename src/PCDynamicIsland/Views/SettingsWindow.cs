@@ -674,6 +674,7 @@ public sealed class SettingsWindow : Window
         Toggle("Replay sounds (a knock for each pass, the shot and the net; only with the island sounds on)", () => _s.GoalSounds, v => _s.GoalSounds = v);
         Toggle("My team's centre (position, form, next matches, headlines; a match-day card two hours before kick-off; tray > Widgets > My team)", () => _s.TeamCenter, v => _s.TeamCenter = v);
         Toggle("Live scores in the resting island (your match and the other live matches of the league take turns; the minute ticks)", () => _s.FootballTicker, v => _s.FootballTicker = v);
+        Toggle("TV score look for the match (team colours, the score in a gold box; with music it gets its own island beside)", () => _s.TvScore, v => _s.TvScore = v);
         Group("Competitions I follow");
         foreach (var lg in Leagues.All)
         {
@@ -738,7 +739,9 @@ public sealed class SettingsWindow : Window
         Toggle("Show the app's own icon on notifications (WhatsApp, Discord, Teams...)", () => _s.AppIconsInNotices, v => _s.AppIconsInNotices = v);
         Toggle("Verification codes (a notification with a one-time code gets a big Copy button; the code stays out of Windows' clipboard history)", () => _s.OtpCodes, v => _s.OtpCodes = v);
         Toggle("Microphone / camera in-use indicator", () => _s.PrivacyIndicator, v => _s.PrivacyIndicator = v, "");
-        Toggle("Coloured tray icon (cyan normal, green playing, orange low, red critical, grey hidden)", () => _s.ColoredTrayIcon, v => _s.ColoredTrayIcon = v);
+        Combo("Tray icon", new List<string> { "Island (the little black island)", "Gem (marble with a gold vein)", "Gold ring" }, Math.Clamp(_s.TrayIconStyle, 0, 2), i => _s.TrayIconStyle = i);
+        Toggle("Animate the tray icon (a spark round the rim, bars with the music, a ball for a goal, a dot for a notification)", () => _s.TrayAnimation, v => _s.TrayAnimation = v);
+        Toggle("The tray icon's rim follows the PC (orange battery low, red critical, grey hidden)", () => _s.ColoredTrayIcon, v => _s.ColoredTrayIcon = v);
 
         // ---------------- Calendar
         Section("Calendar", "", "Your next meeting with a countdown and a Join button.");

@@ -86,7 +86,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     // Fixed window canvas (DIPs at scale 1.0), big enough for the largest card plus the spring overshoot. The window is never resized
     // during a transition: resizing a layered window shows the old frame at the new size for one frame (the "jump" between shapes).
     // Fully transparent pixels of a layered window are click-through, so the unused area never blocks the desktop.
-    private const double CanvasW = 520, CanvasH = 410;
+    private const double CanvasW = 600, CanvasH = 410;        // wide enough for two islands and a bubble side by side
     private double _winW = CanvasW, _winH = CanvasH;
     private readonly Dictionary<IslandMode, FrameworkElement> _panels;
     private readonly DispatcherTimer _progressTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
@@ -210,7 +210,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         };
 
         Pill.BorderBrush = _border;
-        Pill.RenderTransform = new TransformGroup { Children = { _pillScale, _pillShift } };
+        InitSplit();
         ProgressFill.Background = _accent; VolFill.Background = _accent;
         StatusText.Foreground = _accent; CompactViz.Fill = _accent; MediaViz.Fill = _accent;
         Pill.SizeChanged += (_, _) => ApplyCorners();
@@ -246,7 +246,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         _styleTimer.Tick += (_, _) => { ApplyCompactStyle(); ApplyAmbience(); CheckMidnight(); };
         StartGalaxyClock();
         IsVisibleChanged += (_, _) => UpdateTwinkle();
-        Pill.SizeChanged += (_, _) => { PlaceBubble(); SyncDepth(); };
+        Pill.SizeChanged += (_, _) => { UpdateSplit(); PlaceBubble(); SyncDepth(); };
         _wayTimer.Tick += (_, _) => CheckMakeWay();
         SkinRing.MouseLeftButtonDown += (_, e) => e.Handled = true;
         SkinRing.MouseLeftButtonUp += (_, e) => { e.Handled = true; Fire(_media.PlayPauseAsync); };
@@ -358,6 +358,7 @@ public partial class IslandWindow : Window, IIslandPresenter
             double ew = marble ? 1.2 : sk.EdgeWidth;
             Pill.BorderThickness = Docked ? new Thickness(ew, 0, ew, ew) : new Thickness(ew);
             ApplyGlassLayer();
+            DressMatchIsland();
             return;
         }
         var c = _chromeColor ?? _accent.Color;
@@ -419,6 +420,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         Pill.BorderBrush = edge;
         Pill.BorderThickness = Docked ? new Thickness(th, 0, th, th) : new Thickness(th);
         ApplyGlassLayer();
+        if (compact) DressMatchIsland();
     }
 
     // nearly solid: the glass shows in its light and edges, not by letting the desktop through
@@ -735,7 +737,7 @@ public partial class IslandWindow : Window, IIslandPresenter
 
     public void SetShown(bool shown)
     {
-        if (shown) { if (!IsVisible) Show(); Reposition(); }
+        if (shown) { if (!IsVisible) Show(); Reposition(); UpdateSplit(); }
         else if (IsVisible) Hide();
     }
 
@@ -746,7 +748,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// these (update check, profile memory, ...) re-applies nothing, so the island never jolts for a background save.</summary>
     private string LookKey() => string.Join("|", _s.GalaxyNights, _s.MarbleFinish, _s.VeinDance, _s.IslandScale, _s.Position, _s.DockToTop, _s.Ambience, _s.CompactStyleMode, _s.AppAwareLook, _s.CalmLook,
         _s.DepthEffects, _s.IslandSkinMode, _s.SettingsTheme, _s.ThemeName, _s.CustomAccentHex, _s.DynamicThemes, _s.ClickThrough, _s.SmartGlowEnabled,
-        _s.AnimationSpeed, _s.LiveBubble, _s.HideWhenIdle, _s.SmartAwareness, _s.CardSize, _s.LiquidGlass, _s.CardTopBar, _s.MarbleFinish, _s.HighlightText, _s.GoldNumbers, _s.VeinGlow);
+        _s.AnimationSpeed, _s.LiveBubble, _s.HideWhenIdle, _s.SmartAwareness, _s.CardSize, _s.LiquidGlass, _s.CardTopBar, _s.MarbleFinish, _s.HighlightText, _s.GoldNumbers, _s.VeinGlow, _s.TvScore);
 
     public void ApplySettings()
     {
@@ -767,7 +769,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         Pill.HorizontalAlignment = hz < 0 ? HorizontalAlignment.Left : hz > 0 ? HorizontalAlignment.Right : HorizontalAlignment.Center;
         Pill.VerticalAlignment = bottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
         Pill.Margin = new Thickness(hz < 0 ? 4 : 0, bottom ? 0 : Docked ? 0 : 4, hz > 0 ? 4 : 0, bottom ? 4 : 0);
-        foreach (var fe in new FrameworkElement[] { Ripple, Bubble })
+        foreach (var fe in new FrameworkElement[] { Ripple, Bubble, MatchIsland })
         {
             fe.HorizontalAlignment = Pill.HorizontalAlignment; fe.VerticalAlignment = Pill.VerticalAlignment; fe.Margin = Pill.Margin;
         }
@@ -1009,18 +1011,23 @@ public partial class IslandWindow : Window, IIslandPresenter
         ChipPlate.Fill = plate; CardPlate.Fill = plate; GlancePlate.Fill = plate; NoticePlate.Fill = plate;
     }
 
-    /// <summary>Saves a picture of the island as it is now (for checking looks without a screenshot of the desktop).</summary>
+    /// <summary>Saves a picture of the island as it is now, with whatever sits beside it (for checking looks without a screenshot of the desktop).</summary>
     public string SaveSnapshot(string path)
     {
-        double k = 2;
-        var pill = Pill;
-        int w = (int)Math.Ceiling((pill.ActualWidth + 60) * k), h = (int)Math.Ceiling((pill.ActualHeight + 40) * k);
+        const double k = 2;
+        Rect Of(FrameworkElement e) => e.TransformToAncestor(this).TransformBounds(new Rect(e.RenderSize));
+        var area = Of(Pill);
+        if (_splitShown) area.Union(Of(MatchIsland));
+        if (_bubbleShown) area.Union(Of(Bubble));
+        area.Inflate(30, 20);
+        var all = new RenderTargetBitmap((int)Math.Ceiling(ActualWidth * k), (int)Math.Ceiling(ActualHeight * k), 96 * k, 96 * k, PixelFormats.Pbgra32);
+        all.Render(this);
+        int w = (int)Math.Ceiling(area.Width * k), h = (int)Math.Ceiling(area.Height * k);
         var dv = new DrawingVisual();
         using (var dc = dv.RenderOpen())
         {
             dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x1E, 0x2A, 0x4A)), null, new Rect(0, 0, w / k, h / k));
-            dc.DrawRectangle(new VisualBrush(pill) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }, null,
-                new Rect(30, 20, pill.ActualWidth, pill.ActualHeight));
+            dc.DrawImage(all, new Rect(-area.X, -area.Y, ActualWidth, ActualHeight));
         }
         var bmp = new RenderTargetBitmap(w, h, 96 * k, 96 * k, PixelFormats.Pbgra32);
         bmp.Render(dv);
@@ -1528,10 +1535,14 @@ public partial class IslandWindow : Window, IIslandPresenter
     {
         if (!_s.MakeWay || !IsVisible || _hwnd == IntPtr.Zero || _dragging || _mode is not (IslandMode.Compact or IslandMode.Glance)) { if (_makingWay) SetMakeWay(false); return; }
         var (cx, cy) = NativeMethods.CursorPos();
-        Point a, b;
-        try { a = Pill.PointToScreen(new Point(-6, -6)); b = Pill.PointToScreen(new Point(Pill.ActualWidth + 6, Pill.ActualHeight + 6)); }
+        bool Over(FrameworkElement e)
+        {
+            Point a = e.PointToScreen(new Point(-6, -6)), b = e.PointToScreen(new Point(e.ActualWidth + 6, e.ActualHeight + 6));
+            return cx >= Math.Min(a.X, b.X) && cx <= Math.Max(a.X, b.X) && cy >= Math.Min(a.Y, b.Y) && cy <= Math.Max(a.Y, b.Y);
+        }
+        bool over;
+        try { over = Over(Pill) || (_splitShown && Over(MatchIsland)); }
         catch { return; }
-        bool over = cx >= Math.Min(a.X, b.X) && cx <= Math.Max(a.X, b.X) && cy >= Math.Min(a.Y, b.Y) && cy <= Math.Max(a.Y, b.Y);
         bool lb = NativeMethods.KeyDown(0x01), ctrl = NativeMethods.KeyDown(0x11);
         if (lb && !_lbPrev) _pressedOutside = !over;
         if (!lb) _pressedOutside = false;
@@ -1545,6 +1556,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         _makingWay = on;
         NativeMethods.SetClickThrough(_hwnd, on || _s.ClickThrough);
         if (on) Pill.BeginAnimation(OpacityProperty, new DoubleAnimation(0.12, TimeSpan.FromMilliseconds(160)));
+        if (_splitShown) MatchIsland.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 0.12 : 1, TimeSpan.FromMilliseconds(160)));
         else { _idleOpacityKey = double.NaN; UpdateIdleVisibility(); }
         Shadow.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 0 : 0.85, TimeSpan.FromMilliseconds(160)));
     }
@@ -1792,7 +1804,8 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// <summary>The bubble only lives beside the resting island; it splits off from the pill's edge and melts back into it.</summary>
     private void UpdateBubbleVisibility()
     {
-        bool show = _bubble != null && _s.LiveBubble && _mode == IslandMode.Compact && IsVisible;
+        bool show = _bubble != null && _s.LiveBubble && _mode == IslandMode.Compact && IsVisible
+            && !(_splitShown && Pill.ActualWidth + MatchIsland.ActualWidth + 2 * SplitGap + 96 > CanvasW);
         if (show == _bubbleShown) return;
         _bubbleShown = show;
         var d = TimeSpan.FromMilliseconds((show ? 520 : 260) / Speed);
@@ -1814,13 +1827,15 @@ public partial class IslandWindow : Window, IIslandPresenter
             BubbleScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.5, d));
             Bubble.BeginAnimation(OpacityProperty, fade);
         }
+        PlaceSplit();
     }
 
     private void PlaceBubble()
     {
         int hz = IslandPlacement.Horizontal(_s.Position);
         double gap = 8, pw = Pill.ActualWidth > 0 ? Pill.ActualWidth : Pill.Width, bw = Bubble.ActualWidth;
-        _bubbleBaseX = hz > 0 ? -(pw + gap) : hz < 0 ? pw + gap : pw / 2 + gap + bw / 2;
+        double split = _splitShown ? MatchIsland.ActualWidth + gap : 0;
+        _bubbleBaseX = hz > 0 ? -(pw + gap + split) : hz < 0 ? pw + gap + split : pw / 2 + gap + split + bw / 2;
         if (BubbleMove.HasAnimatedProperties) { BubbleMove.BeginAnimation(TranslateTransform.XProperty, null); }
         BubbleMove.X = _bubbleBaseX;
     }
@@ -1873,6 +1888,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     {
         var c = IslandLayout.Compact(_info.HasSession, _chipsVisible ? _chipsW : 0);
         if (_skinSpec != null && _info.HasSession) return new Size(_chipsVisible ? Math.Ceiling(_chipsW + 158) : 196, 34);
+        if (TvOn && !SplitWanted && _chipsVisible) return new Size(Math.Min(430, Math.Max(c.Width, Math.Ceiling(_chipsW + 2 * IslandLayout.SidePad))), 30);
         return new Size(c.Width, c.Height);
     }
 
@@ -1902,6 +1918,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         UpdateIdleVisibility();
         UpdateTimers();
         ReportWidget();
+        UpdateSplit();
         UpdateBubbleVisibility();
     }
 
@@ -2235,7 +2252,9 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void RefreshChips()
     {
         bool priv = _privMic || _privCam;
-        bool b = _badge != null, bat = _batChip != null, net = _netChip != null, any = b || bat || net || priv;
+        bool tv = TvOn, bugHere = tv && !SplitWanted;             // no music: the bug sits in the island itself
+        bool b = _badge != null && !tv, bat = _batChip != null, net = _netChip != null, any = b || bat || net || priv || bugHere;
+        PillBug.Visibility = bugHere ? Visibility.Visible : Visibility.Collapsed;
         PrivCap.Visibility = priv ? Visibility.Visible : Visibility.Collapsed;
         BadgeCap.Visibility = b ? Visibility.Visible : Visibility.Collapsed;
         BatCap.Visibility = bat ? Visibility.Visible : Visibility.Collapsed;
@@ -2243,12 +2262,13 @@ public partial class IslandWindow : Window, IIslandPresenter
         CompactChips.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         ChipPlate.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         double w = 0;
-        if (any) { CompactChips.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); w = CompactChips.DesiredSize.Width; }
+        if (any) { PillBug.InvalidateMeasure(); CompactChips.InvalidateMeasure(); CompactChips.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); w = CompactChips.DesiredSize.Width; }
         bool changed = any != _chipsVisible || Math.Abs(w - _chipsW) > 0.5;
         _chipsVisible = any; _chipsW = w;
         IdleDot.Visibility = any || (_info.HasSession && _s.ShowArtwork && _info.Art != null) || (_s.CalmLook && !_info.HasSession) ? Visibility.Collapsed : Visibility.Visible;
         UpdateSkinParts();
         if (changed) { Transition(_mode); UpdateIdleVisibility(); }
+        UpdateSplit();
     }
 
     /// <summary>Fully rounded pill, or (docked to the top edge) flat top with rounded bottom like a notch.</summary>
@@ -2448,6 +2468,7 @@ public partial class IslandWindow : Window, IIslandPresenter
 
         UpdateProgress();
         UpdateSkinParts();
+        if (_bug != null) RefreshChips();
         Transition(_mode);        // compact size may change (idle <-> playing)
         UpdateIdleVisibility();
         UpdateTimers();
@@ -2474,6 +2495,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         Pill.BeginAnimation(OpacityProperty, new DoubleAnimation(target, dur) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
         Shadow.BeginAnimation(OpacityProperty, new DoubleAnimation(target * 0.85, dur));
         DimShade.BeginAnimation(OpacityProperty, new DoubleAnimation(hide ? 0 : IslandDim.Veil(calm, _nightDim), dur));
+        MatchShade.BeginAnimation(OpacityProperty, new DoubleAnimation(hide ? 0 : IslandDim.Veil(calm, _nightDim), dur));
     }
     private double _idleOpacityKey = 1;
 

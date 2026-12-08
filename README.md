@@ -255,6 +255,17 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.22 — two islands, a calmer second screen and a living tray icon
+
+- **Two islands**: while music plays, a match gets its own island beside the resting one, drawn like a TV score bug (each side's colour,
+  crests, the score in a gold box, the minute or HT); a goal floods it with the scorer's colour. With no music the bug sits inside the
+  island. Settings > Football > *TV score look*.
+- **Game dashboard**: the frame rate big in the middle (never the clock), the processor and graphics temperatures on both sides in colours
+  that say cool, warm or hot, everything else in one quiet strip.
+- **Tray icon**: a new little island with a gold rim (or a marble gem, or a gold ring) that moves: a spark round the rim now and then, bars
+  with the music, a spinning ball in the scorer's colour for a goal, a dot for a notification, a breathing red rim on a critical battery.
+  Still during games. Tray > *Tray icon* to change it or stop it.
+
 ## v1.21 — your PC's doctor, summaries and the second screen
 
 - **Weekly doctor** (Arabic): once a week, a card that reads at a glance: how many things need you in a ring, then one row each (a disk

@@ -142,6 +142,7 @@ public sealed partial class App : Application
         };
         _island.NoticeShown += c =>
         {
+            if (!_studio) _tray?.Motion.Ping(c.R, c.G, c.B);
             if (!_studio && _s.RgbNotifications && !SoundCues.IsQuietHour(DateTime.Now.Hour, _s.QuietHoursStart, _s.QuietHoursEnd))
                 _lights.Trigger(LightCue.Notice, new Rgb(c.R, c.G, c.B));
         };
@@ -187,6 +188,8 @@ public sealed partial class App : Application
             () => _profiles.List(), () => _s.ActiveProfile, SwitchProfile,
             () => _s.LauncherItems.ToArray(), LaunchItem);
         _tray.Sync(_s);
+        _tray.Motion.Bass = () => _island.Bass;
+        _tray.Motion.SetPace(_gameLite, _island.EffectsReduced);
         _pipe = new ControlPipe();
         _pipe.Received += parts => UI(() => HandleCommand(parts));
         _pipe.Start();
@@ -525,6 +528,7 @@ public sealed partial class App : Application
             case "thermal": _mgr.Show(BuildCard(IslandKind.Thermal), false); break;
             case "fx-demo": FxDemo(); break;
             case "ticker": _island.Collapse(); DemoCompact(); break;
+            case "split": DemoSplit(); break;
             case "skins": DemoSkins(); break;
             case "control": OpenControl(); break;
             case "snap": Logger.Info("Snapshot: " + _island.SaveSnapshot(System.IO.Path.Combine(Logger.Dir, "island.png"))); break;
@@ -730,17 +734,17 @@ public sealed partial class App : Application
                 // a goal just went in: that match stays on the island for a while, whatever its turn in the rotation
                 if (now < _goalFocusUntil && lineup.FirstOrDefault(x => x.Id == _goalFocusId) is { } gm) lm = gm;
                 _tickerMatch = lm;
-                acts.Add(new LiveActivity("match", LiveTicker.Text(lm, now - _fbPolledAt), -1, lm.HomeArgb, Crest(lm), true, IslandKind.Football, "⚽"));
+                acts.Add(new LiveActivity("match", LiveTicker.Text(lm, now - _fbPolledAt), -1, lm.HomeArgb, Crest(lm), true, IslandKind.Football, "⚽", ScoreBugData.ForScore(lm, now - _fbPolledAt)));
             }
             bool tick = lineup.Count > 0;
             if (tick && !_tickerTick.IsEnabled) _tickerTick.Start(); else if (!tick && _tickerTick.IsEnabled) _tickerTick.Stop();
         }
         else if (_s.FootballEnabled && LiveBadgeMatch() is { } lm)
-            acts.Add(new LiveActivity("match:" + lm.Id, $"{lm.HomeTag} {lm.HomeScore}-{lm.AwayScore} {lm.AwayTag}", -1, lm.HomeArgb, Crest(lm), true, IslandKind.Football, "⚽"));
+            acts.Add(new LiveActivity("match:" + lm.Id, $"{lm.HomeTag} {lm.HomeScore}-{lm.AwayScore} {lm.AwayTag}", -1, lm.HomeArgb, Crest(lm), true, IslandKind.Football, "⚽", ScoreBugData.ForScore(lm, now - _fbPolledAt)));
         if (_s.FootballEnabled && _s.FootballPrematch && PrematchBadgeMatch() is { } pm)
         {
             double mins = (pm.StartUtc - now).TotalMinutes, win = Math.Clamp(_s.FootballPrematchMinutes, 1, 120);
-            acts.Add(new LiveActivity("pre:" + pm.Id, $"{pm.HomeTag}\u2013{pm.AwayTag} {Math.Max(1, Math.Ceiling(mins))}m", Math.Clamp(1 - mins / win, 0, 1), Leagues.Find(pm.LeagueId).Argb, Crest(pm), false, IslandKind.Football, "⚽"));
+            acts.Add(new LiveActivity("pre:" + pm.Id, $"{pm.HomeTag}\u2013{pm.AwayTag} {Math.Max(1, Math.Ceiling(mins))}m", Math.Clamp(1 - mins / win, 0, 1), Leagues.Find(pm.LeagueId).Argb, Crest(pm), false, IslandKind.Football, "⚽", ScoreBugData.ForComing(pm, $"{Math.Max(1, Math.Ceiling(mins))}m")));
         }
         bool meetingDim = false;
         if (_calendar.Configured)
@@ -757,7 +761,7 @@ public sealed partial class App : Application
         if (_s.FootballEnabled && !string.IsNullOrWhiteSpace(_s.FootballTeams)
             && AllMatches().Where(m => m.State == "pre" && m.StartUtc.ToLocalTime().Date == DateTime.Today && Football.IsFollowed(m, _s.FootballTeams)).OrderBy(m => m.StartUtc).FirstOrDefault() is { } md
             && (md.StartUtc - now).TotalMinutes > Math.Clamp(_s.FootballPrematchMinutes, 1, 120))
-            acts.Add(new LiveActivity("matchday:" + md.Id, $"{md.HomeTag}\u2013{md.AwayTag} {Formatters.Time(md.StartUtc.ToLocalTime())}", -1, Leagues.Find(md.LeagueId).Argb, Crest(md), false, IslandKind.Football, "⚽"));
+            acts.Add(new LiveActivity("matchday:" + md.Id, $"{md.HomeTag}\u2013{md.AwayTag} {Formatters.Time(md.StartUtc.ToLocalTime())}", -1, Leagues.Find(md.LeagueId).Argb, Crest(md), false, IslandKind.Football, "⚽", ScoreBugData.ForComing(md, Formatters.Time(md.StartUtc.ToLocalTime()))));
         if (_voice != null)
         {
             var talk = _voice.Speakers.FirstOrDefault();
@@ -766,6 +770,7 @@ public sealed partial class App : Application
         var (badge, bubble) = LiveActivities.Split(acts);
         bool dim = badge?.Id == "focus" ? _focusDim : badge?.Id == "meet" && meetingDim;
         bool pic = badge != null && badge.ImageKey.Length > 0;
+        _island.SetScoreBug(badge?.Bug, badge?.Bug == null ? null : () => OpenActivity(badge));
         _island.SetCompactBadge(badge == null ? null : (!pic && badge.Glyph.Length > 0 && badge.Id != "focus" ? badge.Glyph + " " : "") + badge.Text, dim);
         SetBadgeIcon(pic ? badge!.ImageKey : "");
         SetBubble(bubble);
@@ -1271,6 +1276,7 @@ public sealed partial class App : Application
         if (c.Kind == "goal" && c.Goal != null)
         {
             uint team = c.Goal.ForHome ? c.Match.HomeArgb : c.Match.AwayArgb;
+            _tray?.Motion.Goal(team);                          // a ball spins in the tray, ringed in the scorer's colour
             if (card.Match?.Tag == "mine")
             {
                 if (c.Goal.Penalty) _lights.Trigger(LightCue.Penalty, 1, LightShow.GoalColors(team));
@@ -1687,7 +1693,7 @@ public sealed partial class App : Application
             _island.ApplySettings();
             _island.SetShown(true);
             _island.SetPrivacy(false, false, "", "");
-            _island.SetCompactBadge(null); _island.SetCompactBadgeIcon(null); _island.SetBubble(null, null, null);
+            _island.SetCompactBadge(null); _island.SetCompactBadgeIcon(null); _island.SetBubble(null, null, null); _island.SetScoreBug(null, null);
             _island.SetCompactNetwork(null);
             Rest();
             // the reel's own music: 120 beats a minute, a kick on every beat and hats in between (the soundtrack is made to match)
@@ -1914,6 +1920,27 @@ public sealed partial class App : Application
         Next(); t.Start();
     }
 
+    /// <summary>Preview (<c>--widget split</c>): music beside a match as two islands, a goal after a few seconds, then back to normal.</summary>
+    private void DemoSplit()
+    {
+        if (_studio) return;
+        _studio = true;                                             // real updates wait while the preview runs
+        _mgr.Show(null, false); _island.Collapse();
+        var art = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/AppIcon.png"));
+        _island.UpdateMedia(new MediaInfo { HasSession = true, IsPlaying = true, Title = "Preview", Artist = "PC Dynamic Island", Status = "Playing",
+            Duration = TimeSpan.FromMinutes(3.5), BasePosition = TimeSpan.FromSeconds(120), SnapshotUtc = DateTime.UtcNow, Art = art, CanPlayPause = true }, force: true);
+        var match = new ScoreBugData("demo", "VIL", "SAB", "102", "21922", 0xFFFFE100, 0xFFE0338A, "2 – 1", "HT", 2, 1);
+        _island.SetBubble(null, null, null);
+        _island.SetScoreBug(match, null);
+        _island.SetCompactNetwork(new NetChip("214K", "", false));
+        var goal = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        goal.Tick += (_, _) => { goal.Stop(); _island.SetScoreBug(match with { Middle = "3 – 1", HomeScore = 3, Status = "48'" }, null); };
+        goal.Start();
+        var end = new DispatcherTimer { Interval = TimeSpan.FromSeconds(12) };
+        end.Tick += (_, _) => { end.Stop(); _studio = false; _island.SetScoreBug(null, null); _island.SetCompactNetwork(null); _island.UpdateMedia(_lastMedia ?? MediaInfo.Idle, force: true); UpdateBadge(); UpdateCompactChips(); };
+        end.Start();
+    }
+
     /// <summary>Demo: the volume circle's ring and number follow the level.</summary>
     private void DemoVolume()
     {
@@ -1941,11 +1968,13 @@ public sealed partial class App : Application
             if (slot == demo.Length)
             {
                 // a match later today: the kick-off time (the clock is the number, AM / PM its quiet unit)
+                _island.SetScoreBug(new ScoreBugData("demo-pre", "ATH", "RMA", "93", "86", 0xFFC8102E, 0xFFF5F5F5, Formatters.Time(DateTime.Today.AddHours(17.25)), ""), null);
                 _island.SetCompactBadge("ATH–RMA " + Formatters.Time(DateTime.Today.AddHours(17.25)), false);
                 SetBadgeIcon(FootballMatch.LogoUrl("86"));
                 return;
             }
             var m = demo[slot];
+            _island.SetScoreBug(ScoreBugData.ForScore(m, TimeSpan.FromMinutes(n % 3 == 2 ? 1 : 0)), null);
             _island.SetCompactBadge(LiveTicker.Text(m, TimeSpan.FromMinutes(n % 3 == 2 ? 1 : 0)), false);
             SetBadgeIcon(FootballMatch.LogoUrl(m.HomeId));
         }
@@ -2159,7 +2188,7 @@ public sealed partial class App : Application
         });
     }
 
-    private void OnDisplayChanged(object? s, EventArgs e) => UI(() => _island.Reposition());
+    private void OnDisplayChanged(object? s, EventArgs e) => UI(() => { _island.Reposition(); _tray?.Motion.Resize(); });
     private void OnPowerChanged(object? s, PowerModeChangedEventArgs e) { if (e.Mode == PowerModes.Resume) UI(() => _island.Reposition()); }
     private void OnSessionSwitch(object? s, SessionSwitchEventArgs e) { if (e.Reason == SessionSwitchReason.SessionUnlock) UI(() => _island.Reposition()); }
 

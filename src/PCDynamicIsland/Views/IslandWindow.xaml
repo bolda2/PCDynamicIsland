@@ -177,6 +177,8 @@
                             <v:RollingText x:Name="CompactBadge" FontSize="11.5" RightAlign="False" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Border>
+                        <!-- a match with no music: the TV score bug inside the island -->
+                        <v:ScoreBugView x:Name="PillBug" Height="24" Margin="1,0" VerticalAlignment="Center" Visibility="Collapsed"/>
                         <Border x:Name="BatCap" CornerRadius="9" Padding="4,0" Margin="1,0" VerticalAlignment="Center" Visibility="Collapsed">
                             <StackPanel x:Name="BatteryChipPanel" Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock x:Name="BatteryChipIcon" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12.5" Foreground="White" VerticalAlignment="Center"/>
@@ -463,6 +465,16 @@
             </Grid>
             <!-- the island as a ball (a goal) or a bell (a reminder) for a moment before the card opens -->
             <v:MorphFace x:Name="Morph" Visibility="Collapsed"/>
+            </Grid>
+        </Border>
+        <!-- two islands: while music plays, a match sits in an island of its own beside the resting one -->
+        <Border x:Name="MatchIsland" Visibility="Collapsed" Cursor="Hand" Height="34" CornerRadius="17" BorderThickness="1">
+            <Border.RenderTransform>
+                <TransformGroup><ScaleTransform x:Name="MatchScale"/><TranslateTransform x:Name="MatchMove"/></TransformGroup>
+            </Border.RenderTransform>
+            <Grid>
+                <v:ScoreBugView x:Name="MatchBug" Margin="4,2" HorizontalAlignment="Center"/>
+                <Rectangle x:Name="MatchShade" Fill="Black" Opacity="0" IsHitTestVisible="False"/>
             </Grid>
         </Border>
     </Grid>

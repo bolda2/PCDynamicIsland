@@ -18,6 +18,11 @@ public static class MarbleFinish
 
     public static readonly Brush Body = BuildBody();
 
+    /// <summary>The same slab seen a little further along, for the second island beside the first.</summary>
+    public static readonly Brush BodyBeside = Shifted(Body, -140);
+
+    private static Brush Shifted(Brush b, double x) { var c = b.CloneCurrentValue(); c.Transform = new TranslateTransform(x, 0); c.Freeze(); return c; }
+
     public static readonly Brush Rim = F(new LinearGradientBrush(new GradientStopCollection
     {
         new(Color.FromArgb(0xD8, 0xF0, 0xD9, 0x9E), 0), new(Color.FromArgb(0x78, 0xCB, 0xA6, 0x5E), 0.18), new(Color.FromArgb(0x26, 0xC9, 0xA4, 0x5C), 0.5),

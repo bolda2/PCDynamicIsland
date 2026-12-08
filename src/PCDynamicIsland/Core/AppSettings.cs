@@ -100,6 +100,7 @@ public sealed class AppSettings
     public string SettingsTheme { get; set; } = "Follow Windows";   // Settings window + tray menu: Sand, Ember, Aurora Glass, Midnight
     public int IslandSkinMode { get; set; } = 1;          // 0 classic, 1 match the settings theme, 2.. Neo-Glass, Cyber, Nord Frost, Mocha
     public bool FootballTicker { get; set; } = true;      // live scores in the resting island, taking turns between the league's live matches
+    public bool TvScore { get; set; } = true;             // a match in the resting island as a TV score bug, in its own island beside the music
     public bool SmartGlowEnabled { get; set; } = true;    // light per activity, notification flash, charging breath, download sweep
     public bool DepthEffects { get; set; } = true;        // soft shadow, glass sheen, edge light, parallax under the cursor
     public bool MatchRefreshRate { get; set; }            // up to 120 fps on fast screens while plugged in (off: a steady 60 fps, smoother for the layered island)
@@ -270,6 +271,8 @@ public sealed class AppSettings
     // Icons
     public bool ColoredWeatherIcons { get; set; } = true;
     public bool ColoredTrayIcon { get; set; } = true;
+    public int TrayIconStyle { get; set; }                     // 0 the little island, 1 a marble gem, 2 a gold ring
+    public bool TrayAnimation { get; set; } = true;
     public List<string> FavoriteColors { get; set; } = new();   // "#RRGGBB", max 12
     // Gaming
     public bool HideInFullscreen { get; set; } = true;
