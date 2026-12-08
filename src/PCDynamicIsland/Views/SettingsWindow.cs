@@ -663,6 +663,7 @@ public sealed class SettingsWindow : Window
         Slider("Countdown starts before kick-off", 5, 60, 5, () => _s.FootballPrematchMinutes, v => _s.FootballPrematchMinutes = (int)Math.Round(v), "{0:0} min");
         Toggle("Scorer photo on goal cards (Wikipedia, else the shirt with their number)", () => _s.FootballPhotos, v => _s.FootballPhotos = v);
         Toggle("Full-time stats (the full-time card turns over to possession, shots, corners and fouls)", () => _s.MatchStatsFlip, v => _s.MatchStatsFlip = v);
+        Toggle("Goal drawing (the goal drawn on a pitch pass by pass, from where the move began to where the ball hit the net; it follows a few seconds after the goal)", () => _s.GoalDrawing, v => _s.GoalDrawing = v);
         Toggle("My team's centre (position, form, next matches, headlines; a match-day card two hours before kick-off; tray > Widgets > My team)", () => _s.TeamCenter, v => _s.TeamCenter = v);
         Toggle("Live scores in the resting island (your match and the other live matches of the league take turns; the minute ticks)", () => _s.FootballTicker, v => _s.FootballTicker = v);
         Group("Competitions I follow");

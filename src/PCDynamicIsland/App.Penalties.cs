@@ -31,7 +31,7 @@ public sealed partial class App
                 if (bu.Count == 0) continue;
                 _buildUps[card.Key] = bu;
                 if (_buildUps.Count > 20) _buildUps.Remove(_buildUps.Keys.First());
-                var upd = card with { Match = card.Match with { Plays = bu } };
+                var upd = WithBuildUp(Latest(card));
                 if (_island.ShowingKey == card.Key) _island.RefreshWidget(upd); else _mgr.Refresh(upd);
                 return;
             }
@@ -39,9 +39,12 @@ public sealed partial class App
         catch (Exception ex) { Logger.Info("Goal build-up: " + ex.GetType().Name); }
     }
 
-    /// <summary>A refreshed goal card (the scorer filled in) keeps its build-up.</summary>
-    private IslandRequest WithBuildUp(IslandRequest card) =>
-        card.Match != null && _buildUps.TryGetValue(card.Key, out var bu) ? card with { Match = card.Match with { Plays = bu } } : card;
+    /// <summary>A refreshed goal card (the scorer filled in) keeps its build-up and its drawing.</summary>
+    private IslandRequest WithBuildUp(IslandRequest card)
+    {
+        if (card.Match != null && _buildUps.TryGetValue(card.Key, out var bu)) card = card with { Match = card.Match with { Plays = bu } };
+        return _moves.TryGetValue(card.Key, out var move) ? MoreCards.WithMove(card, move) : card;
+    }
 
     /// <summary>A shootout started: its card comes up and follows every kick until it's decided.</summary>
     private void StartShootout(FootballMatch m)

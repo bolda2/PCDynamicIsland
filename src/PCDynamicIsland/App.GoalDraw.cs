@@ -1,0 +1,112 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using PCDynamicIsland.Core;
+
+namespace PCDynamicIsland;
+
+/// <summary>The goal drawn pass by pass on its card, and the match's shot map.</summary>
+public sealed partial class App
+{
+    private readonly Dictionary<string, GoalMove> _moves = new();
+    private readonly Dictionary<string, IslandRequest> _filled = new();      // goal cards whose scorer was filled in after they were shown
+
+    /// <summary>The newest version of a goal card: later additions build on it, so a name that came in afterwards stays.</summary>
+    private IslandRequest Latest(IslandRequest card) => _filled.TryGetValue(card.Key, out var f) ? f : card;
+
+    /// <summary>A new goal at this score (one VAR took away can be scored again): nothing of the old one carries over.</summary>
+    private void ForgetGoal(string key) { _filled.Remove(key); _buildUps.Remove(key); _moves.Remove(key); }
+
+    /// <summary>ESPN's play-by-play catches up some seconds after a goal: it is read a few times over about a minute. The drawing joins the
+    /// goal card (which then stays long enough to watch it), or brings the goal back as a short replay if the card has gone.</summary>
+    private async Task AddGoalMoveAsync(IslandRequest card, FootballMatch m, GoalInfo g)
+    {
+        if (!_s.GoalDrawing || card.Match == null) return;
+        try
+        {
+            foreach (int wait in new[] { 4, 8, 10, 12, 15, 20 })
+            {
+                await Task.Delay(TimeSpan.FromSeconds(wait));
+                var plays = await _football.RecentPlaysAsync(m.LeagueId, m.Id);
+                var now = Fresh(m);
+                if (g.ForHome ? now.HomeScore < m.HomeScore : now.AwayScore < m.AwayScore) return;     // VAR took the goal away
+                if (plays == null || GoalMoves.Parse(plays, m, g) is not { } move) continue;
+                AttachDrawing(card, move);
+                return;
+            }
+        }
+        catch (Exception ex) { Logger.Info("Goal drawing: " + ex.GetType().Name); }
+    }
+
+    /// <summary>The drawing joins the card on show (which stays long enough to watch it), or the one still waiting its turn; if the card has
+    /// already gone, the goal comes back as a replay.</summary>
+    private void AttachDrawing(IslandRequest card, GoalMove move)
+    {
+        _moves[card.Key] = move;
+        if (_moves.Count > 20) _moves.Remove(_moves.Keys.First());
+        var upd = MoreCards.WithMove(WithBuildUp(Latest(card)), move);
+        if (_island.ShowingKey == card.Key)
+        {
+            _island.RefreshWidget(upd);
+            _mgr.KeepOpen(upd, GoalMoves.Seconds(move) + 5);
+        }
+        else if (!_mgr.UpdateWaiting(upd)) _mgr.Submit(MoreCards.GoalReplay(upd, move));
+    }
+
+    /// <summary>Every shot of the match so far, where it was taken.</summary>
+    private async Task ShowShotMapAsync(FootballMatch m)
+    {
+        try
+        {
+            var json = await _football.SummaryJsonAsync(m.LeagueId, m.Id);
+            var shots = json != null ? GoalMoves.ParseShots(json, m) : new List<ShotDot>();
+            _mgr.Show(shots.Count > 0 ? MoreCards.ShotMap(Fresh(m), shots)
+                : new IslandRequest(IslandKind.Football, 2, "shots:none:" + m.Id, 6, "Shot map", "No shot positions for this match yet", Glyph: "⚽"), true);
+        }
+        catch (Exception ex) { Logger.Info("Shot map: " + ex.GetType().Name); }
+    }
+
+    private static FootballMatch DemoMatch(int home, int away, string state, string clock) =>
+        new("demo-goal", "eng.1", "Everton", "EVE", 0xFF1F4DB8, home, "Fulham", "FUL", 0xFFF5F5F5, away, state, state == "in" ? "STATUS_IN_PROGRESS" : "STATUS_FULL_TIME",
+            clock, "", DateTime.UtcNow, Array.Empty<GoalInfo>(), Array.Empty<CardInfo>(), "368", "370");
+
+    /// <summary>Terminal preview (<c>--widget goal-draw</c>): a goal card, then a few seconds later the nine-pass move behind it is drawn,
+    /// the same way it happens in a live match.</summary>
+    private async void DemoGoalDraw()
+    {
+        static MoveStep Pass(double x1, double y1, double x2, double y2, string who) => new(MoveKind.Pass, x1, y1, x2, y2, who);
+        static MoveStep Run(double x1, double y1, double x2, double y2, string who) => new(MoveKind.Carry, x1, y1, x2, y2, who);
+        var steps = new[]
+        {
+            Pass(52.1, 9.5, 53.1, 25.9, "Kevin"), Pass(52.5, 25.9, 36.7, 14.4, "Hugo Larsson"), Pass(37.1, 14.2, 38.1, 33.6, "David Affengruber"),
+            Pass(38, 33.9, 45.1, 64.4, "Sander Berge"), Pass(45.4, 65.6, 53.3, 82, "Shea Charles"), Run(53.3, 82, 65.3, 86.5, "Calvin Bassey"),
+            Pass(65.3, 86.5, 76.2, 95.5, "Calvin Bassey"), Pass(76.5, 95.5, 80.3, 74.4, "Antonee Robinson"), Run(80.3, 74.4, 81.5, 68.3, "César Palacios"),
+            Pass(81.5, 68.3, 86.8, 43.9, "César Palacios"), Pass(86.9, 43.3, 89.1, 49.4, "Rodrigo Muniz"), Run(89.1, 49.4, 93.6, 51, "Hugo Larsson"),
+            new MoveStep(MoveKind.Goal, 93.6, 51, 100, 48.4, "Hugo Larsson"),
+        };
+        var move = new GoalMove(steps, 47.2, NetHeight.Low, 9, "Hugo Larsson", "Rodrigo Muniz", false, false);
+        var card = MoreCards.Goal(DemoMatch(1, 1, "in", "22'"), new GoalInfo("Hugo Larsson", "22'", false, false, false));
+        ForgetGoal(card.Key);
+        _mgr.Show(card, false);
+        await Task.Delay(4000);
+        if (_island.ShowingKey == card.Key) AttachDrawing(card, move);
+    }
+
+    /// <summary>Terminal preview (<c>--widget shot-map</c>).</summary>
+    private void DemoShotMap()
+    {
+        var rnd = new Random(7);
+        var shots = new List<ShotDot>
+        {
+            new(true, ShotOutcome.Goal, 97.3, 49, 19, "Barry"), new(false, ShotOutcome.Goal, 93.6, 51, 22, "Larsson"),
+            new(true, ShotOutcome.Goal, 95.9, 50.7, 68, "Dewsbury-Hall"), new(false, ShotOutcome.Goal, 95.8, 52.4, 82, "Tete"),
+        };
+        for (int i = 0; i < 22; i++)
+        {
+            var outcome = (i % 5) switch { 0 => ShotOutcome.Saved, 1 => ShotOutcome.Missed, 2 => ShotOutcome.Blocked, 3 => ShotOutcome.Missed, _ => ShotOutcome.Saved };
+            shots.Add(new ShotDot(i % 7 < 4, i == 11 ? ShotOutcome.Woodwork : outcome, 70 + rnd.NextDouble() * 25, 22 + rnd.NextDouble() * 56, 3 + i * 4, ""));
+        }
+        _mgr.Show(MoreCards.ShotMap(DemoMatch(2, 2, "post", "FT"), shots), false);
+    }
+}

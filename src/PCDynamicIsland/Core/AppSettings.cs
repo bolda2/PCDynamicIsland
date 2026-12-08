@@ -100,6 +100,7 @@ public sealed class AppSettings
     public bool DropIn { get; set; } = true;              // a notification's icon drops into the island before it opens
     public bool HeadphonesCard { get; set; } = true;      // connect animation + battery when Bluetooth headphones connect
     public bool MatchStatsFlip { get; set; } = true;      // full-time card turns over to the match stats
+    public bool GoalDrawing { get; set; } = true;         // the goal drawn pass by pass on a pitch under the goal card
     public bool SoundCues { get; set; } = true;           // the island's own short sounds (goal, reminder, timer, download, welcome back)
     public int SoundVolume { get; set; } = 60;
     public int QuietHoursStart { get; set; } = 23;        // at night only timers and reminders make a sound (quietly)

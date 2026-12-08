@@ -52,6 +52,7 @@ public sealed class AwayDigest
             if (i >= 0) _apps[i] = (app, _apps[i].Count + 1, last); else _apps.Add((app, 1, last));
             return;
         }
+        if (r.Match is { Kind: MatchViewKind.Goal, Tag: "replay" }) return;     // a goal's replay is not another goal
         if (r.Match is { Kind: MatchViewKind.Goal }) { Football(MissedRecap.Line(r)); return; }
         if (r.Match is { Kind: MatchViewKind.Update, Tag: "fulltime" } u && u.Match is { } m) { Football($"🏁 FT {m.HomeTag} {m.HomeScore}-{m.AwayScore} {m.AwayTag}"); return; }
         if (r.Kind == IslandKind.Shelf && r.Key.StartsWith("dl:", StringComparison.Ordinal)) { _downloads++; Other("📥 " + r.Title); return; }

@@ -47,7 +47,7 @@ public static class OpenEffects
     {
         IslandKind.Track => OpenEffect.Ripple,
         IslandKind.Notification or IslandKind.Device or IslandKind.Calendar or IslandKind.Timer => OpenEffect.Pulse,
-        IslandKind.Football when r.Match?.Kind == MatchViewKind.Goal => OpenEffect.Burst,
+        IslandKind.Football when r.Match is { Kind: MatchViewKind.Goal, Tag: not "replay" } => OpenEffect.Burst,
         IslandKind.Discord => OpenEffect.Ripple,
         _ => OpenEffect.None,
     };

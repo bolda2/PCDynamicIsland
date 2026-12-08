@@ -10,22 +10,37 @@ namespace PCDynamicIsland.Views;
 public sealed partial class MatchBoard
 {
     private int _kicksSeen;
-    private double _kickAt = -1, _buildAt = -1;
-    private bool _hadBuildUp;
+    private double _kickAt = -1, _buildAt = -1, _moveAt = -1, _panelAt = -1;
+    private bool _hadBuildUp, _hadMove;
 
-    /// <summary>Called from Set: a new kick or the build-up arriving gets its own little entrance.</summary>
-    private void NoteArrivals(MatchView? v, bool fresh)
+    /// <summary>Seconds from the last <see cref="Set"/> until the drawn ball hits the net, when that call brought a new drawing; -1 otherwise.</summary>
+    public double DrawingLandsIn { get; private set; } = -1;
+
+    /// <summary>Called from Set: a new kick, the build-up or the goal's drawing arriving gets its own little entrance. With the animations
+    /// reduced there is no entrance: whatever arrives is simply there.</summary>
+    private void NoteArrivals(MatchView? v, bool fresh, bool reduced)
     {
-        if (fresh) { _kicksSeen = 0; _kickAt = -1; _buildAt = -1; _hadBuildUp = false; }
+        if (fresh) { _kicksSeen = 0; _kickAt = -1; _buildAt = -1; _hadBuildUp = false; _moveAt = _panelAt = -1; _hadMove = false; }
+        DrawingLandsIn = -1;
+        bool move = v?.Kind == MatchViewKind.Goal && v.Move != null;
+        if (move && !_hadMove)
+        {
+            // a new card draws once the GOAL banner has gone; data arriving later draws at once; a replay starts right away
+            _moveAt = reduced ? 0 : v!.Tag == "replay" ? 0.6 : fresh ? 2.6 : Math.Max(_t + 0.35, 2.6);
+            _panelAt = reduced ? 0 : v!.Tag == "replay" ? 0.1 : fresh ? 1.4 : Math.Max(_t, 1.4);
+            if (!reduced) DrawingLandsIn = _moveAt - _t + v!.Move!.Steps.Sum(s => GoalMoves.StepSeconds(s.Kind));
+        }
+        _hadMove = move;
         int kicks = v?.Kicks?.Count ?? 0;
-        if (kicks > _kicksSeen && !fresh) _kickAt = _t;
+        if (kicks > _kicksSeen && !fresh) _kickAt = reduced ? -1 : _t;
         _kicksSeen = kicks;
         bool build = v?.Kind == MatchViewKind.Goal && v.Plays is { Count: > 0 };
-        if (build && !_hadBuildUp) _buildAt = fresh ? 1.0 : _t;
+        if (build && !_hadBuildUp) _buildAt = reduced ? 0 : fresh ? 1.0 : _t;
         _hadBuildUp = build;
     }
 
-    private bool ArrivalMoving => (_kickAt >= 0 && _t - _kickAt < 0.9) || (_buildAt >= 0 && _t - _buildAt < 1.3);
+    private bool ArrivalMoving => (_kickAt >= 0 && _t - _kickAt < 0.9) || (_buildAt >= 0 && _t - _buildAt < 1.3)
+        || (_moveAt >= 0 && _v?.Move is { } mv && _t < _moveAt + GoalMoves.Seconds(mv) + 0.4);
 
     private void DrawShootout(DrawingContext dc, MatchView v, double w)
     {

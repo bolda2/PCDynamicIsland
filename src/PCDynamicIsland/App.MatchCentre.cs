@@ -41,7 +41,7 @@ public sealed partial class App
         return MoreCards.MatchCentre(m, plays, async () =>
         {
             var st = await _football.StatsAsync(m.LeagueId, m.Id);
-            if (st.Count > 0) _mgr.Show(MoreCards.LiveStats(Fresh(m), st), true);
+            if (st.Count > 0) _mgr.Show(MoreCards.LiveStats(Fresh(m), st, () => _ = ShowShotMapAsync(Fresh(m))), true);
         });
     }
 
@@ -86,13 +86,17 @@ public sealed partial class App
         {
             var json = await _football.SummaryJsonAsync(m.LeagueId, m.Id).WaitAsync(TimeSpan.FromSeconds(6));
             StarPlayer? star = null;
+            var shots = new List<ShotDot>();
             if (json != null)
             {
                 if (_s.MatchStatsFlip && Football.ParseStats(json) is { Count: > 0 } stats) card = MoreCards.WithStats(card, stats);
                 star = MatchCentre.Star(MatchCentre.ParseCommentary(json, m));
+                shots = GoalMoves.ParseShots(json, m);
             }
             string url = MatchCentre.HighlightsUrl(m);
-            return MoreCards.WithSummary(card, star, () => OpenUrl(url));
+            card = MoreCards.WithSummary(card, star, () => OpenUrl(url));
+            // the second button: every shot of the match where it was taken
+            return shots.Count == 0 ? card : card with { Action2 = "Shot map", OnAction2 = () => _mgr.Show(MoreCards.ShotMap(m, shots), true) };
         }
         catch (Exception ex) { Logger.Info("Full-time summary: " + ex.GetType().Name); return MoreCards.WithSummary(card, null, () => OpenUrl(MatchCentre.HighlightsUrl(m))); }
     }

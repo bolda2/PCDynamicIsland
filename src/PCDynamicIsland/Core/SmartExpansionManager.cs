@@ -160,6 +160,25 @@ public sealed class SmartExpansionManager
         return true;
     }
 
+    /// <summary>A card still waiting its turn (queued, or held back while you type) takes the newer version; false when none waits.</summary>
+    public bool UpdateWaiting(IslandRequest r)
+    {
+        int i = _queue.FindIndex(q => q.R.Key == r.Key);
+        if (i >= 0) { _queue[i] = (r, _queue[i].At); return true; }
+        i = _deferred.FindIndex(q => q.R.Key == r.Key);
+        if (i >= 0) { _deferred[i] = (r, _deferred[i].At); return true; }
+        return false;
+    }
+
+    /// <summary>Something worth watching joined the card on show (a goal's drawing): it stays at least this long from now.</summary>
+    public bool KeepOpen(IslandRequest r, double seconds)
+    {
+        if (_active == null || _active.Key != r.Key) return false;
+        _active = r with { Seconds = seconds };
+        Arm(seconds);
+        return true;
+    }
+
     /// <summary>Deferred cards come out as soon as you pause typing (or after 25 s at most), the newest first.</summary>
     internal void ReleaseDeferred(bool force)
     {

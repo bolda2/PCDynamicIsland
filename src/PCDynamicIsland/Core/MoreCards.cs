@@ -118,12 +118,35 @@ public static class MoreCards
     }
 
     /// <summary>Live stats of a match in play (opened from my team's card): the score bug and the stats right away.</summary>
-    public static IslandRequest LiveStats(FootballMatch m, IReadOnlyList<MatchStat> stats)
+    public static IslandRequest LiveStats(FootballMatch m, IReadOnlyList<MatchStat> stats, Action? shots = null)
     {
         var lg = Leagues.Find(m.LeagueId);
         return new IslandRequest(IslandKind.Football, 2, $"stats:{m.Id}:{m.HomeScore}-{m.AwayScore}:{DateTime.UtcNow.Ticks}", 14, m.ScoreLine, $"Live stats · {lg.Name}",
-            Glyph: "⚽", Fx: MatchFx(m, FxKind.Football),
+            Glyph: "⚽", Fx: MatchFx(m, FxKind.Football), Action1: shots != null ? "Shot map" : "", OnAction1: shots,
             Match: new MatchView(MatchViewKind.Update, lg, m, new[] { m }, "LIVE STATS", $"{m.Home} v {m.Away}", Tag: "stats", Stats: stats));
+    }
+
+    /// <summary>The goal card with the move drawn under it; it stays long enough to watch.</summary>
+    public static IslandRequest WithMove(IslandRequest card, GoalMove move) =>
+        card.Match is not { Kind: MatchViewKind.Goal } v ? card
+            : card with { Seconds = Math.Max(card.Seconds, Core.GoalMoves.Seconds(move) + 8), Match = v with { Move = move } };
+
+    /// <summary>The play-by-play arrived after the goal card had gone: the goal comes back as a short replay, just the drawing (no second
+    /// celebration, no sound).</summary>
+    public static IslandRequest GoalReplay(IslandRequest card, GoalMove move)
+    {
+        var c = WithMove(card, move);
+        if (c.Match is not { } v) return c;
+        return c with { Key = "replay:" + card.Key, Priority = 2, Seconds = Core.GoalMoves.Seconds(move) + 7, Title = $"Goal replay · {move.Scorer}", Match = v with { Tag = "replay" } };
+    }
+
+    /// <summary>Every shot of the match where it was taken, both sides.</summary>
+    public static IslandRequest ShotMap(FootballMatch m, IReadOnlyList<ShotDot> shots)
+    {
+        var lg = Leagues.Find(m.LeagueId);
+        return new IslandRequest(IslandKind.Football, 2, $"shots:{m.Id}:{shots.Count}", 20, m.ScoreLine, $"Shot map · {lg.Name}", Glyph: "⚽",
+            Fx: MatchFx(m, FxKind.Football),
+            Match: new MatchView(MatchViewKind.ShotMap, lg, m, new[] { m }, "SHOT MAP", $"{m.Home} v {m.Away}", Shots: shots));
     }
 
     /// <summary>

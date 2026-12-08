@@ -541,6 +541,8 @@ public sealed partial class App : Application
             case "discord": _mgr.Show(BuildCard(IslandKind.Discord), true); break;
             case "note": OpenQuickInput(); break;
             case "table": _mgr.Show(BuildCard(IslandKind.Football), true); ShowTable(); break;
+            case "goal-draw": DemoGoalDraw(); break;
+            case "shot-map": DemoShotMap(); break;
             case "notes": OpenNotes(); break;
             case "look-next": _lookBump++; UpdateLook(true); break;
             case var c when c.StartsWith("timer-", StringComparison.Ordinal):
@@ -1187,6 +1189,7 @@ public sealed partial class App : Application
             var upd = MoreCards.Goal(c.Match, c.Goal);
             if (upd.Match != null && Football.IsFollowed(c.Goal.ForHome ? c.Match with { Away = "", AwayTag = "" } : c.Match with { Home = "", HomeTag = "" }, _s.FootballTeams))
                 upd = upd with { Match = upd.Match with { Tag = "mine" } };
+            _filled[upd.Key] = upd;
             _mgr.Refresh(WithBuildUp(upd));
             return;
         }
@@ -1251,8 +1254,9 @@ public sealed partial class App : Application
             else if (_s.RgbNotifications) _lights.Trigger(LightCue.Notice, Rgb.FromArgb(team));
         }
         Play(c.Kind == "goal" ? Cue.Goal : c.Kind is "kickoff" or "fulltime" ? Cue.Whistle : Cue.Pop);
+        if (c.Kind == "goal") ForgetGoal(card.Key);
         _mgr.Submit(card);
-        if (c.Kind == "goal" && c.Goal != null) _ = AddBuildUpAsync(card, c.Match, c.Goal);
+        if (c.Kind == "goal" && c.Goal != null) { _ = AddBuildUpAsync(card, c.Match, c.Goal); _ = AddGoalMoveAsync(card, c.Match, c.Goal); }
         UpdateBadge();
     }
 
@@ -1594,7 +1598,7 @@ public sealed partial class App : Application
             OnAction1: live != null ? async () =>
             {
                 var st = await _football.StatsAsync(live.LeagueId, live.Id);
-                if (st.Count > 0) _mgr.Show(MoreCards.LiveStats(live, st), true);
+                if (st.Count > 0) _mgr.Show(MoreCards.LiveStats(live, st, () => _ = ShowShotMapAsync(live)), true);
             } : () => AddSeasonToCalendar(t));
         if (announce) _mgr.Submit(card); else _mgr.Show(card, true);
     }

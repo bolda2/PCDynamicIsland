@@ -255,6 +255,18 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.18 — the goal drawn in front of you, and a shot map
+
+- **Goal drawing** (Settings > Football, on by default): a few seconds after a goal, a pitch opens under the goal card and the move is drawn
+  pass by pass from where it really began: passes as lines, runs dashed, crosses curved, the shot in gold, the players' names beside them,
+  and the ball into the part of the net it hit (a small goal shows how high). Under it, how it came about ("9 passes · assist Muniz",
+  "From a corner", "Penalty"), and the veins light up once more in the scorer's colour as the drawn ball goes in. If the play-by-play only
+  arrives after the card has gone, the goal comes back as a short silent replay. The positions are ESPN's play-by-play; leagues it covers
+  without them just show the goal card.
+- **Shot map**: every shot of both sides where it was taken (goals, saves, blocks, misses, the woodwork). It is the second button on the
+  full-time card, and *Shot map* on the live stats card.
+- Preview from a terminal: `PCDynamicIsland.exe --widget goal-draw` and `--widget shot-map`.
+
 ## v1.17 — gold numbers, veins that light up
 
 - **Gold numbers** (Settings > Appearance, on by default, on black marble): the highlighted numbers (clocks, minutes, percentages, speeds,

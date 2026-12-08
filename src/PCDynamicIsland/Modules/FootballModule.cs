@@ -201,6 +201,32 @@ public sealed class FootballModule : IIslandModule
         catch (Exception ex) { Logger.Info($"Team schedule {leagueId}/{teamId}: {ex.GetType().Name}"); return new List<TeamFixture>(); }
     }
 
+    /// <summary>The last stretch of a match's play-by-play (every pass, cross and shot with its place on the pitch): its two newest pages,
+    /// oldest first; null when unreachable.</summary>
+    public async Task<List<System.Text.Json.JsonElement>?> RecentPlaysAsync(string leagueId, string eventId)
+    {
+        if (!eventId.All(char.IsDigit) || eventId.Length == 0) return null;
+        string url = $"https://sports.core.api.espn.com/v2/sports/soccer/leagues/{Uri.EscapeDataString(leagueId)}/events/{eventId}/competitions/{eventId}/plays";
+        try
+        {
+            const int size = 200;
+            int count;
+            using (var head = System.Text.Json.JsonDocument.Parse(await Http.GetStringAsync(url + "?limit=1")))
+                count = head.RootElement.TryGetProperty("count", out var c) && c.TryGetInt32(out int n) ? n : 0;
+            if (count == 0) return null;
+            int lastPage = (count + size - 1) / size;
+            var res = new List<System.Text.Json.JsonElement>();
+            for (int page = Math.Max(1, lastPage - 1); page <= lastPage; page++)
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(await Http.GetStringAsync($"{url}?limit={size}&page={page}"));
+                if (doc.RootElement.TryGetProperty("items", out var items) && items.ValueKind == System.Text.Json.JsonValueKind.Array)
+                    res.AddRange(items.EnumerateArray().Select(e => e.Clone()));
+            }
+            return res;
+        }
+        catch (Exception ex) { Logger.Info($"Play-by-play {leagueId}/{eventId}: {ex.GetType().Name}"); return null; }
+    }
+
     /// <summary>The raw match summary (form, headlines, stats), or null.</summary>
     public async Task<string?> SummaryJsonAsync(string leagueId, string eventId)
     {

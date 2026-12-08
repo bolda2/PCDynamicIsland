@@ -126,7 +126,7 @@ public sealed partial class MatchBoard : FrameworkElement
         string key = v == null ? "" : $"{v.Kind}|{v.Tag}|{v.Match?.Id}|{v.Match?.HomeScore}-{v.Match?.AwayScore}|{v.League.Id}|{v.Rows.Count}|{v.Match?.HomeId}|{v.Match?.AwayId}|{v.Table?.Count}";
         bool fresh = key != _key;
         if (fresh) { _key = key; _t = 0; _photo = null; _photoAt = -1; _homeLogo = _awayLogo = null; _texts.Clear(); _confetti = null; }
-        NoteArrivals(v, fresh);
+        NoteArrivals(v, fresh, reduced);
         // the scorer filled in on a goal already on show: same timeline, new face
         if (v?.Goal?.Scorer != _v?.Goal?.Scorer && _photo != null && v?.Kind == MatchViewKind.Goal) { _photo = null; _photoAt = -1; }
         _v = v; _expanded = expanded; _reduced = reduced;
@@ -186,7 +186,7 @@ public sealed partial class MatchBoard : FrameworkElement
     }
 
     /// <summary>How long the card's own motion lasts (full frame rate until then).</summary>
-    private double IntroEnd => _v == null ? 0 : _v.Kind == MatchViewKind.Goal ? 4.9 : _v.Kind == MatchViewKind.Live ? 1.8 : MatchViewLayout.HasStats(_v) ? MatchViewLayout.FlipAt(_v) + 1.8 : 3.4;
+    private double IntroEnd => _v == null ? 0 : _v.Kind == MatchViewKind.Goal ? 4.9 : _v.Kind == MatchViewKind.ShotMap ? 1.2 + (_v.Shots?.Count ?? 0) * 0.05 : _v.Kind == MatchViewKind.Live ? 1.8 : MatchViewLayout.HasStats(_v) ? MatchViewLayout.FlipAt(_v) + 1.8 : 3.4;
     private List<Confetti.Piece>? _confetti;
 
     private bool NeedsPulse => _v != null && (_v.Match is { Live: true } || _v.Rows.Any(r => r.Live) || (_v.Table?.Any(r => r.Live) ?? false));
@@ -267,6 +267,7 @@ public sealed partial class MatchBoard : FrameworkElement
             case MatchViewKind.Table: DrawTable(dc, v, w); break;
             case MatchViewKind.Live: DrawLive(dc, v, w); break;
             case MatchViewKind.Shootout: DrawShootout(dc, v, w); break;
+            case MatchViewKind.ShotMap: DrawShotMap(dc, v, w); break;
             default: DrawBoard(dc, v, w); break;
         }
     }
@@ -410,6 +411,15 @@ public sealed partial class MatchBoard : FrameworkElement
 
     private void DrawGoal(DrawingContext dc, MatchView v, double w)
     {
+        // a replay (the play-by-play came after the card had gone): the celebration is over already, only the drawing plays
+        double clock = _t;
+        if (v.Tag == "replay") _t = clock + 6;
+        try { DrawGoalCard(dc, v, w, clock); }
+        finally { _t = clock; }
+    }
+
+    private void DrawGoalCard(DrawingContext dc, MatchView v, double w, double clock)
+    {
         var m = v.Match!; var g = v.Goal;
         bool home = g?.ForHome ?? true;
         uint teamC = home ? m.HomeArgb : m.AwayArgb;
@@ -522,8 +532,9 @@ public sealed partial class MatchBoard : FrameworkElement
             dc.Pop();
         }
 
-        // how it came about: the moments before the goal, once the commentary has them
-        DrawBuildUp(dc, v, m, w);
+        // how it came about: the goal drawn pass by pass once the play-by-play has it, else the moments before it in words
+        if (v.Move != null) { double shifted = _t; _t = clock; DrawMove(dc, v, m, w); _t = shifted; }
+        else DrawBuildUp(dc, v, m, w);
 
         // the crest: out of the score bug, spinning to the centre, then on to the scorer's badge
         if (crest == null) return;

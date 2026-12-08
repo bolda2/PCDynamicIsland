@@ -1,0 +1,215 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace PCDynamicIsland.Core;
+
+public enum MoveKind { Pass, Cross, Carry, Shot, Goal }
+
+/// <summary>One action of the move that led to a goal, in the scoring side's frame: x runs toward the goal it attacks (100 = goal line),
+/// y across the pitch (0 = the attackers' right touchline, 100 = their left).</summary>
+public sealed record MoveStep(MoveKind Kind, double X1, double Y1, double X2, double Y2, string Player);
+
+public enum NetHeight { Low, Mid, High }
+
+/// <summary>The move behind a goal: its actions oldest first (passes, crosses, runs, rebounds, then the goal), where the ball crossed the
+/// line (<paramref name="GoalY"/>, between the posts at about 44.6 and 55.4) and how high.</summary>
+public sealed record GoalMove(IReadOnlyList<MoveStep> Steps, double GoalY, NetHeight Height, int Passes, string Scorer, string Assist, bool Penalty, bool OwnGoal);
+
+/// <summary>A shot of the match for the shot map: whose, how it ended, from where (the shooter's own frame), when and who.</summary>
+public enum ShotOutcome { Goal, Saved, Blocked, Missed, Woodwork }
+
+public sealed record ShotDot(bool Home, ShotOutcome Outcome, double X, double Y, double Minute, string Player);
+
+/// <summary>
+/// Reads ESPN's play-by-play (every pass, cross and shot with its place on the pitch) back from a goal to where the move began, and the
+/// match summary's commentary into every shot for the shot map. Pure logic.
+/// </summary>
+public static class GoalMoves
+{
+    public const double PostRight = 44.6, PostLeft = 55.4;          // the goal posts across the pitch (in the attackers' frame)
+    private const int MaxSteps = 10;
+
+    private static readonly string[] Stoppages =
+    {
+        "out", "foul", "offside", "offside-pass", "end-regular-time", "halftime", "kickoff", "start-2nd-half", "substitution",
+        "start-delay", "end-delay", "yellow-card", "red-card", "drop-of-ball", "end-extra-time", "var"
+    };
+
+    /// <summary>The move behind <paramref name="goal"/>, or null while the play-by-play hasn't got the goal yet.</summary>
+    public static GoalMove? Parse(IReadOnlyList<JsonElement> plays, FootballMatch m, GoalInfo goal)
+    {
+        string side = goal.ForHome ? m.HomeId : m.AwayId;
+        double minute = MatchViewLayout.MinuteOf(goal.Minute);
+        int gi = -1;
+        for (int i = plays.Count - 1; i >= 0; i--)
+        {
+            var p = plays[i];
+            if (!Bool(p, "scoringPlay") || Bool(p, "shootout")) continue;
+            double at = MatchViewLayout.MinuteOf(Clock(p));
+            if (minute >= 0 && at >= 0 && Math.Abs(at - minute) > 2) continue;
+            bool own = Bool(p, "ownGoal");
+            if (!own && side.Length > 0 && TeamId(p) != side) continue;
+            gi = i; break;
+        }
+        if (gi < 0) return null;
+
+        var g = plays[gi];
+        bool ownGoal = Bool(g, "ownGoal") || goal.OwnGoal;
+        string team = ownGoal ? side : TeamId(g);
+        if (Num(g, "fieldPositionX") is not { } gx || Num(g, "fieldPositionY") is not { } gy0) return null;
+        double goalY = Num(g, "goalPositionY") ?? Num(g, "fieldPosition2Y") ?? 50;
+        double sx = gx, sy = gy0;
+        // an own goal is recorded in the defender's frame: turn it round so it goes into the same goal as the rest of the move
+        if (ownGoal && sx < 50) { sx = 100 - sx; sy = 100 - sy; goalY = 100 - goalY; }
+        string text = Str(g, "text");
+        string scorer = goal.Scorer.Length > 0 ? goal.Scorer : NameOf(g);
+        var assist = Regex.Match(text, @"Assisted by ([^.]+?)(?: with | following |\.)");
+        bool penalty = Bool(g, "penaltyKick") || TypeOf(g).StartsWith("penalty", StringComparison.Ordinal) || goal.Penalty;
+        var height = HeightOf(text);
+
+        var shot = new MoveStep(MoveKind.Goal, sx, sy, 100, Math.Clamp(goalY, PostRight, PostLeft), scorer);
+        if (penalty)
+            return new GoalMove(new[] { shot with { X1 = 88.5, Y1 = 50 } }, goalY, height, 0, scorer, "", true, ownGoal);
+
+        var back = new List<MoveStep>();                              // newest first while walking back
+        DateTimeOffset? last = Time(g);
+        for (int j = gi - 1; j >= 0 && j >= gi - 60 && back.Count < MaxSteps; j--)
+        {
+            var p = plays[j];
+            string type = TypeOf(p);
+            if (Stoppages.Contains(type)) break;
+            bool same = TeamId(p) == team;
+            if (!same)
+            {
+                // the other side had the ball: the move starts after that (a save, a header duel or a clearance doesn't end it)
+                if (type is "pass" or "cross" or "goal-kick" or "throw-in" or "free-kick" or "claim" or "interception") break;
+                continue;
+            }
+            var at = Time(p);
+            bool line = type is "pass" or "cross" or "free-kick" or "throw-in" or "goal-kick" || type.StartsWith("shot-", StringComparison.Ordinal);
+            if (line && last is { } l && at is { } t && (l - t).TotalSeconds > 25) break;    // a pause: a different phase of play
+            if (line && Num(p, "fieldPositionX") is { } x1 && Num(p, "fieldPositionY") is { } y1 && Num(p, "fieldPosition2X") is { } x2 && Num(p, "fieldPosition2Y") is { } y2)
+            {
+                var kind = type == "cross" ? MoveKind.Cross : type.StartsWith("shot-", StringComparison.Ordinal) ? MoveKind.Shot : MoveKind.Pass;
+                back.Add(new MoveStep(kind, x1, y1, x2, y2, NameOf(p)));
+                if (at is { } tm) last = tm;
+            }
+            // a set piece or winning the ball back is where the move began
+            if (type is "corner-awarded" or "free-kick" or "throw-in" or "goal-kick" or "tackle" or "interception") break;
+        }
+        back.Reverse();
+
+        var steps = new List<MoveStep>();
+        foreach (var s in back.Append(shot))
+        {
+            // the ball moved between two actions without a pass: someone ran with it (or a rebound fell). A very long jump is a gap in the
+            // data, not a run, and is left open
+            if (steps.Count > 0 && Dist(steps[^1].X2, steps[^1].Y2, s.X1, s.Y1) is > 3 and < 28) steps.Add(new MoveStep(MoveKind.Carry, steps[^1].X2, steps[^1].Y2, s.X1, s.Y1, s.Player));
+            steps.Add(s);
+        }
+        int passes = back.Count(s => s.Kind is MoveKind.Pass or MoveKind.Cross);
+        return new GoalMove(steps, goalY, height, passes, scorer, assist.Success ? assist.Groups[1].Value.Trim() : "", false, ownGoal);
+    }
+
+    /// <summary>Every shot and goal of the match from the summary's commentary, for the shot map (each in its shooter's own frame).</summary>
+    public static List<ShotDot> ParseShots(string summaryJson, FootballMatch m)
+    {
+        var res = new List<ShotDot>();
+        try
+        {
+            using var doc = JsonDocument.Parse(summaryJson);
+            if (!doc.RootElement.TryGetProperty("commentary", out var com) || com.ValueKind != JsonValueKind.Array) return res;
+            var seen = new HashSet<string>();
+            foreach (var c in com.EnumerateArray())
+            {
+                if (!c.TryGetProperty("play", out var p) || p.ValueKind != JsonValueKind.Object || Period(p) == 5) continue;
+                var kind = MatchCentre.KindOf(TypeOf(p));
+                ShotOutcome? outcome = kind switch
+                {
+                    PlayKind.Goal => ShotOutcome.Goal, PlayKind.ShotOnTarget => ShotOutcome.Saved, PlayKind.ShotBlocked => ShotOutcome.Blocked,
+                    PlayKind.ShotWide => ShotOutcome.Missed, PlayKind.Woodwork => ShotOutcome.Woodwork,
+                    PlayKind.PenaltyMissed => ShotOutcome.Missed, _ => null,
+                };
+                if (outcome == null || Num(p, "fieldPositionX") is not { } x || Num(p, "fieldPositionY") is not { } y) continue;
+                string id = Str(p, "id");
+                if (id.Length > 0 && !seen.Add(id)) continue;                 // the commentary repeats a play over two lines
+                string team = p.TryGetProperty("team", out var te) && te.TryGetProperty("displayName", out var tn) ? tn.GetString() ?? "" : "";
+                string text = c.TryGetProperty("text", out var tx) ? tx.GetString() ?? "" : "";
+                bool home = MatchCentre.IsHome(team, text, m);
+                if (Bool(p, "ownGoal") || TypeOf(p) == "own-goal") { home = !home; if (x < 50) { x = 100 - x; y = 100 - y; } }
+                string clock = c.TryGetProperty("time", out var t) && t.TryGetProperty("displayValue", out var dv) ? dv.GetString() ?? "" : "";
+                string who = p.TryGetProperty("participants", out var ps) && ps.ValueKind == JsonValueKind.Array && ps.GetArrayLength() > 0
+                    && ps[0].TryGetProperty("athlete", out var a) && a.TryGetProperty("displayName", out var an) ? an.GetString() ?? "" : "";
+                res.Add(new ShotDot(home, outcome.Value, x, y, Math.Max(0, MatchViewLayout.MinuteOf(clock)), who));
+            }
+        }
+        catch (JsonException) { }
+        return res;
+    }
+
+    // ------------------------------------------------------------------ drawing it
+    /// <summary>How long each action takes to draw (seconds).</summary>
+    public static double StepSeconds(MoveKind k) => k switch { MoveKind.Pass => 0.34, MoveKind.Cross => 0.52, MoveKind.Carry => 0.28, MoveKind.Shot => 0.36, _ => 0.55 };
+
+    /// <summary>The whole drawing: every action, then the ball landing in the net.</summary>
+    public static double Seconds(GoalMove m) => m.Steps.Sum(s => StepSeconds(s.Kind)) + 0.9;
+
+    /// <summary>"9 passes · assist Muniz", "From a corner · assist Charles", "Penalty".</summary>
+    public static string Caption(GoalMove m)
+    {
+        if (m.Penalty) return "Penalty";
+        var parts = new List<string>();
+        var first = m.Steps.Count > 0 ? m.Steps[0] : null;
+        if (first is { Kind: MoveKind.Cross } && first.X1 > 95 && (first.Y1 > 95 || first.Y1 < 5)) parts.Add("From a corner");
+        else if (m.Passes > 1) parts.Add($"{m.Passes} passes");
+        if (m.OwnGoal) parts.Add("own goal");
+        if (m.Assist.Length > 0) parts.Add("assist " + Lineup.ShortName(m.Assist));
+        return string.Join(" · ", parts);
+    }
+
+    // ------------------------------------------------------------------ reading a play
+    private static bool Bool(JsonElement p, string name) => p.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+    private static string Str(JsonElement p, string name) => p.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+    private static double? Num(JsonElement p, string name) =>
+        p.TryGetProperty(name, out var v) ? v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d) ? d
+            : v.ValueKind == JsonValueKind.String && double.TryParse(v.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var s) ? s : null : null;
+    private static string TypeOf(JsonElement p) => p.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.Object ? Str(t, "type").ToLowerInvariant() : "";
+    private static string Clock(JsonElement p) => p.TryGetProperty("clock", out var c) && c.ValueKind == JsonValueKind.Object ? Str(c, "displayValue") : "";
+    private static DateTimeOffset? Time(JsonElement p) =>
+        DateTimeOffset.TryParse(Str(p, "wallclock"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var t) ? t : null;
+    private static int Period(JsonElement p) => p.TryGetProperty("period", out var per) && per.ValueKind == JsonValueKind.Object && per.TryGetProperty("number", out var n) && n.TryGetInt32(out int v) ? v : 0;
+
+    /// <summary>The team's ESPN id from the play's team link (".../teams/370?...").</summary>
+    public static string TeamId(JsonElement p)
+    {
+        if (!p.TryGetProperty("team", out var t) || t.ValueKind != JsonValueKind.Object) return "";
+        if (Str(t, "id") is { Length: > 0 } id) return id;
+        var m = Regex.Match(Str(t, "$ref"), @"/teams/(\d+)");
+        return m.Success ? m.Groups[1].Value : "";
+    }
+
+    /// <summary>"Hugo Larsson Pass" -> "Hugo Larsson": the short text is the player's name and the action.</summary>
+    public static string NameOf(JsonElement p)
+    {
+        string s = Str(p, "shortText").Trim();
+        string action = p.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.Object ? Str(t, "text") : "";
+        if (action.Length > 0 && s.EndsWith(action, StringComparison.OrdinalIgnoreCase)) s = s[..^action.Length].Trim();
+        return s;
+    }
+
+    public static NetHeight HeightOf(string text)
+    {
+        string t = text.ToLowerInvariant();
+        int into = t.IndexOf("to the ", StringComparison.Ordinal);
+        if (into >= 0) t = t[into..];                                           // "...to the high centre of the goal", "...to the bottom right corner"
+        if (t.Contains("high") || t.Contains("top") || t.Contains("under the bar") || t.Contains("roof")) return NetHeight.High;
+        if (t.Contains("bottom") || t.Contains("low")) return NetHeight.Low;
+        return NetHeight.Mid;
+    }
+
+    private static double Dist(double x1, double y1, double x2, double y2) => Math.Sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
+}

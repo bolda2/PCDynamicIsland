@@ -1984,6 +1984,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         TileFx.Set(null, true);
         Board.Set(v, _widgetExpanded, _effectsReduced);
         LoadMatchImages(v);
+        if (Board.DrawingLandsIn > 0) FlashVeinsWhenItLands(r.Key, v, Board.DrawingLandsIn);
         string a2 = r.Expandable ? (_widgetExpanded ? "Collapse" : v.Kind == MatchViewKind.Prematch ? "Line-ups" : v.Kind == MatchViewKind.Live ? "More" : "Expand") : r.Action2;
         MatchBtn1.Content = r.Action1; MatchBtn1.Visibility = string.IsNullOrEmpty(r.Action1) ? Visibility.Collapsed : Visibility.Visible;
         MatchBtn2.Content = a2; MatchBtn2.Visibility = string.IsNullOrEmpty(a2) ? Visibility.Collapsed : Visibility.Visible;
@@ -1992,6 +1993,19 @@ public partial class IslandWindow : Window, IIslandPresenter
         // pre-match: the button sits between the two formations; scoreboard: top right of the header
         MatchBtns.HorizontalAlignment = v.Kind == MatchViewKind.Prematch ? HorizontalAlignment.Center : HorizontalAlignment.Right;
         MatchBtns.Margin = v.Kind == MatchViewKind.Prematch ? new Thickness(0, 96, 0, 0) : new Thickness(0, 10, 14, 0);
+    }
+
+    /// <summary>The drawn ball hits the net: the veins light up once more in the scoring side's colour, if that card is still on show.</summary>
+    private void FlashVeinsWhenItLands(string key, MatchView v, double seconds)
+    {
+        if (v is not { Goal: { } goal, Match: { } m }) return;
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (ShowingKey == key) PulseVeins(Argb(VeinGlowPlan.GoalArgb(goal.ForHome ? m.HomeArgb : m.AwayArgb)), VeinPulse.Goal);
+        };
+        timer.Start();
     }
 
     /// <summary>Discord voice room / evening recap: drawn board plus real buttons (Mute / Deafen).</summary>
