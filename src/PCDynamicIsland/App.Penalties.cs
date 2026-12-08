@@ -43,7 +43,7 @@ public sealed partial class App
     private IslandRequest WithBuildUp(IslandRequest card)
     {
         if (card.Match != null && _buildUps.TryGetValue(card.Key, out var bu)) card = card with { Match = card.Match with { Plays = bu } };
-        return _moves.TryGetValue(card.Key, out var move) ? MoreCards.WithMove(card, move) : card;
+        return _moves.TryGetValue(card.Key, out var move) ? Replayable(MoreCards.WithMove(card, move)) : card;
     }
 
     /// <summary>A shootout started: its card comes up and follows every kick until it's decided.</summary>

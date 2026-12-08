@@ -149,6 +149,8 @@ public sealed partial class App : Application
         SettingsWindow.TestLights = TestLights;
         _mgr = new SmartExpansionManager(_s, _island);
         _island.Manager = _mgr;
+        _island.GoalDrawingStarts += PlayMoveSound;
+        _island.CardShown += OnCardShown;
         if (_softwareRendering) _island.EffectsReduced = true;   // graceful degradation: no GPU acceleration -> no visualizer, shorter animations
         _island.ActiveWidgetChanged += k => _bus.Publish(new WidgetVisibility(k));
         _island.PageScroll += CyclePage;
@@ -356,7 +358,7 @@ public sealed partial class App : Application
             else if (u.Error.Length > 0) Toast("Updates", u.Error);
             else Toast("Updates", $"You're up to date ({UpdateModule.CurrentVersion})");
         }));
-        _bus.Subscribe<AdaptiveChanged>(a => UI(() => { _adaptiveReduce = a.Decision.ReduceEffects; ApplyEffects(); _island.AdaptiveDim = a.Decision.Dim; }));
+        _bus.Subscribe<AdaptiveChanged>(a => UI(() => { _adaptiveReduce = a.Decision.ReduceEffects; _adaptiveIdleOnly = a.Decision.IdleOnly; ApplyEffects(); _island.AdaptiveDim = a.Decision.Dim; }));
         _bus.Subscribe<PerfRequested>(_ => UI(RunPerf));
         _bus.Subscribe<UpdateRequested>(req => UI(() => { _ = _update.CheckAsync(true); }));
         _bus.Subscribe<UpdateProgress>(_ => UI(() => { if (_island.IsShowingWidget(IslandKind.Update)) _island.RefreshWidget(UpdateCard()); }));
@@ -542,6 +544,11 @@ public sealed partial class App : Application
             case "note": OpenQuickInput(); break;
             case "table": _mgr.Show(BuildCard(IslandKind.Football), true); ShowTable(); break;
             case "goal-draw": DemoGoalDraw(); break;
+            case "replay": _island.ReplayDrawing(); break;
+            case "screen-veins": case "dust": DemoScreenFx(cmd); break;
+            case "galaxy": _island.PreviewGalaxy(); break;
+            case "morph-ball": _island.PreviewMorph(Views.MorphShape.Ball); break;
+            case "morph-bell": _island.PreviewMorph(Views.MorphShape.Bell); break;
             case "shot-map": DemoShotMap(); break;
             case "notes": OpenNotes(); break;
             case "look-next": _lookBump++; UpdateLook(true); break;

@@ -16,7 +16,7 @@ public sealed partial class App
     private readonly FpsMeter _fpsMeter = new();
     private readonly CpuMeter _barCpu = new();
     private readonly DispatcherTimer _barTick = new() { Interval = TimeSpan.FromSeconds(1) };
-    private bool _gameLite, _adaptiveReduce;
+    private bool _gameLite, _adaptiveReduce, _adaptiveIdleOnly;
     private int _barTicks;
 
     private bool BarOn => _bar?.IsVisible == true;
@@ -143,7 +143,11 @@ public sealed partial class App
     }
 
     /// <summary>Effects are reduced for low battery / idle (adaptive), without GPU acceleration, and while a game runs.</summary>
-    private void ApplyEffects() => _island.EffectsReduced = _adaptiveReduce || _softwareRendering || _gameLite;
+    private void ApplyEffects()
+    {
+        _island.ReducedOnlyForIdle = _adaptiveReduce && _adaptiveIdleOnly && !_softwareRendering && !_gameLite;
+        _island.EffectsReduced = _adaptiveReduce || _softwareRendering || _gameLite;
+    }
 
     [DllImport("kernel32.dll")] private static extern bool SetProcessWorkingSetSize(IntPtr process, nint min, nint max);
 }

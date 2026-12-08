@@ -72,7 +72,7 @@ public static class MatchViewLayout
     /// <summary>Match centre: score bug, pressure bar, then the latest moments (3, or 8 when expanded).</summary>
     public const double LiveTop = 104, LiveRowH = 19, StarRowH = 24, BuildUpH = 64;
     /// <summary>The goal drawn pass by pass under the goal card, and the shot map's pitch and card.</summary>
-    public const double MovePanelH = 176, ShotMapPitchH = 188, ShotMapH = 58 + ShotMapPitchH + 42;   // header, pitch, counts and the key
+    public const double MovePanelH = 218, ShotMapPitchH = 188, ShotMapH = 58 + ShotMapPitchH + 42;   // header, pitch, counts and the key
 
     /// <summary>Penalty shootout: the kicks of one side, five slots at least (sudden death adds more; the last eight show).</summary>
     public static int KickSlots(IReadOnlyList<Kick>? kicks) => Math.Min(8, Math.Max(5, Math.Max(kicks?.Count(k => k.Home) ?? 0, kicks?.Count(k => !k.Home) ?? 0)));

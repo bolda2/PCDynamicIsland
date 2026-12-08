@@ -16,8 +16,10 @@ public sealed record MoveStep(MoveKind Kind, double X1, double Y1, double X2, do
 public enum NetHeight { Low, Mid, High }
 
 /// <summary>The move behind a goal: its actions oldest first (passes, crosses, runs, rebounds, then the goal), where the ball crossed the
-/// line (<paramref name="GoalY"/>, between the posts at about 44.6 and 55.4) and how high.</summary>
-public sealed record GoalMove(IReadOnlyList<MoveStep> Steps, double GoalY, NetHeight Height, int Passes, string Scorer, string Assist, bool Penalty, bool OwnGoal);
+/// line (<paramref name="GoalY"/>, between the posts at about 44.6 and 55.4) and how high; how many seconds of play it took
+/// (<paramref name="Duration"/>, 0 when unknown) and whether the finish was a header.</summary>
+public sealed record GoalMove(IReadOnlyList<MoveStep> Steps, double GoalY, NetHeight Height, int Passes, string Scorer, string Assist, bool Penalty, bool OwnGoal,
+    double Duration = 0, bool Header = false);
 
 /// <summary>A shot of the match for the shot map: whose, how it ended, from where (the shooter's own frame), when and who.</summary>
 public enum ShotOutcome { Goal, Saved, Blocked, Missed, Woodwork }
@@ -70,13 +72,14 @@ public static class GoalMoves
         var assist = Regex.Match(text, @"Assisted by ([^.]+?)(?: with | following |\.)");
         bool penalty = Bool(g, "penaltyKick") || TypeOf(g).StartsWith("penalty", StringComparison.Ordinal) || goal.Penalty;
         var height = HeightOf(text);
+        bool header = TypeOf(g).Contains("header", StringComparison.Ordinal) || text.Contains("header", StringComparison.OrdinalIgnoreCase);
 
         var shot = new MoveStep(MoveKind.Goal, sx, sy, 100, Math.Clamp(goalY, PostRight, PostLeft), scorer);
         if (penalty)
             return new GoalMove(new[] { shot with { X1 = 88.5, Y1 = 50 } }, goalY, height, 0, scorer, "", true, ownGoal);
 
         var back = new List<MoveStep>();                              // newest first while walking back
-        DateTimeOffset? last = Time(g);
+        DateTimeOffset? last = Time(g), scored = last, began = last;
         for (int j = gi - 1; j >= 0 && j >= gi - 60 && back.Count < MaxSteps; j--)
         {
             var p = plays[j];
@@ -96,7 +99,7 @@ public static class GoalMoves
             {
                 var kind = type == "cross" ? MoveKind.Cross : type.StartsWith("shot-", StringComparison.Ordinal) ? MoveKind.Shot : MoveKind.Pass;
                 back.Add(new MoveStep(kind, x1, y1, x2, y2, NameOf(p)));
-                if (at is { } tm) last = tm;
+                if (at is { } tm) { last = tm; began = tm; }
             }
             // a set piece or winning the ball back is where the move began
             if (type is "corner-awarded" or "free-kick" or "throw-in" or "goal-kick" or "tackle" or "interception") break;
@@ -112,7 +115,25 @@ public static class GoalMoves
             steps.Add(s);
         }
         int passes = back.Count(s => s.Kind is MoveKind.Pass or MoveKind.Cross);
-        return new GoalMove(steps, goalY, height, passes, scorer, assist.Success ? assist.Groups[1].Value.Trim() : "", false, ownGoal);
+        double duration = scored is { } end && began is { } start && end > start ? Math.Round((end - start).TotalSeconds) : 0;
+        return new GoalMove(steps, goalY, height, passes, scorer, assist.Success ? assist.Groups[1].Value.Trim() : "", false, ownGoal, duration, header);
+    }
+
+    /// <summary>How far the ball travelled in the move, in metres (a 105 × 68 pitch).</summary>
+    public static double Meters(GoalMove m) => m.Steps.Sum(s => Math.Sqrt(Math.Pow((Math.Min(100, s.X2) - s.X1) * 1.05, 2) + Math.Pow((s.Y2 - s.Y1) * 0.68, 2)));
+
+    /// <summary>Roughly how often a shot from there goes in (our own estimate from the distance and the angle on goal, lower for a header;
+    /// a penalty about 3 in 4); null for an own goal.</summary>
+    public static double? Chance(GoalMove m)
+    {
+        if (m.OwnGoal) return null;
+        if (m.Penalty) return 0.76;
+        var s = m.Steps[^1];
+        double dx = Math.Max(0.5, (100 - s.X1) * 1.05), dz = (50 - s.Y1) * 0.68, d = Math.Sqrt(dx * dx + dz * dz);
+        double angle = Math.Atan2(7.32 * dx, dx * dx + dz * dz - 3.66 * 3.66);
+        if (angle < 0) angle += Math.PI;
+        double logit = -2.29 + 2.50 * angle - 0.0765 * d - (m.Header ? 0.6 : 0);
+        return Math.Clamp(1 / (1 + Math.Exp(-logit)), 0.01, 0.97);
     }
 
     /// <summary>Every shot and goal of the match from the summary's commentary, for the shot map (each in its shooter's own frame).</summary>
@@ -152,11 +173,8 @@ public static class GoalMoves
     }
 
     // ------------------------------------------------------------------ drawing it
-    /// <summary>How long each action takes to draw (seconds).</summary>
-    public static double StepSeconds(MoveKind k) => k switch { MoveKind.Pass => 0.34, MoveKind.Cross => 0.52, MoveKind.Carry => 0.28, MoveKind.Shot => 0.36, _ => 0.55 };
-
-    /// <summary>The whole drawing: every action, then the ball landing in the net.</summary>
-    public static double Seconds(GoalMove m) => m.Steps.Sum(s => StepSeconds(s.Kind)) + 0.9;
+    /// <summary>The whole replay: the move, the finish in slow motion, the view from behind the shooter, then the full picture.</summary>
+    public static double Seconds(GoalMove m) => GoalStage.Seconds(m);
 
     /// <summary>"9 passes · assist Muniz", "From a corner · assist Charles", "Penalty".</summary>
     public static string Caption(GoalMove m)

@@ -9,8 +9,9 @@ public sealed record AdaptiveInputs(
     bool IdleEnabled, int IdleMinutes, TimeSpan IdleFor,
     bool NightEnabled, int NightStartHour, int NightEndHour, DateTime Now);
 
-/// <summary>ReduceEffects: hide the visualizer + shorten animations. Dim: island opacity multiplier (1 = none). Reasons are for the log / tooltip.</summary>
-public sealed record AdaptiveDecision(bool ReduceEffects, double Dim, string Reason)
+/// <summary>ReduceEffects: hide the visualizer + shorten animations. Dim: island opacity multiplier (1 = none). Reasons are for the log / tooltip.
+/// IdleOnly: effects are reduced just because nobody has touched the PC (goal moments play in full anyway: you may well be watching).</summary>
+public sealed record AdaptiveDecision(bool ReduceEffects, double Dim, string Reason, bool IdleOnly = false)
 {
     public static readonly AdaptiveDecision None = new(false, 1.0, "");
 }
@@ -42,8 +43,9 @@ public static class AdaptivePolicy
         if (ShouldReduceEffects(true, i.Battery, i.LowPercent)) { reduce = true; reasons.Add("low battery"); }
         if (i.BatterySaverEnabled && i.BatterySaverOn) { reduce = true; reasons.Add("Windows Battery Saver"); }
         if (i.IdleEnabled && i.IdleFor >= TimeSpan.FromMinutes(Math.Clamp(i.IdleMinutes, 1, 120))) { reduce = true; reasons.Add("no input"); }
+        bool idleOnly = reasons.Count == 1 && reasons[0] == "no input";
         double dim = 1.0;
         if (i.NightEnabled && IsNight(i.Now.Hour, i.NightStartHour, i.NightEndHour)) { dim = NightDim; reasons.Add("night"); }
-        return new AdaptiveDecision(reduce, dim, string.Join(", ", reasons));
+        return new AdaptiveDecision(reduce, dim, string.Join(", ", reasons), idleOnly);
     }
 }

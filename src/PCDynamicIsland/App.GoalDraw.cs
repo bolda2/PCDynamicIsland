@@ -45,13 +45,46 @@ public sealed partial class App
     {
         _moves[card.Key] = move;
         if (_moves.Count > 20) _moves.Remove(_moves.Keys.First());
-        var upd = MoreCards.WithMove(WithBuildUp(Latest(card)), move);
+        var upd = WithBuildUp(Latest(card));                        // now with the drawing (and its replay button)
         if (_island.ShowingKey == card.Key)
         {
             _island.RefreshWidget(upd);
             _mgr.KeepOpen(upd, GoalMoves.Seconds(move) + 5);
         }
         else if (!_mgr.UpdateWaiting(upd)) _mgr.Submit(MoreCards.GoalReplay(upd, move));
+    }
+
+    /// <summary>A card with a drawing gets a button to watch it again.</summary>
+    private IslandRequest Replayable(IslandRequest card) =>
+        card.Match?.Move is not { } move ? card : card with
+        {
+            Action1 = "Replay",
+            OnAction1 = () =>
+            {
+                if (_island.ReplayDrawing() > 0 && _island.ShowingCard is { } showing) _mgr.KeepOpen(showing, GoalMoves.Seconds(move) + 5);
+            },
+        };
+
+    /// <summary>The replay's own sound track (a knock per pass, the shot, the net), timed to the drawing; as loud as the goal cue is
+    /// allowed to be right now.</summary>
+    private void PlayMoveSound(GoalMove move, double startsIn)
+    {
+        if (!_s.GoalSounds) return;
+        var (play, gain) = SoundCues.Decide(Cue.Goal, _s.SoundCues, _onCall, _focusSnap is { Run: FocusRun.Running }, _away, DateTime.Now.Hour, _s.QuietHoursStart, _s.QuietHoursEnd);
+        if (!play) return;
+        double vol = Math.Clamp(_s.SoundVolume, 0, 100) / 100.0 * gain * 0.6;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var wav = SoundCues.MoveTrack(move, vol);
+                await Task.Delay(TimeSpan.FromSeconds(startsIn));
+                using var ms = new System.IO.MemoryStream(wav);
+                using var p = new System.Media.SoundPlayer(ms);
+                p.PlaySync();
+            }
+            catch (Exception ex) { Logger.Info("Replay sound failed: " + ex.GetType().Name); }
+        });
     }
 
     /// <summary>Every shot of the match so far, where it was taken.</summary>
@@ -85,7 +118,7 @@ public sealed partial class App
             Pass(81.5, 68.3, 86.8, 43.9, "César Palacios"), Pass(86.9, 43.3, 89.1, 49.4, "Rodrigo Muniz"), Run(89.1, 49.4, 93.6, 51, "Hugo Larsson"),
             new MoveStep(MoveKind.Goal, 93.6, 51, 100, 48.4, "Hugo Larsson"),
         };
-        var move = new GoalMove(steps, 47.2, NetHeight.Low, 9, "Hugo Larsson", "Rodrigo Muniz", false, false);
+        var move = new GoalMove(steps, 47.2, NetHeight.Low, 9, "Hugo Larsson", "Rodrigo Muniz", false, false, 31);
         var card = MoreCards.Goal(DemoMatch(1, 1, "in", "22'"), new GoalInfo("Hugo Larsson", "22'", false, false, false));
         ForgetGoal(card.Key);
         _mgr.Show(card, false);

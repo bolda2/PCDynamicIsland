@@ -119,6 +119,9 @@
             <!-- marble: the gold veins lit in the colour of the moment (a goal, a notification, a finished download); it sits under every layer and
                  outside the parallax drift, so it stays exactly on the stone -->
             <Border x:Name="VeinGlow" IsHitTestVisible="False" Opacity="0" Visibility="Collapsed"/>
+            <!-- the veins flaring with the music's bass, and the bright stars of the night sky -->
+            <Border x:Name="VeinBeat" IsHitTestVisible="False" Opacity="0" Visibility="Collapsed"/>
+            <Border x:Name="StarTwinkle" IsHitTestVisible="False" Opacity="0" Visibility="Collapsed"/>
             <Grid x:Name="Layers">
                 <Grid.RenderTransform><TranslateTransform x:Name="LayersMove"/></Grid.RenderTransform>
                 <!-- time-of-day light along the top edge (gold morning, warm afternoon, violet dusk, blue night) -->
@@ -456,6 +459,8 @@
                 <!-- calm look and night dim: a black veil inside the island makes it darker without ever making it see-through -->
                 <Border x:Name="DimShade" Background="Black" IsHitTestVisible="False" Opacity="0"/>
             </Grid>
+            <!-- the island as a ball (a goal) or a bell (a reminder) for a moment before the card opens -->
+            <v:MorphFace x:Name="Morph" Visibility="Collapsed"/>
             </Grid>
         </Border>
     </Grid>

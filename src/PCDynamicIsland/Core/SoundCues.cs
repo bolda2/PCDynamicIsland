@@ -54,6 +54,46 @@ public static class SoundCues
         _ => Array.Empty<(double, double, double, double)>()
     };
 
+    /// <summary>The sound of a goal replay, in time with its drawing: a soft knock for each pass, a thump for the shot, the swish of the
+    /// net as the ball hits it (on the pitch and again from behind the shooter) and a small shimmer after.</summary>
+    public static byte[] MoveTrack(GoalMove m, double volume)
+    {
+        double hit = GoalStage.HitAt(m), again = GoalStage.CutInAt(m) + 0.95;
+        int count = (int)(Rate * (again + 0.9));
+        var buf = new double[count];
+        var rnd = new Random(21);
+        void Add(double at, double len, Func<double, double> wave)
+        {
+            int s0 = (int)(at * Rate), n = (int)(len * Rate);
+            for (int i = 0; i < n && s0 + i < count && s0 + i >= 0; i++) buf[s0 + i] += wave((double)i / Rate);
+        }
+        void Knock(double at, double level) => Add(at, 0.06, t => level * Math.Exp(-t * 75) * (Math.Sin(2 * Math.PI * 210 * t) + 0.5 * (rnd.NextDouble() * 2 - 1)));
+        void Thump(double at) => Add(at, 0.2, t => 1.4 * Math.Exp(-t * 22) * Math.Sin(2 * Math.PI * (95 - 180 * t) * t) + 0.5 * Math.Exp(-t * 160) * (rnd.NextDouble() * 2 - 1));
+        void Swish(double at, double level)
+        {
+            double low = 0, prev = 0;
+            Add(at, 0.55, t =>
+            {
+                double noise = rnd.NextDouble() * 2 - 1, high = noise - prev; prev = noise;        // brighter
+                low += 0.35 * (high - low);                                                          // not harsh
+                return level * Math.Min(1, t / 0.025) * Math.Exp(-t * 7.5) * low * 2.2;
+            });
+        }
+        for (int i = 0; i < m.Steps.Count; i++)
+        {
+            var kind = m.Steps[i].Kind;
+            double at = GoalStage.StartOf(m, i);
+            if (kind is MoveKind.Pass or MoveKind.Cross) Knock(at, 0.5);
+            else if (kind is MoveKind.Shot or MoveKind.Goal) Thump(at);
+        }
+        Swish(hit, 0.9);
+        Thump(again - 0.95);
+        Swish(again, 0.7);
+        foreach (var (f, d) in new[] { (C6, 0.0), (E6, 0.07), (G6, 0.14) })
+            Add(again + 0.1 + d, 0.6, t => 0.16 * Math.Min(1, t / 0.01) * Math.Exp(-t * 6) * Math.Sin(2 * Math.PI * f * t));
+        return Pcm(buf, volume);
+    }
+
     /// <summary>16-bit mono PCM WAV: bell-like notes (fundamental + soft overtones, quick attack, exponential decay).</summary>
     public static byte[] Wav(Cue c, double volume)
     {
@@ -74,6 +114,13 @@ public static class SoundCues
                 buf[s0 + i] += w * env * level;
             }
         }
+        return Pcm(buf, volume);
+    }
+
+    /// <summary>The samples as a 16-bit mono WAV, the loudest brought to the same level for every sound.</summary>
+    private static byte[] Pcm(double[] buf, double volume)
+    {
+        int count = buf.Length;
         double peak = 1e-9;
         foreach (var v in buf) peak = Math.Max(peak, Math.Abs(v));
         double gain = Math.Clamp(volume, 0, 1) * 0.42 / peak * 32767;

@@ -8,9 +8,8 @@ using PCDynamicIsland.Core;
 namespace PCDynamicIsland.Views;
 
 /// <summary>
-/// The goal drawn on a pitch, pass by pass from where the move began: runs dashed, crosses curving, the shot in gold, then a view of the
-/// net with the ball where it went in. And the match's shot map: every shot of both sides where it was taken. Positions are ESPN's own;
-/// the pitch is seen from the stands (the far touchline a little narrower), the scoring side attacking to the right.
+/// The match's shot map: every shot of both sides where it was taken (ESPN's own positions), on a flat pitch seen from the stands (the
+/// far touchline a little narrower). The goal replay is in MatchBoardStage.
 /// </summary>
 public sealed partial class MatchBoard
 {
@@ -72,124 +71,6 @@ public sealed partial class MatchBoard
         }
         End(100, 1);
         if (bothGoals) End(0, -1);
-        dc.Pop();
-    }
-
-    // ------------------------------------------------------------------ the goal, pass by pass
-    private void DrawMove(DrawingContext dc, MatchView v, FootballMatch m, double w)
-    {
-        var mv = v.Move;
-        if (mv == null || _moveAt < 0) return;
-        double show = OutCubic(P(_panelAt, 0.45));
-        if (show <= 0) return;
-        var r = new Rect(14, 126, w - 28, MatchViewLayout.MovePanelH - 4);
-        double x0 = Math.Max(0, Math.Min(55, mv.Steps.Min(s => Math.Min(s.X1, s.X2)) - 6));
-        var pv = new PitchView(r, x0, 103);
-        dc.PushOpacity(show);
-        DrawPitch(dc, r, pv, x0, 103, false);
-        dc.Pop();
-
-        bool home = v.Goal?.ForHome ?? true;
-        uint team = Visible(home ? m.HomeArgb : m.AwayArgb);
-        double t = _t - _moveAt, acc = 0;
-        var labels = new List<(Point P, string Name, bool Scorer)>();
-        var passers = mv.Steps.Where(s => s.Kind is MoveKind.Pass or MoveKind.Cross).Reverse().Take(3).ToList();
-        Point? ball = null;
-        dc.PushClip(new RectangleGeometry(r, 14, 14));
-        foreach (var s in mv.Steps)
-        {
-            double dur = GoalMoves.StepSeconds(s.Kind), k = C01((t - acc) / dur);
-            acc += dur;
-            if (k <= 0) break;
-            Point a = pv.At(s.X1, s.Y1), b = s.Kind == MoveKind.Goal ? pv.At(101.2, s.Y2) : pv.At(s.X2, s.Y2);
-            double e = s.Kind == MoveKind.Carry ? k : OutCubic(k);
-            Point head;
-            if (s.Kind == MoveKind.Cross)
-            {
-                // the ball hangs in the air: a curve lifted toward the top of the card
-                var c = new Point((a.X + b.X) / 2, Math.Min(a.Y, b.Y) - 22);
-                Point Q(double q) => new((1 - q) * (1 - q) * a.X + 2 * (1 - q) * q * c.X + q * q * b.X, (1 - q) * (1 - q) * a.Y + 2 * (1 - q) * q * c.Y + q * q * b.Y);
-                var pts = Enumerable.Range(0, 17).Select(i => Q(e * i / 16)).ToArray();
-                dc.DrawGeometry(null, new Pen(B(0xF2FFFFFF), 1.8) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, Shape(false, pts));
-                head = Q(e);
-            }
-            else
-            {
-                head = new Point(a.X + (b.X - a.X) * e, a.Y + (b.Y - a.Y) * e);
-                var pen = s.Kind switch
-                {
-                    MoveKind.Carry => new Pen(B(0xB3FFFFFF), 1.4) { DashStyle = new DashStyle(new double[] { 2.4, 2.2 }, 0) },
-                    MoveKind.Shot => new Pen(B(0xFFFF9F45), 2.2),
-                    MoveKind.Goal => new Pen(B(0xFFF2CE6B), 3),
-                    _ => new Pen(B(0xE6FFFFFF), 1.7),
-                };
-                pen.StartLineCap = pen.EndLineCap = PenLineCap.Round;
-                if (s.Kind == MoveKind.Goal) dc.DrawLine(new Pen(B(0x40F2CE6B), 9) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, a, head);
-                dc.DrawLine(pen, a, head);
-            }
-            if (s.Kind != MoveKind.Carry)
-            {
-                bool scorer = s.Kind == MoveKind.Goal;
-                dc.DrawEllipse(B(scorer ? 0xFFF2CE6B : team), new Pen(B(0xE6FFFFFF), 1), a, scorer ? 5.6 : 4.2, scorer ? 5.6 : 4.2);
-                if (scorer || passers.Contains(s)) labels.Add((a, Lineup.ShortName(s.Player), scorer));
-            }
-            ball = head;
-        }
-        if (ball is { } at)
-        {
-            dc.DrawEllipse(B(0x66000000), null, new Point(at.X + 1, at.Y + 1.6), 3.6, 3.6);
-            dc.DrawEllipse(B(White), new Pen(B(0xFF101010), 0.8), at, 3.4, 3.4);
-        }
-        // names: the scorer first, then the passers newest first; one that would sit on another goes under its dot or is left out
-        var taken = new List<Rect>();
-        foreach (var (p, name, scorer) in labels.OrderByDescending(l => l.Scorer).ThenByDescending(l => labels.IndexOf(l)))
-        {
-            if (name.Length == 0) continue;
-            var ft = Txt(name, scorer ? 10.5 : 9.5, scorer ? 800 : 650, scorer ? 0xFFF2CE6B : White, 0, false);
-            double tw = ft.WidthIncludingTrailingWhitespace + 8, th = ft.Height;
-            double lx = Math.Clamp(p.X - tw / 2, r.Left + 3, r.Right - tw - 3);
-            var spot = new Rect(lx, p.Y - th - 6, tw, th);
-            if (spot.Top < r.Top + 2 || taken.Any(q => q.IntersectsWith(spot))) spot = new Rect(lx, p.Y + 7, tw, th);
-            if (spot.Bottom > r.Bottom - 2 || taken.Any(q => q.IntersectsWith(spot))) continue;
-            taken.Add(spot);
-            dc.DrawRoundedRectangle(B(0x99000000), null, spot, th / 2, th / 2);
-            dc.DrawText(ft, new Point(spot.Left + 4, spot.Top));
-        }
-        dc.Pop();
-
-        double landed = t - (acc - 0.05);
-        if (landed > 0 && mv.Steps.Count > 0) DrawNet(dc, mv, new Rect(r.Left + 8, r.Top + 8, 108, 46), C01(landed / 0.5));
-        string caption = GoalMoves.Caption(mv);
-        if (caption.Length > 0 && t > 0.3)
-        {
-            var ft = Txt(caption, 10.5, 650, 0xE6FFFFFF, 0, false, stat: true);
-            double cw = ft.WidthIncludingTrailingWhitespace + 14;
-            var box = new Rect(r.Right - cw - 8, r.Bottom - ft.Height - 8, cw, ft.Height + 2);
-            dc.PushOpacity(C01((t - 0.3) / 0.4));
-            dc.DrawRoundedRectangle(B(0x99000000), null, box, box.Height / 2, box.Height / 2);
-            dc.DrawText(ft, new Point(box.Left + 7, box.Top + 1));
-            dc.Pop();
-        }
-    }
-
-    // the net seen from the pitch, the ball where it went in (across from the posts, high or low from the commentary)
-    private void DrawNet(DrawingContext dc, GoalMove mv, Rect box, double k)
-    {
-        dc.PushOpacity(C01(k * 2));
-        dc.DrawRoundedRectangle(B(0xD90A0A0C), new Pen(B(0x66D8B25E), 1), box, 9, 9);
-        var mouth = new Rect(box.Left + 9, box.Top + 8, box.Width - 18, box.Height - 14);
-        var net = new Pen(B(0x33FFFFFF), 0.7);
-        for (int i = 1; i < 10; i++) { double x = mouth.Left + mouth.Width * i / 10; dc.DrawLine(net, new Point(x, mouth.Top), new Point(x, mouth.Bottom)); }
-        for (int i = 1; i < 4; i++) { double y = mouth.Top + mouth.Height * i / 4; dc.DrawLine(net, new Point(mouth.Left, y), new Point(mouth.Right, y)); }
-        var post = new Pen(B(White), 2) { StartLineCap = PenLineCap.Square, EndLineCap = PenLineCap.Square };
-        dc.DrawLine(post, mouth.BottomLeft, mouth.TopLeft); dc.DrawLine(post, mouth.TopLeft, mouth.TopRight); dc.DrawLine(post, mouth.TopRight, mouth.BottomRight);
-        double across = Math.Clamp((GoalMoves.PostLeft - mv.GoalY) / (GoalMoves.PostLeft - GoalMoves.PostRight), 0.08, 0.92);
-        double up = mv.Height switch { NetHeight.High => 0.8, NetHeight.Low => 0.16, _ => 0.45 };
-        var c = new Point(mouth.Left + mouth.Width * across, mouth.Bottom - mouth.Height * up);
-        double s = OutBack(k);
-        if (k < 1) dc.DrawEllipse(null, new Pen(B(Alpha(0xFFF2CE6B, 1 - k)), 1.4), c, 4 + 12 * k, 4 + 12 * k);
-        dc.DrawEllipse(B(0x55F2CE6B), null, c, 7.5 * s, 7.5 * s);
-        dc.DrawEllipse(B(0xFFF2CE6B), new Pen(B(0xFF101010), 0.8), c, 3.8 * s, 3.8 * s);
         dc.Pop();
     }
 

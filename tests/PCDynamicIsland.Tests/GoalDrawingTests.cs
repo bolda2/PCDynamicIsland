@@ -72,7 +72,7 @@ public class GoalDrawingTests
         Assert.Equal("Penalty", GoalMoves.Caption(Move with { Penalty = true }));
         var corner = Move with { Steps = new[] { new MoveStep(MoveKind.Cross, 99.5, 99.5, 95, 50, "Aa"), Move.Steps[^1] }, Passes = 1, Assist = "" };
         Assert.Equal("From a corner", GoalMoves.Caption(corner));
-        Assert.Equal(Move.Steps.Sum(s => GoalMoves.StepSeconds(s.Kind)) + 0.9, GoalMoves.Seconds(Move), 6);
+        Assert.Equal(GoalStage.Intro + Move.Steps.Sum(s => GoalStage.StepSeconds(s.Kind)) + GoalStage.Impact + GoalStage.CutIn + GoalStage.Outro, GoalMoves.Seconds(Move), 6);
     }
 
     [Fact]

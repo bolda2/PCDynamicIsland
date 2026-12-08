@@ -61,6 +61,11 @@ public sealed class AppSettings
     public bool MarbleFinish { get; set; } = true;        // black marble with gold veins for the island and its cards (wins over liquid glass's body)
     public bool GoldNumbers { get; set; } = true;         // on black marble the highlighted numbers are polished gold instead of white
     public bool VeinGlow { get; set; } = true;            // on black marble the gold veins light up in the colour of the moment (goal, notification, download, charging)
+    public bool VeinDance { get; set; } = true;           // on black marble the veins flare with the music's bass, in the album's colour
+    public bool ScreenVeins { get; set; } = true;         // my team scores: the veins break out of the island across the screen for two seconds
+    public bool GoldDust { get; set; } = true;            // a download, a timer or a focus session finishes: gold dust bursts out of the island
+    public bool ShapeShift { get; set; } = true;          // the resting island becomes a ball for a goal and a bell for a reminder, then opens
+    public bool GalaxyNights { get; set; } = true;        // from midnight to dawn the marble turns into a night sky, the veins into trails of stars
     public bool HighlightText { get; set; } = true;      // numbers bold and bright with small quiet units; on marble the stone darkens softly behind the text
     public bool CardTopBar { get; set; } = true;          // a thin line in the card's colour along the top of every open card
     public string EpicFreeSeen { get; set; } = "";       // the free games already announced
@@ -101,6 +106,7 @@ public sealed class AppSettings
     public bool HeadphonesCard { get; set; } = true;      // connect animation + battery when Bluetooth headphones connect
     public bool MatchStatsFlip { get; set; } = true;      // full-time card turns over to the match stats
     public bool GoalDrawing { get; set; } = true;         // the goal drawn pass by pass on a pitch under the goal card
+    public bool GoalSounds { get; set; } = true;          // the replay sounds: a knock per pass, the shot, the net (with the island sounds on)
     public bool SoundCues { get; set; } = true;           // the island's own short sounds (goal, reminder, timer, download, welcome back)
     public int SoundVolume { get; set; } = 60;
     public int QuietHoursStart { get; set; } = 23;        // at night only timers and reminders make a sound (quietly)

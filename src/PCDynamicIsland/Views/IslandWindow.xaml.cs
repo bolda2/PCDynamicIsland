@@ -173,11 +173,19 @@ public partial class IslandWindow : Window, IIslandPresenter
         set
         {
             if (_effectsReduced == value) return; _effectsReduced = value;
+            UpdateTwinkle();
             foreach (var rt in new[] { CompactBadge, BatteryChipText, NetDnVal, NetUpVal, BubbleText, DualDownVal, DualUpVal }) rt.Animate = !value;
             SkyLayer.Allowed = !value;
             UpdateMedia(_info); UpdateTimers();
         }
     }
+    /// <summary>Effects are reduced only because the PC hasn't been touched: a goal still plays in full (you may be watching it).</summary>
+    public bool ReducedOnlyForIdle { get; set; }
+    private bool Calm(IslandRequest r) => _effectsReduced && !(ReducedOnlyForIdle && r.Match is { Kind: MatchViewKind.Goal });
+    /// <summary>A goal replay starts in this many seconds (its sound goes with it).</summary>
+    public event Action<GoalMove, double>? GoalDrawingStarts;
+    /// <summary>The card on show, or null.</summary>
+    public IslandRequest? ShowingCard => _mode == IslandMode.Widget ? _widgetReq : null;
     /// <summary>Adaptive night dim (1 = none): the island gets darker by this much - a black veil inside it, so it never turns
     /// see-through. No per-frame cost.</summary>
     public double AdaptiveDim
@@ -233,6 +241,8 @@ public partial class IslandWindow : Window, IIslandPresenter
         MatchBtn1.Click += (_, _) => Action1Click();
         MatchBtn2.Click += (_, _) => Action2Click();
         _styleTimer.Tick += (_, _) => { ApplyCompactStyle(); ApplyAmbience(); CheckMidnight(); };
+        StartGalaxyClock();
+        IsVisibleChanged += (_, _) => UpdateTwinkle();
         Pill.SizeChanged += (_, _) => { PlaceBubble(); SyncDepth(); };
         _wayTimer.Tick += (_, _) => CheckMakeWay();
         SkinRing.MouseLeftButtonDown += (_, e) => e.Handled = true;
@@ -339,7 +349,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         if (compact && _skinSpec is { } sk)
         {
             // island skin: its own glassy gradient and edge (on marble: the stone and the gold rim, the skin keeps its wave and ring)
-            Pill.Background = marble ? MarbleFinish.Body : new LinearGradientBrush(Argb(sk.BgTop), Argb(sk.BgBottom), 90);
+            Pill.Background = marble ? Stone : new LinearGradientBrush(Argb(sk.BgTop), Argb(sk.BgBottom), 90);
             Pill.BorderBrush = marble ? MarbleFinish.Rim : sk.Wave == WaveKind.Line ? new SolidColorBrush(Argb(sk.Edge))
                 : new LinearGradientBrush(Argb(sk.Edge), Color.FromArgb((byte)((sk.Edge >> 24) / 3), (byte)(sk.Edge >> 16), (byte)(sk.Edge >> 8), (byte)sk.Edge), 90);
             double ew = marble ? 1.2 : sk.EdgeWidth;
@@ -394,7 +404,7 @@ public partial class IslandWindow : Window, IIslandPresenter
                 case CompactStyle.Minimal:
                     edge = Brushes.Transparent; break;
             }
-        if (marble) { bg = MarbleFinish.Body; edge = MarbleFinish.Rim; th = 1.2; }
+        if (marble) { bg = Stone; edge = MarbleFinish.Rim; th = 1.2; }
         else if (_s.LiquidGlass)
         {
             // liquid glass: a see-through body (the desktop shows through a little), an edge that catches the light at the top-left and
@@ -727,7 +737,7 @@ public partial class IslandWindow : Window, IIslandPresenter
 
     /// <summary>What the island looks like / where it sits / which hotkeys it holds, as text: a save that didn't change any of
     /// these (update check, profile memory, ...) re-applies nothing, so the island never jolts for a background save.</summary>
-    private string LookKey() => string.Join("|", _s.IslandScale, _s.Position, _s.DockToTop, _s.Ambience, _s.CompactStyleMode, _s.AppAwareLook, _s.CalmLook,
+    private string LookKey() => string.Join("|", _s.GalaxyNights, _s.MarbleFinish, _s.VeinDance, _s.IslandScale, _s.Position, _s.DockToTop, _s.Ambience, _s.CompactStyleMode, _s.AppAwareLook, _s.CalmLook,
         _s.DepthEffects, _s.IslandSkinMode, _s.SettingsTheme, _s.ThemeName, _s.CustomAccentHex, _s.DynamicThemes, _s.ClickThrough, _s.SmartGlowEnabled,
         _s.AnimationSpeed, _s.LiveBubble, _s.HideWhenIdle, _s.SmartAwareness, _s.CardSize, _s.LiquidGlass, _s.CardTopBar, _s.MarbleFinish, _s.HighlightText, _s.GoldNumbers, _s.VeinGlow);
 
@@ -763,6 +773,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         CompactViz.Calm = _s.CalmLook;
         ApplyDepthSettings();
         ApplySkin();
+        CheckGalaxy();
         _idleOpacityKey = double.NaN;
         NativeMethods.SetClickThrough(_hwnd, _s.ClickThrough);
         ApplyAccent();
@@ -773,6 +784,8 @@ public partial class IslandWindow : Window, IIslandPresenter
     public void Present(IslandRequest r)
     {
         int token = ++_dropToken;
+        EndMorph();
+        if (ShapeFor(r) is { } shape) { MorphThenShow(shape, r, token); return; }
         // a notification while resting: its icon drops into the island first, the island catches it, then opens
         if (r.Kind == IslandKind.Notification && r.Shape == IslandShape.Auto && r.Motion is "" or "drop" or "fade" && _mode == IslandMode.Compact && !_effectsReduced && IsVisible && _s.DropIn)
         {
@@ -789,6 +802,7 @@ public partial class IslandWindow : Window, IIslandPresenter
 
     private void PresentNow(IslandRequest r)
     {
+        CardShown?.Invoke(r);
         // the card's colour for the line along its top: a goal in the scoring side's colour, other match cards in the competition's,
         // everything else in its kind's colour (an alert's own tint first)
         _topColor = r.Match is { } mv
@@ -1341,9 +1355,9 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// <summary>The marble's gold veins light up in the colour of the moment, then die down: a goal (the scoring team's colour), a notification
     /// (the app's), charging (a calm green breath), a finished download (a light that runs along the veins). The lit veins are a picture laid
     /// over the stone, so only their opacity moves, and only while the pulse lasts. Nothing while the effects are reduced (a game in front).</summary>
-    public void PulseVeins(Color c, VeinPulse kind)
+    public void PulseVeins(Color c, VeinPulse kind, bool lively = false)
     {
-        if (!_s.MarbleFinish || !_s.VeinGlow || _effectsReduced || !IsVisible) return;
+        if (!_s.MarbleFinish || !_s.VeinGlow || (_effectsReduced && !lively) || !IsVisible) return;
         int gen = ++_veinGen;
         VeinGlow.Background = MarbleFinish.VeinLight(0xFF000000u | ((uint)c.R << 16) | ((uint)c.G << 8) | c.B);
         VeinGlow.OpacityMask = null;
@@ -1597,7 +1611,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// in the competition colour; everything else just springs open.</summary>
     private void PlayOpenEffect(IslandRequest r)
     {
-        if (_effectsReduced || !IsVisible) return;
+        if (Calm(r) || !IsVisible) return;
         switch (OpenEffects.For(r))
         {
             case OpenEffect.Ripple: Ring(r.Kind == IslandKind.Discord ? Color.FromRgb(0x58, 0x65, 0xF2) : _accent.Color, 0); break;
@@ -1608,7 +1622,7 @@ public partial class IslandWindow : Window, IIslandPresenter
                 Ring(c, 0.18); Ring(c, 0.42);
                 // the veins of the stone light up in the scoring team's colour (gold for an all-white kit)
                 if (r.Match is { Kind: MatchViewKind.Goal, Goal: { } gl, Match: { } gm })
-                    PulseVeins(Argb(VeinGlowPlan.GoalArgb(gl.ForHome ? gm.HomeArgb : gm.AwayArgb)), VeinPulse.Goal);
+                    PulseVeins(Argb(VeinGlowPlan.GoalArgb(gl.ForHome ? gm.HomeArgb : gm.AwayArgb)), VeinPulse.Goal, ReducedOnlyForIdle);
                 // the island takes the hit as the GOAL banner lands
                 var shake = new DoubleAnimationUsingKeyFrames { BeginTime = TimeSpan.FromMilliseconds(300 / Speed + 900) };
                 double[] xs = { 0, -4, 4, -3, 3, -1.5, 1.5, 0 };
@@ -1818,8 +1832,8 @@ public partial class IslandWindow : Window, IIslandPresenter
         WidgetPanel.BeginAnimation(OpacityProperty, outAnim);
     }
 
-    public void PresentMedia() => Transition(IslandMode.Media);
-    public void Collapse() => Transition(IslandMode.Compact);
+    public void PresentMedia() { EndMorph(); Transition(IslandMode.Media); }
+    public void Collapse() { EndMorph(); Transition(IslandMode.Compact); }
 
     /// <summary>Open cards at the chosen size (small by default): the content scales and the pill follows. The resting pill keeps its size.</summary>
     public static double CardScaleFor(int setting) => setting switch { 1 => 1.0, 2 => 1.1, _ => 0.88 };
@@ -1980,11 +1994,18 @@ public partial class IslandWindow : Window, IIslandPresenter
         WidgetPanel.Width = w; WidgetPanel.Height = h;
         Board.Width = w; Board.Height = h;
         // the board draws its own live dots and goal celebration
-        CardFxBack.Set(r.Fx is { } fx ? fx with { Live = false, Kind = fx.Kind == FxKind.Goal ? FxKind.Football : fx.Kind } : null, _effectsReduced);
+        CardFxBack.Set(r.Fx is { } fx ? fx with { Live = false, Kind = fx.Kind == FxKind.Goal ? FxKind.Football : fx.Kind } : null, Calm(r));
         TileFx.Set(null, true);
-        Board.Set(v, _widgetExpanded, _effectsReduced);
+        Board.Set(v, _widgetExpanded, Calm(r));
         LoadMatchImages(v);
-        if (Board.DrawingLandsIn > 0) FlashVeinsWhenItLands(r.Key, v, Board.DrawingLandsIn);
+        double replayOver = -1;
+        if (Board.DrawingLandsIn > 0 && v.Move is { } move)
+        {
+            double starts = Math.Max(0, Board.DrawingLandsIn - GoalStage.HitAt(move));
+            FlashVeinsWhenItLands(r.Key, v, Board.DrawingLandsIn);
+            GoalDrawingStarts?.Invoke(move, starts);
+            replayOver = starts + GoalStage.OverviewAt(move);
+        }
         string a2 = r.Expandable ? (_widgetExpanded ? "Collapse" : v.Kind == MatchViewKind.Prematch ? "Line-ups" : v.Kind == MatchViewKind.Live ? "More" : "Expand") : r.Action2;
         MatchBtn1.Content = r.Action1; MatchBtn1.Visibility = string.IsNullOrEmpty(r.Action1) ? Visibility.Collapsed : Visibility.Visible;
         MatchBtn2.Content = a2; MatchBtn2.Visibility = string.IsNullOrEmpty(a2) ? Visibility.Collapsed : Visibility.Visible;
@@ -1992,20 +2013,44 @@ public partial class IslandWindow : Window, IIslandPresenter
         MatchBtns.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         // pre-match: the button sits between the two formations; scoreboard: top right of the header
         MatchBtns.HorizontalAlignment = v.Kind == MatchViewKind.Prematch ? HorizontalAlignment.Center : HorizontalAlignment.Right;
-        MatchBtns.Margin = v.Kind == MatchViewKind.Prematch ? new Thickness(0, 96, 0, 0) : new Thickness(0, 10, 14, 0);
+        // a goal replay: its button sits in the top corner of the pitch, clear of the score
+        MatchBtns.Margin = v.Kind == MatchViewKind.Prematch ? new Thickness(0, 96, 0, 0)
+            : v is { Kind: MatchViewKind.Goal, Move: not null } ? new Thickness(0, 132, 20, 0) : new Thickness(0, 10, 14, 0);
+        if (replayOver > 0 && any) HoldButtons(replayOver);
+    }
+
+    private DispatcherTimer? _holdBtns;
+    /// <summary>The Replay button waits until the replay is over, so it doesn't sit on the pitch while the move plays.</summary>
+    private void HoldButtons(double seconds)
+    {
+        _holdBtns?.Stop();
+        MatchBtns.Visibility = Visibility.Hidden;
+        _holdBtns = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds) };
+        _holdBtns.Tick += (s, _) => { ((DispatcherTimer)s!).Stop(); if (MatchBtns.Visibility == Visibility.Hidden) MatchBtns.Visibility = Visibility.Visible; };
+        _holdBtns.Start();
     }
 
     /// <summary>The drawn ball hits the net: the veins light up once more in the scoring side's colour, if that card is still on show.</summary>
     private void FlashVeinsWhenItLands(string key, MatchView v, double seconds)
     {
+        bool lively = ReducedOnlyForIdle;
         if (v is not { Goal: { } goal, Match: { } m }) return;
         var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds) };
         timer.Tick += (_, _) =>
         {
             timer.Stop();
-            if (ShowingKey == key) PulseVeins(Argb(VeinGlowPlan.GoalArgb(goal.ForHome ? m.HomeArgb : m.AwayArgb)), VeinPulse.Goal);
+            if (ShowingKey == key) PulseVeins(Argb(VeinGlowPlan.GoalArgb(goal.ForHome ? m.HomeArgb : m.AwayArgb)), VeinPulse.Goal, lively);
         };
         timer.Start();
+    }
+
+    /// <summary>The goal replay again from the start; -1 when there is nothing to replay.</summary>
+    public double ReplayDrawing()
+    {
+        if (_mode != IslandMode.Widget || _widgetReq is not { Match: { Move: { } move } v } r) return -1;
+        double lands = Board.RestartDrawing();
+        if (lands > 0) { FlashVeinsWhenItLands(r.Key, v, lands); GoalDrawingStarts?.Invoke(move, 0.05); HoldButtons(0.05 + GoalStage.OverviewAt(move)); }
+        return lands;
     }
 
     /// <summary>Discord voice room / evening recap: drawn board plus real buttons (Mute / Deafen).</summary>
@@ -2169,6 +2214,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// <summary>Fully rounded pill, or (docked to the top edge) flat top with rounded bottom like a notch.</summary>
     private void ApplyCorners()
     {
+        if (MorphCorners()) return;
         double h = Pill.ActualHeight > 0 ? Pill.ActualHeight : 32;
         double r = Math.Min(h / 2, _mode is IslandMode.Compact or IslandMode.Glance ? 30 : Math.Max(14, _look.ExpandedCorner));
         Pill.CornerRadius = Docked ? new CornerRadius(0, 0, r, r) : new CornerRadius(r);
@@ -2180,7 +2226,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         OccFx.Corner = ir;
         GlassLayer.CornerRadius = Docked ? new CornerRadius(0, 0, Math.Max(0, ir - 1), Math.Max(0, ir - 1)) : new CornerRadius(Math.Max(0, ir - 1));
         DimShade.CornerRadius = Docked ? new CornerRadius(0, 0, ir, ir) : new CornerRadius(ir);
-        VeinGlow.CornerRadius = Docked ? new CornerRadius(0, 0, ir, ir) : new CornerRadius(ir);
+        VeinGlow.CornerRadius = VeinBeat.CornerRadius = StarTwinkle.CornerRadius = Docked ? new CornerRadius(0, 0, ir, ir) : new CornerRadius(ir);
         SkyLayer.Corner = ir;
         AmbienceGlow.RadiusX = AmbienceGlow.RadiusY = BeatGlow.RadiusX = BeatGlow.RadiusY = ir;
         Backdrop.RadiusX = Backdrop.RadiusY = AmbientArt.RadiusX = AmbientArt.RadiusY = AmbientShade.RadiusX = AmbientShade.RadiusY = ir;
@@ -2454,7 +2500,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void UpdateTimers()
     {
         bool show = IsVisible;
-        bool viz = show && _info.HasSession && _s.ShowVisualizer && !_effectsReduced && (_mode == IslandMode.Compact || _mode == IslandMode.Media);
+        bool viz = show && _info.HasSession && (_s.ShowVisualizer || (_s.MarbleFinish && _s.VeinDance)) && !_effectsReduced && (_mode == IslandMode.Compact || _mode == IslandMode.Media);
         // playing: in step with the screen's render clock, capped at 60 fps (smooth, and no extra cost on 144-260 Hz monitors);
         // paused / stopped: a slow timer lets the bars settle
         bool onFrame = viz && _info.IsPlaying;
@@ -2463,7 +2509,7 @@ public partial class IslandWindow : Window, IIslandPresenter
             _vizOnFrame = onFrame;
             if (onFrame) CompositionTarget.Rendering += VizFrame; else CompositionTarget.Rendering -= VizFrame;
             SpectrumWanted?.Invoke(onFrame);
-            if (!onFrame) { _beat = 0; BeatGlow.Opacity = 0; }
+            if (!onFrame) { _beat = 0; BeatGlow.Opacity = 0; StopDance(0); }
         }
         if (viz && !onFrame) { _vizTimer.Interval = TimeSpan.FromMilliseconds(100); _vizTimer.Start(); }
         else _vizTimer.Stop();
@@ -2504,6 +2550,7 @@ public partial class IslandWindow : Window, IIslandPresenter
             BeatGlow.Opacity = 0.25 + 0.75 * _beat;
         }
         else if (BeatGlow.Opacity > 0) BeatGlow.Opacity = Math.Max(0, BeatGlow.Opacity - dt * 3);
+        DanceVeins(bands, peak, dt);
     }
 
     // ------------------------------------------------------------------ helpers

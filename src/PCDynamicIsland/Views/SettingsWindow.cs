@@ -542,6 +542,11 @@ public sealed class SettingsWindow : Window
         Toggle("Highlight text and numbers (scores, times and percentages bold and bright with small quiet units; on marble the stone darkens softly behind the letters)", () => _s.HighlightText, v => _s.HighlightText = v);
         Toggle("Gold numbers (on black marble the highlighted numbers are polished gold instead of white; coloured ones, like a battery level, keep their colour)", () => _s.GoldNumbers, v => _s.GoldNumbers = v);
         Toggle("Glowing veins (on black marble the gold veins light up in the colour of the moment: a team's colour on its goal, the app's colour on a notification, green while charging, a light running along them when a download finishes)", () => _s.VeinGlow, v => _s.VeinGlow = v);
+        Toggle("Dancing veins (on black marble the veins flare with every kick of the bass while music plays, in the album's colour)", () => _s.VeinDance, v => _s.VeinDance = v);
+        Toggle("Veins across the screen (your team scores: the veins break out of the island and run over the screen for two seconds; clicks pass through, never over a game)", () => _s.ScreenVeins, v => _s.ScreenVeins = v);
+        Toggle("Gold dust (a download, a timer or a focus session finishes: a burst of gold out of the island)", () => _s.GoldDust, v => _s.GoldDust = v);
+        Toggle("Shape shifting (the resting island turns into a spinning ball for a goal and a ringing bell for a reminder, then opens)", () => _s.ShapeShift, v => _s.ShapeShift = v);
+        Toggle("Night sky (from midnight to dawn the marble becomes a galaxy and its veins trails of stars)", () => _s.GalaxyNights, v => _s.GalaxyNights = v);
         Toggle("Colour line on top of cards (a thin line in each card's colour: blue for weather, green for batteries, the team's colour for a goal...)", () => _s.CardTopBar, v => _s.CardTopBar = v);
         Toggle("Occasions (once a day, a short moment for the season: snow in winter, lanterns in Ramadan, Eid, New Year, Champions League nights)", () => _s.Occasions, v => _s.Occasions = v);
         Combo("Island skin (the resting bar while music plays: artwork, a live wave and a progress ring you can click to play / pause)", IslandSkins.Names.ToList(),
@@ -663,7 +668,8 @@ public sealed class SettingsWindow : Window
         Slider("Countdown starts before kick-off", 5, 60, 5, () => _s.FootballPrematchMinutes, v => _s.FootballPrematchMinutes = (int)Math.Round(v), "{0:0} min");
         Toggle("Scorer photo on goal cards (Wikipedia, else the shirt with their number)", () => _s.FootballPhotos, v => _s.FootballPhotos = v);
         Toggle("Full-time stats (the full-time card turns over to possession, shots, corners and fouls)", () => _s.MatchStatsFlip, v => _s.MatchStatsFlip = v);
-        Toggle("Goal drawing (the goal drawn on a pitch pass by pass, from where the move began to where the ball hit the net; it follows a few seconds after the goal)", () => _s.GoalDrawing, v => _s.GoalDrawing = v);
+        Toggle("Goal replay (a few seconds after a goal, the move is replayed under the card on a 3D pitch: pass by pass with a camera on the ball, the finish into the net and a view from the shooter's side)", () => _s.GoalDrawing, v => _s.GoalDrawing = v);
+        Toggle("Replay sounds (a knock for each pass, the shot and the net; only with the island sounds on)", () => _s.GoalSounds, v => _s.GoalSounds = v);
         Toggle("My team's centre (position, form, next matches, headlines; a match-day card two hours before kick-off; tray > Widgets > My team)", () => _s.TeamCenter, v => _s.TeamCenter = v);
         Toggle("Live scores in the resting island (your match and the other live matches of the league take turns; the minute ticks)", () => _s.FootballTicker, v => _s.FootballTicker = v);
         Group("Competitions I follow");

@@ -255,6 +255,22 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.19 — the goal replay, and veins that come alive
+
+- **Goal replay** (Settings > Football): the goal drawing is now a cinematic replay. A pitch in 3D with a camera that follows the ball,
+  the players who touched it with their initials, a caption of who passes to whom, lofted crosses with their shadow, the finish in slow
+  motion into a net that bulges, a second view from the shooter's side, then the whole move with how long it took, how far the ball went
+  and how big a chance the shot was (our own estimate from its position). A **Replay** button plays it again, and its own sounds (a knock
+  per pass, the shot, the net) go with it when island sounds are on. It plays in full even when the PC hasn't been touched for a while.
+- **Veins across the screen** when your team scores: they break out of the island and run over the screen for two seconds (clicks go
+  through; never over a game or a fullscreen app).
+- **Shape shifting**: the resting island becomes a spinning ball for a goal and a ringing bell for a reminder, then opens.
+- **Dancing veins**: while music plays, the marble's veins flare with the bass in the album's colour.
+- **Gold dust** bursts out of the island when a download, a timer or a focus session finishes.
+- **Night sky**: from midnight to dawn the black marble turns into a galaxy and its veins into trails of stars.
+- Each has its own switch in Settings > Appearance. Previews from a terminal: `--widget goal-draw`, `morph-ball`, `morph-bell`,
+  `screen-veins`, `dust`, `galaxy`.
+
 ## v1.18 — the goal drawn in front of you, and a shot map
 
 - **Goal drawing** (Settings > Football, on by default): a few seconds after a goal, a pitch opens under the goal card and the move is drawn

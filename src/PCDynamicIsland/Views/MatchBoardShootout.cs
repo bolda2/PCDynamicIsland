@@ -28,7 +28,7 @@ public sealed partial class MatchBoard
             // a new card draws once the GOAL banner has gone; data arriving later draws at once; a replay starts right away
             _moveAt = reduced ? 0 : v!.Tag == "replay" ? 0.6 : fresh ? 2.6 : Math.Max(_t + 0.35, 2.6);
             _panelAt = reduced ? 0 : v!.Tag == "replay" ? 0.1 : fresh ? 1.4 : Math.Max(_t, 1.4);
-            if (!reduced) DrawingLandsIn = _moveAt - _t + v!.Move!.Steps.Sum(s => GoalMoves.StepSeconds(s.Kind));
+            if (!reduced) DrawingLandsIn = _moveAt - _t + GoalStage.HitAt(v!.Move!);
         }
         _hadMove = move;
         int kicks = v?.Kicks?.Count ?? 0;
@@ -37,6 +37,16 @@ public sealed partial class MatchBoard
         bool build = v?.Kind == MatchViewKind.Goal && v.Plays is { Count: > 0 };
         if (build && !_hadBuildUp) _buildAt = reduced ? 0 : fresh ? 1.0 : _t;
         _hadBuildUp = build;
+    }
+
+    /// <summary>The replay again from the start; returns the seconds until the ball hits the net (-1 when there's nothing to replay).</summary>
+    public double RestartDrawing()
+    {
+        if (_v?.Move is not { } mv || _reduced) return -1;
+        _moveAt = _t + 0.05;
+        UpdateRunning();
+        InvalidateVisual();
+        return 0.05 + GoalStage.HitAt(mv);
     }
 
     private bool ArrivalMoving => (_kickAt >= 0 && _t - _kickAt < 0.9) || (_buildAt >= 0 && _t - _buildAt < 1.3)
