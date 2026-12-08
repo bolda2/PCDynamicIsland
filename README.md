@@ -255,6 +255,12 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.25 — the match clock rides on top
+
+- **Match clock**: a small gold-rimmed tab sitting on the score (hanging under it when the island is at the top), with a blinking red dot;
+  added time in amber ("90+4′"). The score bug itself is narrower.
+- Fixed: after the island stepped aside for the mouse, the music island could stay faded.
+
 ## v1.24 — the cover look, smaller islands, the assist and a broadcast clock
 
 - **Cover look**: while music plays the song's artwork fills the resting island, with its title, a white play button and a gold progress

@@ -178,7 +178,7 @@ public partial class IslandWindow : Window, IIslandPresenter
             if (_effectsReduced == value) return; _effectsReduced = value;
             UpdateTwinkle();
             foreach (var rt in new[] { CompactBadge, BatteryChipText, NetDnVal, NetUpVal, BubbleText, DualDownVal, DualUpVal }) rt.Animate = !value;
-            PillBug.Motion = MatchBug.Motion = !value;
+            ClockTab.Motion = !value;
             SkyLayer.Allowed = !value;
             UpdateMedia(_info); UpdateTimers();
         }
@@ -1022,6 +1022,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         Rect Of(FrameworkElement e) => e.TransformToAncestor(this).TransformBounds(new Rect(e.RenderSize));
         var area = Of(Pill);
         if (_splitShown) area.Union(Of(MatchIsland));
+        if (ClockTab.Visibility == Visibility.Visible) area.Union(Of(ClockTab));
         if (_bubbleShown) area.Union(Of(Bubble));
         area.Inflate(30, 20);
         var all = new RenderTargetBitmap((int)Math.Ceiling(ActualWidth * k), (int)Math.Ceiling(ActualHeight * k), 96 * k, 96 * k, PixelFormats.Pbgra32);
@@ -1609,8 +1610,10 @@ public partial class IslandWindow : Window, IIslandPresenter
         _makingWay = on;
         NativeMethods.SetClickThrough(_hwnd, on || _s.ClickThrough);
         if (on) Pill.BeginAnimation(OpacityProperty, new DoubleAnimation(0.12, TimeSpan.FromMilliseconds(160)));
-        if (_splitShown) MatchIsland.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 0.12 : 1, TimeSpan.FromMilliseconds(160)));
         else { _idleOpacityKey = double.NaN; UpdateIdleVisibility(); }
+        // the second island and the match clock step aside and come back with the pill
+        if (_splitShown) MatchIsland.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 0.12 : 1, TimeSpan.FromMilliseconds(160)));
+        ClockTab.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 0.12 : 1, TimeSpan.FromMilliseconds(160)));
         Shadow.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 0 : 0.85, TimeSpan.FromMilliseconds(160)));
     }
 

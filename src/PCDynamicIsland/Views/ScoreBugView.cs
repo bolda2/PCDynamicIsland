@@ -4,34 +4,28 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Threading;
 using PCDynamicIsland.Core;
 
 namespace PCDynamicIsland.Views;
 
 /// <summary>
-/// The resting island's TV score bug: slanted panels in each side's colour with the crests on white discs, the score in two gold tiles
-/// underlined in the team colours, and a broadcast clock: an ivory block with the minute in big figures, its mark blinking red while the
-/// match is on, a thin line for how far through it is, and the added time on a red board beside it. A goal sweeps the scorer's name
-/// across in their colour; when the live ticker moves on to another match, it slides in.
+/// The resting island's TV score bug: slanted panels in each side's colour with the crests on white discs and the score in two gold tiles
+/// underlined in the team colours (the clock rides on top, see <see cref="MatchClockTab"/>). A goal sweeps the scorer's name across in
+/// their colour; when the live ticker moves on to another match, it slides in.
 /// </summary>
 public sealed class ScoreBugView : FrameworkElement
 {
-    private const double Edge = 4, Gap = 5, Slant = 8, TileGap = 8, DialGap = 6;
+    private const double Edge = 4, Gap = 5, Slant = 8, TileGap = 8;
 
     private ScoreBugData? _d;
     private ImageSource? _home, _away;
     private uint _flash;
     private int _bannerSide;
-    private bool _lit = true, _motion = true;
-    private readonly DispatcherTimer _blink = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(1000) };
 
     private static readonly Typeface Bold = new(new FontFamily("Segoe UI Variable Display, Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal),
         Number = new(new FontFamily("Bahnschrift, Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
     private static readonly Brush Ivory = Solid(0xFFF8F5EE), Shade = Solid(0xC0000000), TileFill = Solid(0xF20A0A0E), CardRed = Solid(0xFFE5342C),
-        Disc = Solid(0xFFF4F5F8), DiscShadow = Solid(0x66000000), Ink = Solid(0xFF17171C), MarkRed = Solid(0xFFD7263D), MarkFaint = Solid(0x40D7263D),
-        ClockFace = Down(0xFFFFFDF8, 0xFFE8E1D1), ClockBreak = Down(0xFFFFD46A, 0xFFF3AE2B), ClockDone = Down(0xFF4A4B57, 0xFF2D2E37),
-        Board = Down(0xFFEE4547, 0xFFB30F20), LineBack = Solid(0x2417171C), LineTick = Solid(0x5017171C);
+        Disc = Solid(0xFFF4F5F8), DiscShadow = Solid(0x66000000);
     private static readonly Pen TileEdge = FrozenPen(Solid(0x80E5BE62), 1), DashPen = FrozenPen(Solid(0xB0E5BE62), 1.6);
 
     /// <summary>1 right after a goal, easing to 0: the flood of the scorer's colour and the swell of their number.</summary>
@@ -46,27 +40,6 @@ public sealed class ScoreBugView : FrameworkElement
 
     private static DependencyProperty Register(string name, double start) =>
         DependencyProperty.Register(name, typeof(double), typeof(ScoreBugView), new FrameworkPropertyMetadata(start, FrameworkPropertyMetadataOptions.AffectsRender));
-
-    public ScoreBugView()
-    {
-        _blink.Tick += (_, _) => { _lit = !_lit; InvalidateVisual(); };
-        IsVisibleChanged += (_, _) => UpdateBlink();
-        Unloaded += (_, _) => _blink.Stop();
-    }
-
-    /// <summary>Whether the live dot may blink (off while effects are reduced).</summary>
-    public bool Motion
-    {
-        get => _motion;
-        set { if (_motion == value) return; _motion = value; UpdateBlink(); }
-    }
-
-    private void UpdateBlink()
-    {
-        bool on = _motion && IsVisible && _d is { InPlay: true } && _d.Status is not "HT" and not "PEN";
-        if (on == _blink.IsEnabled) return;
-        if (on) _blink.Start(); else { _blink.Stop(); _lit = true; InvalidateVisual(); }
-    }
 
     public void Show(ScoreBugData? data, bool animate)
     {
@@ -95,7 +68,6 @@ public sealed class ScoreBugView : FrameworkElement
             Timeline.SetDesiredFrameRate(sweep, 30);
             BeginAnimation(BannerProperty, sweep);
         }
-        UpdateBlink();
         InvalidateMeasure();
         InvalidateVisual();
     }
@@ -124,19 +96,13 @@ public sealed class ScoreBugView : FrameworkElement
         return p;
     }
 
-    private sealed record Parts(FormattedText Home, FormattedText Away, double Crest, double Panel, double Tile, double Score, double Clock)
+    private sealed record Parts(FormattedText Home, FormattedText Away, double Crest, double Panel, double Tile, double Score)
     {
         public double HomeX { get; init; }
         public double AwayX { get; init; }
         public Geometry? HomeShade { get; init; }
         public Geometry? AwayShade { get; init; }
-        public FormattedText? Minute { get; init; }
-        public FormattedText? Mark { get; init; }
-        public FormattedText? MarkOff { get; init; }
-        public FormattedText? Added { get; init; }
-        public double Block { get; init; }
         public double Bug => Panel * 2 + Score;
-        public double Width => Bug + Clock;
     }
 
     private FormattedText Text(string s, Typeface face, double size, Brush b) =>
@@ -163,26 +129,14 @@ public sealed class ScoreBugView : FrameworkElement
             tile = Math.Ceiling(Text(d.Middle, Number, 14, Ivory).WidthIncludingTrailingWhitespace) + 16;
             score = Math.Max(46, tile);
         }
-        if (d.Status.Length == 0) return new Parts(home, away, crest, panel, tile, score, 0);
-        var (_, minute, added) = d.Dial();
-        bool word = d.Status is "HT" or "FT" or "PEN";
-        double big = h >= 30 ? 15.5 : 14.5;
-        var figures = word ? Text(minute, Bold, h >= 30 ? 12 : 11, d.Status == "FT" ? Ivory : Ink) : Text(minute, Number, big, Ink);
-        var mark = word ? null : Text("\u2032", Bold, big - 2, MarkRed);
-        var plus = added.Length > 0 ? Text(added, Number, h >= 30 ? 12.5 : 11.5, Ivory) : null;
-        double block = Math.Max(word ? 30 : 34, Math.Ceiling(figures.WidthIncludingTrailingWhitespace + (mark?.WidthIncludingTrailingWhitespace ?? 0) + 12));
-        double clock = DialGap + block + (plus == null ? 0 : 3 + Math.Ceiling(plus.WidthIncludingTrailingWhitespace) + 8);
-        return new Parts(home, away, crest, panel, tile, score, clock)
-        {
-            Minute = figures, Mark = mark, MarkOff = word ? null : Text("\u2032", Bold, big - 2, MarkFaint), Added = plus, Block = block
-        };
+        return new Parts(home, away, crest, panel, tile, score);
     }
 
     protected override Size MeasureOverride(Size available)
     {
         double h = double.IsInfinity(available.Height) ? 30 : available.Height;
         if (_d == null) return new Size(0, h);
-        return new Size(Layout(_d, h).Width, h);
+        return new Size(Layout(_d, h).Bug, h);
     }
 
     // ------------------------------------------------------------------ drawing
@@ -192,7 +146,7 @@ public sealed class ScoreBugView : FrameworkElement
         double h = ActualHeight, cy = h / 2;
         var p = Layout(d, h);
         double w = p.Bug, pop = Pop, enter = Enter;
-        dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, p.Width, h));      // the whole bug takes clicks
+        dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, h));      // the whole bug takes clicks
         dc.PushOpacity(Math.Clamp(enter, 0, 1));
         dc.PushTransform(new TranslateTransform(0, (1 - enter) * 8));
 
@@ -212,7 +166,6 @@ public sealed class ScoreBugView : FrameworkElement
         Reds(dc, d.AwayReds, p.AwayX - 6, cy, -1);
 
         Score(dc, d, p, h, pop);
-        if (p.Clock > 0) MatchClock(dc, d, p, w + DialGap, h);
         if (Banner > 0.001) GoalBanner(dc, d, capsule, w, h);
 
         dc.Pop();
@@ -309,37 +262,6 @@ public sealed class ScoreBugView : FrameworkElement
         dc.DrawLine(DashPen, new Point(dx - 2, h / 2), new Point(dx + 2, h / 2));
     }
 
-    /// <summary>The clock as broadcasts draw it: the minute in big figures on an ivory block (its mark blinking while the ball is in play),
-    /// a red line underneath for how far through the match is, and the added time on a red board. Amber at half-time, dark at full time.</summary>
-    private void MatchClock(DrawingContext dc, ScoreBugData d, Parts p, double x, double h)
-    {
-        var block = new Rect(x, 2, p.Block, h - 4);
-        bool word = d.Status is "HT" or "FT" or "PEN";
-        dc.DrawRoundedRectangle(DiscShadow, null, new Rect(block.X, block.Y + 1.2, block.Width, block.Height), 6, 6);
-        dc.DrawRoundedRectangle(d.Status == "FT" ? ClockDone : word ? ClockBreak : ClockFace, null, block, 6, 6);
-        if (p.Minute is { } figures)
-        {
-            double markW = p.Mark?.WidthIncludingTrailingWhitespace ?? 0, tx = block.X + (block.Width - figures.WidthIncludingTrailingWhitespace - markW) / 2;
-            double ty = block.Y + (block.Height - figures.Height) / 2 - (word ? 0 : 1.4);
-            dc.DrawText(figures, new Point(tx, ty));
-            if (p.Mark is { } mark) dc.DrawText(_lit ? mark : p.MarkOff!, new Point(tx + figures.WidthIncludingTrailingWhitespace + 0.5, ty));
-        }
-        if (!word)
-        {
-            double fraction = d.Dial().Fraction;
-            var line = new Rect(block.X + 5, block.Bottom - 3.8, block.Width - 10, 2);
-            dc.DrawRoundedRectangle(LineBack, null, line, 1, 1);
-            if (fraction > 0) dc.DrawRoundedRectangle(MarkRed, null, new Rect(line.X, line.Y, Math.Max(2, line.Width * fraction), line.Height), 1, 1);
-            dc.DrawRectangle(LineTick, null, new Rect(line.X + line.Width / 2 - 0.5, line.Y - 1, 1, line.Height + 2));      // half-time
-        }
-        if (p.Added is { } added)
-        {
-            var board = new Rect(block.Right + 3, block.Y, Math.Ceiling(added.WidthIncludingTrailingWhitespace) + 8, block.Height);
-            dc.DrawRoundedRectangle(Board, null, board, 5, 5);
-            dc.DrawText(added, new Point(board.X + (board.Width - added.WidthIncludingTrailingWhitespace) / 2, board.Y + (board.Height - added.Height) / 2));
-        }
-    }
-
     /// <summary>A goal: a band in the scorer's colour sweeps in from their side with the ball and their name.</summary>
     private void GoalBanner(DrawingContext dc, ScoreBugData d, Geometry capsule, double w, double h)
     {
@@ -374,14 +296,6 @@ public sealed class ScoreBugView : FrameworkElement
         if (lum >= 0.16) return c | 0xFF000000;
         uint Lift(int s) => (uint)(((c >> s) & 0xFF) + (255 - ((c >> s) & 0xFF)) * 0.4);
         return 0xFF000000 | (Lift(16) << 16) | (Lift(8) << 8) | Lift(0);
-    }
-
-    private static Brush Down(uint top, uint bottom)
-    {
-        var b = new LinearGradientBrush(Color.FromArgb((byte)(top >> 24), (byte)(top >> 16), (byte)(top >> 8), (byte)top),
-            Color.FromArgb((byte)(bottom >> 24), (byte)(bottom >> 16), (byte)(bottom >> 8), (byte)bottom), 90);
-        b.Freeze();
-        return b;
     }
 
     private static Brush Solid(uint c)

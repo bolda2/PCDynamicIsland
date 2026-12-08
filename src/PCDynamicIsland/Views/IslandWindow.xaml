@@ -505,5 +505,11 @@
                 <Rectangle x:Name="MatchShade" Fill="Black" Opacity="0" IsHitTestVisible="False"/>
             </Grid>
         </Border>
+        <!-- the match clock rides on whichever island holds the score bug -->
+        <v:MatchClockTab x:Name="ClockTab" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False">
+            <v:MatchClockTab.RenderTransform>
+                <TransformGroup><TranslateTransform x:Name="ClockMove"/></TransformGroup>
+            </v:MatchClockTab.RenderTransform>
+        </v:MatchClockTab>
     </Grid>
 </Window>

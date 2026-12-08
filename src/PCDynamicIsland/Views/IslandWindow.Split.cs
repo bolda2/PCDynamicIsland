@@ -40,6 +40,28 @@ public partial class IslandWindow
             try { _bugClick?.Invoke(); } catch (Exception ex) { Logger.Error("Match island click failed", ex); }
         };
         MatchIsland.SizeChanged += (_, _) => { PlaceSplit(); PlaceBubble(); };
+        ClockTab.RenderTransform = new TransformGroup { Children = { ClockMove, _pillShift, _pillSplit } };
+        LayoutUpdated += (_, _) => PlaceClock();
+    }
+
+    /// <summary>The match clock rides on its island: on top when the island sits low on the screen, underneath when it sits high.</summary>
+    private void PlaceClock()
+    {
+        FrameworkElement? bug = _mode != IslandMode.Compact || _morphing || !IsVisible || !TvOn || !ClockTab.HasClock ? null
+            : _splitShown ? MatchBug : PillBug.Visibility == Visibility.Visible ? PillBug : null;
+        if (bug == null || bug.ActualWidth <= 0)
+        {
+            if (ClockTab.Visibility != Visibility.Collapsed) ClockTab.Visibility = Visibility.Collapsed;
+            return;
+        }
+        if (ClockTab.Visibility != Visibility.Visible) ClockTab.Visibility = Visibility.Visible;
+        FrameworkElement island = _splitShown ? MatchIsland : Pill;
+        var at = VisualTreeHelper.GetOffset(island);          // where it is laid out; the slides come along through the shared transforms
+        double centre = at.X + (_splitShown ? MatchMove.X : 0) + bug.TranslatePoint(new Point(bug.ActualWidth / 2, 0), island).X;
+        double w = ClockTab.ActualWidth > 0 ? ClockTab.ActualWidth : ClockTab.DesiredSize.Width;
+        double x = Math.Round(centre - w / 2), y = IslandPlacement.IsBottom(_s.Position) ? at.Y - MatchClockTab.TabHeight + 4 : at.Y + island.ActualHeight - 4;
+        if (Math.Abs(ClockMove.X - x) > 0.1) ClockMove.X = x;
+        if (Math.Abs(ClockMove.Y - y) > 0.1) ClockMove.Y = y;
     }
 
     /// <summary>The match the resting island shows as a score bug; null when there is none.</summary>
@@ -51,6 +73,7 @@ public partial class IslandWindow
         bool animate = !_effectsReduced && IsVisible;
         PillBug.Show(bug, animate);
         MatchBug.Show(bug, animate);
+        ClockTab.Show(bug);
         LoadCrests(bug);
         RefreshChips();
         UpdateIdleVisibility();
@@ -111,6 +134,7 @@ public partial class IslandWindow
         PlaceSplit();
         UpdateBubbleVisibility();
         PlaceBubble();
+        PlaceClock();
     }
 
     /// <summary>Puts the second island beside the pill and slides the pill over, so the two (and a bubble) sit centred together.</summary>
