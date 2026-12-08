@@ -22,7 +22,16 @@ public sealed class MatchClockTab : FrameworkElement
 
     private static readonly Typeface Number = new(new FontFamily("Bahnschrift, Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
     private static readonly Brush Back = Solid(0xF50E0E12), Ivory = Solid(0xFFF8F5EE), Amber = Solid(0xFFFFB020), Grey = Solid(0xFFB9B9C2),
-        Red = Solid(0xFFFF4B4B), Halo = Solid(0x55FF4B4B), RedDim = Solid(0xFF8E2E2E), Shadow = Solid(0x66000000);
+        Red = Solid(0xFFFF4B4B), Halo = Solid(0x55FF4B4B), RedDim = Solid(0xFF8E2E2E), Shadow = Solid(0x66000000),
+        WarmBack = Solid(0xF5231C15), WarmText = Solid(0xFFF1E7D3), WarmDot = Solid(0xFFD97E62), WarmHalo = Solid(0x45D97E62), WarmDim = Solid(0xFF7A4A3A);
+
+    private bool _warm;
+    /// <summary>The calm warm-marble colours.</summary>
+    public bool WarmStyle
+    {
+        get => _warm;
+        set { if (_warm == value) return; _warm = value; Show(_d); }
+    }
 
     public MatchClockTab()
     {
@@ -49,7 +58,7 @@ public sealed class MatchClockTab : FrameworkElement
         {
             var (_, minute, added) = data.Dial();
             bool word = data.Status is "HT" or "FT" or "PEN";
-            _text = (Text(word ? minute : minute + (added.Length == 0 ? "′" : ""), data.Status == "FT" ? Grey : word ? Amber : Ivory),
+            _text = (Text(word ? minute : minute + (added.Length == 0 ? "′" : ""), data.Status == "FT" ? Grey : word ? Amber : _warm ? WarmText : Ivory),
                 added.Length == 0 ? null : Text(added + "′", Amber), !word);
         }
         UpdateBlink();
@@ -77,13 +86,13 @@ public sealed class MatchClockTab : FrameworkElement
         double w = ActualWidth, h = ActualHeight, cy = h / 2;
         var tab = new Rect(0.5, 0.5, w - 1, h - 1);
         dc.DrawRoundedRectangle(Shadow, null, new Rect(tab.X, tab.Y + 1, tab.Width, tab.Height), tab.Height / 2, tab.Height / 2);
-        var rim = new Pen(MarbleFinish.Rim, 1);
-        dc.DrawRoundedRectangle(Back, rim, tab, tab.Height / 2, tab.Height / 2);
+        var rim = new Pen(_warm ? MarbleFinish.WarmRim : MarbleFinish.Rim, 1);
+        dc.DrawRoundedRectangle(_warm ? WarmBack : Back, rim, tab, tab.Height / 2, tab.Height / 2);
         double x = (w - ContentWidth) / 2;
         if (_text.Dot)
         {
-            if (_lit) dc.DrawEllipse(Halo, null, new Point(x + 2.5, cy), 4, 4);
-            dc.DrawEllipse(_lit ? Red : RedDim, null, new Point(x + 2.5, cy), 2.2, 2.2);
+            if (_lit) dc.DrawEllipse(_warm ? WarmHalo : Halo, null, new Point(x + 2.5, cy), 4, 4);
+            dc.DrawEllipse(_lit ? (_warm ? WarmDot : Red) : (_warm ? WarmDim : RedDim), null, new Point(x + 2.5, cy), 2.2, 2.2);
             x += 10;
         }
         dc.DrawText(main, new Point(x, cy - main.Height / 2));

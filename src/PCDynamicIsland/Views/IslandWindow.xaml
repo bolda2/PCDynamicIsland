@@ -226,6 +226,7 @@
                         <Path x:Name="SkinRingTicks" StrokeThickness="0.9" Visibility="Collapsed"/>
                         <Ellipse x:Name="SkinRingTrack" StrokeThickness="2.2"/>
                         <Path x:Name="SkinRingArc" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                        <Path x:Name="SkinBars" Fill="#FFD6AE72" Stroke="#FFD6AE72" StrokeThickness="0.8" StrokeLineJoin="Round" Visibility="Collapsed"/>
                         <TextBlock x:Name="SkinRingGlyph" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="8.5"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Grid>

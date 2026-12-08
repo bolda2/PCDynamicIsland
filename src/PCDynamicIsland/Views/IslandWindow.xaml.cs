@@ -353,6 +353,18 @@ public partial class IslandWindow : Window, IIslandPresenter
     {
         StopChromeMotion();
         bool marble = _s.MarbleFinish;
+        // the calm island is matte: no sheen or edge light (the sheen also showed square past the rounded corners)
+        Sheen.Opacity = EdgeLight.Opacity = compact && WarmOn ? 0 : 1;
+        if (compact && WarmOn)
+        {
+            // the calm resting island: warm stone, a thin gold edge, no polish and no night stars
+            Pill.Background = MarbleFinish.WarmBody;
+            Pill.BorderBrush = MarbleFinish.WarmRim;
+            Pill.BorderThickness = Docked ? new Thickness(1, 0, 1, 1) : new Thickness(1);
+            GlassLayer.Visibility = Visibility.Collapsed;
+            DressMatchIsland();
+            return;
+        }
         if (compact && _skinSpec is { } sk)
         {
             // island skin: its own glassy gradient and edge (on marble: the stone and the gold rim, the skin keeps its wave and ring)
@@ -439,6 +451,25 @@ public partial class IslandWindow : Window, IIslandPresenter
     private static readonly Brush GlassInnerRim = Frozen(new LinearGradientBrush(Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x06, 0xFF, 0xFF, 0xFF), 90));
 
     /// <summary>The glass's inner rim and the light from above, tinted faintly with the island's colour (skins bring their own finish).</summary>
+    private bool WarmOn => _s.WarmLook && _s.MarbleFinish;
+    private static readonly SolidColorBrush WarmGold = Frozen(new SolidColorBrush(Color.FromRgb(0xD6, 0xAE, 0x72)));
+    // not a solid brush on purpose: the rolling numbers take it as it is instead of brightening it
+    private static readonly Brush WarmFigures = Frozen(new LinearGradientBrush(Color.FromRgb(0xE2, 0xC0, 0x86), Color.FromRgb(0xCB, 0xA2, 0x68), 90));
+    private static readonly System.Windows.Media.Geometry PauseBars = Frozen(new GeometryGroup { Children = { new RectangleGeometry(new Rect(8, 7, 2.8, 10), 1.4, 1.4), new RectangleGeometry(new Rect(13.2, 7, 2.8, 10), 1.4, 1.4) } });
+    private static readonly System.Windows.Media.Geometry PlayMark = Frozen(System.Windows.Media.Geometry.Parse("M9,7 L17,12 L9,17 Z"));
+
+    /// <summary>The calm warm look's colours on the bug, its clock, the wave and the numbers.</summary>
+    private void ApplyWarm()
+    {
+        bool warm = WarmOn;
+        PillBug.WarmStyle = MatchBug.WarmStyle = ClockTab.WarmStyle = warm;
+        SkinWaveView.ProgressWave = warm;
+        if (!warm) return;
+        foreach (var t in new[] { NetDnVal, NetUpVal, BatteryChipText }) t.Foreground = WarmFigures;
+        NetDnArrow.Foreground = NetUpArrow.Foreground = WarmGold;
+        Shadow.Background = new RadialGradientBrush(new GradientStopCollection { new(Color.FromArgb(0x66, 0, 0, 0), 0.55), new(Color.FromArgb(0, 0, 0, 0), 1) });
+    }
+
     private void ApplyGlassLayer()
     {
         bool marble = _s.MarbleFinish;
@@ -752,14 +783,14 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// these (update check, profile memory, ...) re-applies nothing, so the island never jolts for a background save.</summary>
     private string LookKey() => string.Join("|", _s.GalaxyNights, _s.MarbleFinish, _s.VeinDance, _s.IslandScale, _s.Position, _s.DockToTop, _s.Ambience, _s.CompactStyleMode, _s.AppAwareLook, _s.CalmLook,
         _s.DepthEffects, _s.IslandSkinMode, _s.SettingsTheme, _s.ThemeName, _s.CustomAccentHex, _s.DynamicThemes, _s.ClickThrough, _s.SmartGlowEnabled,
-        _s.AnimationSpeed, _s.LiveBubble, _s.HideWhenIdle, _s.SmartAwareness, _s.CardSize, _s.LiquidGlass, _s.CardTopBar, _s.MarbleFinish, _s.HighlightText, _s.GoldNumbers, _s.VeinGlow, _s.TvScore, _s.CoverLook);
+        _s.AnimationSpeed, _s.LiveBubble, _s.HideWhenIdle, _s.SmartAwareness, _s.CardSize, _s.LiquidGlass, _s.CardTopBar, _s.MarbleFinish, _s.HighlightText, _s.GoldNumbers, _s.VeinGlow, _s.TvScore, _s.CoverLook, _s.WarmLook);
 
     public void ApplySettings()
     {
         string look = LookKey();
         string keys = string.Join("|", _s.MediaHotkeys, _s.FocusTimer, _s.FocusHotkey, _s.QuickInput, _s.GameCenter, _s.NetHogAlerts, _s.LayoutFixHotkey, _s.AskHotkey, _s.SummarizeHotkey);
         string place = string.Join("|", _s.MonitorIndex, _s.OffsetX, _s.OffsetY, _s.AlwaysOnTop, _s.IslandScale, _s.Position, _s.DockToTop);
-        string media = string.Join("|", _s.ShowArtwork, _s.ShowVisualizer, _s.LyricsEnabled, _s.SpectrumVisualizer, _s.CalmLook, _s.IslandSkinMode, _s.SettingsTheme, _s.CoverLook);
+        string media = string.Join("|", _s.ShowArtwork, _s.ShowVisualizer, _s.LyricsEnabled, _s.SpectrumVisualizer, _s.CalmLook, _s.IslandSkinMode, _s.SettingsTheme, _s.CoverLook, _s.WarmLook);
         if (keys != _appliedHotkeys) { _appliedHotkeys = keys; RegisterHotkeys(); }
         if (place != _appliedPlace) { _appliedPlace = place; Reposition(); }
         if (look == _appliedLook && media == _appliedMedia) return;
@@ -992,6 +1023,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         }
         CompactBadge.Foreground = _skinText ?? _accent;
         ApplyTextLook();
+        ApplyWarm();
         ApplyVeinGlow();
         ApplyAmbience();
         _cstyle = (CompactStyle)(-1);
@@ -1073,6 +1105,11 @@ public partial class IslandWindow : Window, IIslandPresenter
         CompactArt.Width = CompactArt.Height = on ? 24 : 18;
         CompactArt.CornerRadius = new CornerRadius(on ? 7 : 5);
         CompactArt.Margin = new Thickness(on ? 6 : 8, 0, 0, 0);
+        bool bare = on && WarmOn;
+        SkinBars.Visibility = bare ? Visibility.Visible : Visibility.Collapsed;
+        var ring = bare ? Visibility.Collapsed : Visibility.Visible;
+        SkinRingDisc.Visibility = SkinRingTrack.Visibility = SkinRingArc.Visibility = SkinRingGlyph.Visibility = ring;
+        SkinRingTicks.Visibility = !bare && _skinSpec?.Ticks == true ? Visibility.Visible : Visibility.Collapsed;
         if (on) { _ringShown = -1; UpdateSkinRing(); SkinWaveView.Step(null, SongProgress(), _info.IsPlaying, 0); }
         UpdateCover();
     }
@@ -1129,6 +1166,8 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void UpdateSkinRing()
     {
         double p = SongProgress();
+        var mark = _info.IsPlaying ? PauseBars : PlayMark;
+        if (!ReferenceEquals(SkinBars.Data, mark)) SkinBars.Data = mark;
         SkinRingGlyph.Text = _info.IsPlaying ? "\uE769" : "\uE768";
         if (Math.Abs(p - _ringShown) < 0.003) return;
         _ringShown = p;
@@ -1962,6 +2001,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         if (modeChanged && m == IslandMode.Compact && before == IslandMode.Media) MorphArtOut();
         if (modeChanged) RefreshTint();
         if (modeChanged) ShowPanel(m);
+        if (modeChanged) UpdateTwinkle();
 
         if (modeChanged) { _swapToken++; ApplyPillChrome(m == IslandMode.Compact); if (m != IslandMode.Compact) ShowEyes(false); }
         if (modeChanged && m != IslandMode.Compact && target.Width * target.Height > Pill.ActualWidth * Pill.ActualHeight + 1) PlayShimmer();
@@ -2319,7 +2359,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         CompactChips.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         ChipPlate.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         double w = 0;
-        if (any) { PillBug.InvalidateMeasure(); CompactChips.InvalidateMeasure(); CompactChips.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); w = CompactChips.DesiredSize.Width; }
+        if (any) { PillBug.InvalidateMeasure(); CompactChips.InvalidateMeasure(); CompactChips.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); w = Math.Max(0, CompactChips.DesiredSize.Width - CompactChips.Margin.Left - CompactChips.Margin.Right); }
         bool changed = any != _chipsVisible || Math.Abs(w - _chipsW) > 0.5;
         _chipsVisible = any; _chipsW = w;
         IdleDot.Visibility = any || (_info.HasSession && _s.ShowArtwork && _info.Art != null) || (_s.CalmLook && !_info.HasSession) ? Visibility.Collapsed : Visibility.Visible;
@@ -2674,7 +2714,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         {
             double target = bands != null ? Math.Pow(bands[0], 1.6) : Math.Max(0, peak);
             _beat += (target - _beat) * (target > _beat ? 0.6 : 0.12);
-            BeatGlow.Opacity = 0.25 + 0.75 * _beat;
+            BeatGlow.Opacity = (0.25 + 0.75 * _beat) * (WarmOn ? 0.3 : 1);
         }
         else if (BeatGlow.Opacity > 0) BeatGlow.Opacity = Math.Max(0, BeatGlow.Opacity - dt * 3);
         DanceVeins(bands, peak, dt);

@@ -255,6 +255,13 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.27 — calm warm islands
+
+- The resting islands in a warm marble: quieter veins, cream text and soft gold, no night stars or shine; the team colours softened.
+- Music: the wave itself shows how far the song is (gold behind, faint ahead), with a bare play / pause mark instead of the ring.
+  Settings > Appearance > *Calm warm islands* to go back.
+- Fixed: the match's own island was see-through on one side, and the music island grew wider after the score changed.
+
 ## v1.26 — the music island as it was
 
 - The resting music island is the artwork, wave and play ring again (still the smaller size). The cover look stays as a choice in

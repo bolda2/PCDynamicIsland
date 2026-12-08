@@ -44,7 +44,7 @@ public partial class IslandWindow
         uint c = VeinGlowPlan.GoalArgb(0xFF000000u | ((uint)_accent.Color.R << 16) | ((uint)_accent.Color.G << 8) | _accent.Color.B);
         if (c != _danceColor || VeinBeat.Background == null) { _danceColor = c; VeinBeat.Background = MarbleFinish.VeinLight(c); }
         VeinBeat.Visibility = Visibility.Visible;
-        VeinBeat.Opacity = Math.Clamp(0.05 + 0.92 * _veinKick, 0, 1);
+        VeinBeat.Opacity = Math.Clamp(0.05 + 0.92 * _veinKick, 0, 1) * (WarmOn && _mode == IslandMode.Compact ? 0.35 : 1);
     }
 
     private void StopDance(double dt)
@@ -89,7 +89,7 @@ public partial class IslandWindow
     /// <summary>The bright stars breathe slowly (about 12 frames a second), only while the sky is out and the island is.</summary>
     private void UpdateTwinkle()
     {
-        bool want = _galaxy && IsVisible && !_effectsReduced;
+        bool want = _galaxy && IsVisible && !_effectsReduced && !(WarmOn && _mode == IslandMode.Compact);
         if (want == _twinkling) return;
         _twinkling = want;
         if (!want)

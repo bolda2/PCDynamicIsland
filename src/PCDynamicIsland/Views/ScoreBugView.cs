@@ -26,7 +26,26 @@ public sealed class ScoreBugView : FrameworkElement
         Number = new(new FontFamily("Bahnschrift, Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
     private static readonly Brush Ivory = Solid(0xFFF8F5EE), Shade = Solid(0xC0000000), TileFill = Solid(0xF20A0A0E), CardRed = Solid(0xFFE5342C),
         Disc = Solid(0xFFF4F5F8), DiscShadow = Solid(0x66000000);
-    private static readonly Pen TileEdge = FrozenPen(Solid(0x80E5BE62), 1), DashPen = FrozenPen(Solid(0xB0E5BE62), 1.6);
+    private static readonly Pen TileEdge = FrozenPen(Solid(0x80E5BE62), 1), DashPen = FrozenPen(Solid(0xB0E5BE62), 1.6),
+        WarmTileEdge = FrozenPen(Solid(0x60D2AC74), 1), WarmDash = FrozenPen(Solid(0xB0A99A82), 1.5);
+    private static readonly Brush WarmText = Solid(0xFFF1E7D3), WarmDisc = Solid(0xFFE9DEC8), WarmTile = Solid(0xF0221B13), WarmDigit = Solid(0xFFF2DDB2);
+
+    private bool _warm;
+    /// <summary>The calm warm-marble colours instead of the bright ones.</summary>
+    public bool WarmStyle
+    {
+        get => _warm;
+        set { if (_warm == value) return; _warm = value; _layout = default; InvalidateMeasure(); InvalidateVisual(); }
+    }
+    private Brush Letters => _warm ? WarmText : Ivory;
+
+    /// <summary>A kit colour made quiet: mixed toward the warm stone.</summary>
+    private static uint Muted(uint c)
+    {
+        c = Seen(c);
+        uint Mix(int s, uint stone) => (uint)(((c >> s) & 0xFF) * 0.55 + stone * 0.45);
+        return 0xFF000000 | (Mix(16, 0x3A) << 16) | (Mix(8, 0x2A) << 8) | Mix(0, 0x1C);
+    }
 
     /// <summary>1 right after a goal, easing to 0: the flood of the scorer's colour and the swell of their number.</summary>
     public static readonly DependencyProperty PopProperty = Register(nameof(Pop), 0);
@@ -113,8 +132,8 @@ public sealed class ScoreBugView : FrameworkElement
     private Parts Measure(ScoreBugData d, double h)
     {
         double tag = h >= 30 ? 13 : 11.5;
-        var home = Text(d.HomeTag, Bold, tag, Ivory);
-        var away = Text(d.AwayTag, Bold, tag, Ivory);
+        var home = Text(d.HomeTag, Bold, tag, Letters);
+        var away = Text(d.AwayTag, Bold, tag, Letters);
         double crest = Math.Clamp(h - 9, 15, 23);
         double reds = Math.Max(Math.Min(d.HomeReds, 2), Math.Min(d.AwayReds, 2)) * 6;
         double panel = Math.Ceiling(Edge + crest + Gap + Math.Max(home.WidthIncludingTrailingWhitespace, away.WidthIncludingTrailingWhitespace) + reds + Slant + 3);
@@ -152,16 +171,16 @@ public sealed class ScoreBugView : FrameworkElement
 
         var capsule = new RectangleGeometry(new Rect(0, 0, w, h), h / 2, h / 2);
         dc.PushClip(capsule);
-        Panel(dc, p.Panel, h, d.HomeArgb, true, w);
-        Panel(dc, p.Panel, h, d.AwayArgb, false, w);
-        if (pop > 0.01) dc.DrawRectangle(Solid(((uint)(pop * 0x80) << 24) | (Seen(_flash) & 0x00FFFFFF)), null, new Rect(0, 0, w, h));
+        Panel(dc, p.Panel, h, d.HomeArgb, true, w, _warm);
+        Panel(dc, p.Panel, h, d.AwayArgb, false, w, _warm);
+        if (pop > 0.01) dc.DrawRectangle(Solid(((uint)(pop * (_warm ? 0x60 : 0x80)) << 24) | (Seen(_flash) & 0x00FFFFFF)), null, new Rect(0, 0, w, h));
         dc.Pop();
 
         double rc = p.Crest / 2;
-        Crest(dc, new Point(Edge + rc, cy), rc, _home, d.HomeArgb);
+        Crest(dc, new Point(Edge + rc, cy), rc, _home, d.HomeArgb, _warm);
         Lettering(dc, p.Home, p.HomeShade, p.HomeX, cy);
         Reds(dc, d.HomeReds, p.HomeX + p.Home.WidthIncludingTrailingWhitespace + 2, cy, 1);
-        Crest(dc, new Point(w - Edge - rc, cy), rc, _away, d.AwayArgb);
+        Crest(dc, new Point(w - Edge - rc, cy), rc, _away, d.AwayArgb, _warm);
         Lettering(dc, p.Away, p.AwayShade, p.AwayX, cy);
         Reds(dc, d.AwayReds, p.AwayX - 6, cy, -1);
 
@@ -173,9 +192,9 @@ public sealed class ScoreBugView : FrameworkElement
     }
 
     /// <summary>A side's slanted panel in its colour, with a crisp edge on the slant.</summary>
-    private static void Panel(DrawingContext dc, double width, double h, uint argb, bool left, double bug)
+    private static void Panel(DrawingContext dc, double width, double h, uint argb, bool left, double bug, bool warm)
     {
-        var (fill, edge) = Paint(argb, left);
+        var (fill, edge) = Paint(argb, left, warm);
         double outer = left ? 0 : bug, top = left ? width : bug - width, bottom = left ? width - Slant : bug - width + Slant;
         var shape = new StreamGeometry();
         using (var g = shape.Open())
@@ -189,28 +208,28 @@ public sealed class ScoreBugView : FrameworkElement
         dc.DrawLine(edge, new Point(top, 0), new Point(bottom, h));
     }
 
-    private static readonly Dictionary<(uint, bool), (Brush Fill, Pen Edge)> PanelPaint = new();
+    private static readonly Dictionary<(uint, bool, bool), (Brush Fill, Pen Edge)> PanelPaint = new();
 
-    private static (Brush Fill, Pen Edge) Paint(uint argb, bool left)
+    private static (Brush Fill, Pen Edge) Paint(uint argb, bool left, bool warm)
     {
-        if (PanelPaint.TryGetValue((argb, left), out var made)) return made;
-        uint c = Seen(argb);
+        if (PanelPaint.TryGetValue((argb, left, warm), out var made)) return made;
+        uint c = warm ? Muted(argb) : Seen(argb);
         bool pale = MatchViewLayout.DarkText(c);
-        var full = Color.FromArgb(pale ? (byte)0x7A : (byte)0xD0, (byte)(c >> 16), (byte)(c >> 8), (byte)c);
-        var soft = Color.FromArgb(pale ? (byte)0x30 : (byte)0x55, full.R, full.G, full.B);
+        var full = Color.FromArgb(warm ? (byte)0xA0 : pale ? (byte)0x7A : (byte)0xD0, (byte)(c >> 16), (byte)(c >> 8), (byte)c);
+        var soft = Color.FromArgb(warm ? (byte)0x30 : pale ? (byte)0x30 : (byte)0x55, full.R, full.G, full.B);
         var fill = new LinearGradientBrush(left ? full : soft, left ? soft : full, 0);
         fill.Freeze();
-        var edge = FrozenPen(Solid((0xE0u << 24) | (c & 0x00FFFFFF)), 1.8);
+        var edge = FrozenPen(Solid(((warm ? 0x90u : 0xE0u) << 24) | (c & 0x00FFFFFF)), warm ? 1.3 : 1.8);
         if (PanelPaint.Count > 64) PanelPaint.Clear();
-        return PanelPaint[(argb, left)] = (fill, edge);
+        return PanelPaint[(argb, left, warm)] = (fill, edge);
     }
 
-    private static void Crest(DrawingContext dc, Point c, double r, ImageSource? image, uint argb)
+    private static void Crest(DrawingContext dc, Point c, double r, ImageSource? image, uint argb, bool warm)
     {
         dc.DrawEllipse(DiscShadow, null, new Point(c.X, c.Y + 1), r + 0.6, r + 0.6);
         if (image != null && image.Width > 0 && image.Height > 0)
         {
-            dc.DrawEllipse(Disc, null, c, r, r);
+            dc.DrawEllipse(warm ? WarmDisc : Disc, null, c, r, r);
             double size = r * 1.55, k = Math.Min(size / image.Width, size / image.Height);
             dc.DrawImage(image, new Rect(c.X - image.Width * k / 2, c.Y - image.Height * k / 2, image.Width * k, image.Height * k));
             return;
@@ -234,12 +253,12 @@ public sealed class ScoreBugView : FrameworkElement
     private void Score(DrawingContext dc, ScoreBugData d, Parts p, double h, double pop)
     {
         double x = p.Panel;
-        Brush digits = StatFormat.Gold ? StatFormat.GoldBrush : Ivory;
+        Brush digits = _warm ? WarmDigit : StatFormat.Gold ? StatFormat.GoldBrush : Ivory;
         if (!TwoTiles(d))
         {
             var box = new Rect(x, 1.5, p.Score, h - 3);
-            dc.DrawRoundedRectangle(TileFill, TileEdge, box, 7, 7);
-            var t = Text(d.Middle, Number, d.HomeScore >= 0 ? 14 : 13, d.HomeScore >= 0 ? digits : Ivory);
+            dc.DrawRoundedRectangle(_warm ? WarmTile : TileFill, _warm ? WarmTileEdge : TileEdge, box, 7, 7);
+            var t = Text(d.Middle, Number, d.HomeScore >= 0 ? 14 : 13, d.HomeScore >= 0 ? digits : Letters);
             dc.DrawText(t, new Point(box.X + (box.Width - t.WidthIncludingTrailingWhitespace) / 2, h / 2 - t.Height / 2));
             return;
         }
@@ -248,9 +267,10 @@ public sealed class ScoreBugView : FrameworkElement
             bool home = i == 0;
             var box = new Rect(x + i * (p.Tile + TileGap), 1.5, p.Tile, h - 3);
             bool scored = pop > 0.01 && (_bannerSide > 0) == home;
-            dc.DrawRoundedRectangle(TileFill, scored ? FrozenPen(Solid(Seen(_flash)), 1 + pop) : TileEdge, box, 7, 7);
+            dc.DrawRoundedRectangle(_warm ? WarmTile : TileFill, scored ? FrozenPen(Solid(Seen(_flash)), 1 + pop) : _warm ? WarmTileEdge : TileEdge, box, 7, 7);
             // the side's colour under its number
-            dc.DrawRoundedRectangle(Solid(Seen(home ? d.HomeArgb : d.AwayArgb)), null, new Rect(box.X + 5, box.Bottom - 3.4, box.Width - 10, 2), 1, 1);
+            uint kit = home ? d.HomeArgb : d.AwayArgb;
+            dc.DrawRoundedRectangle(Solid(_warm ? Muted(kit) : Seen(kit)), null, new Rect(box.X + 5, box.Bottom - 3.4, box.Width - 10, 2), 1, 1);
             var n = Text((home ? d.HomeScore : d.AwayScore).ToString(CultureInfo.InvariantCulture), Number, h >= 30 ? 19 : 16, digits);
             var mid = new Point(box.X + box.Width / 2, h / 2 - 1);
             double swell = scored ? 1 + 0.3 * pop : 1;
@@ -259,7 +279,7 @@ public sealed class ScoreBugView : FrameworkElement
             dc.Pop();
         }
         double dx = x + p.Tile + TileGap / 2;
-        dc.DrawLine(DashPen, new Point(dx - 2, h / 2), new Point(dx + 2, h / 2));
+        dc.DrawLine(_warm ? WarmDash : DashPen, new Point(dx - 2, h / 2), new Point(dx + 2, h / 2));
     }
 
     /// <summary>A goal: a band in the scorer's colour sweeps in from their side with the ball and their name.</summary>

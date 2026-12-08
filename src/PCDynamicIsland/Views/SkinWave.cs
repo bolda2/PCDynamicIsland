@@ -25,6 +25,40 @@ public sealed class SkinWave : FrameworkElement
 
     public SkinWave() { IsHitTestVisible = false; }
 
+    /// <summary>The calm warm look: one line, gold as far as the song has got and faint after it.</summary>
+    public bool ProgressWave { get; set; }
+    private static readonly Pen Heard = F(new Pen(F(new SolidColorBrush(Color.FromRgb(0xD6, 0xAE, 0x72))), 1.7) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round });
+    private static readonly Pen Ahead = F(new Pen(F(new SolidColorBrush(Color.FromArgb(0x60, 0xF1, 0xE7, 0xD3))), 1.3) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round });
+
+    private void DrawProgress(DrawingContext dc, double w, double h)
+    {
+        const int n = 64;
+        double mid = h / 2, amp = h / 2 - 1;
+        var pts = new Point[n + 1];
+        for (int i = 0; i <= n; i++)
+        {
+            double x = (double)i / n;
+            double jag = Math.Sin(x * 37 + _t * 5.5) * 0.65 + Math.Sin(x * 17 - _t * 3.1) * 0.35;
+            pts[i] = new Point(x * w, Math.Clamp(mid - amp * Env(x) * Level(x, 0) * jag * 1.15, 1, h - 1));
+        }
+        int split = (int)Math.Round(_progress * n);
+        Strand(dc, pts, 0, split, Heard);
+        Strand(dc, pts, split, n, Ahead);
+    }
+
+    private static void Strand(DrawingContext dc, Point[] pts, int from, int to, Pen pen)
+    {
+        if (to <= from) return;
+        var g = new StreamGeometry();
+        using (var c = g.Open())
+        {
+            c.BeginFigure(pts[from], false, false);
+            for (int i = from + 1; i <= to; i++) c.LineTo(pts[i], true, true);
+        }
+        g.Freeze();
+        dc.DrawGeometry(null, pen, g);
+    }
+
     private static Color C(uint a) => Color.FromArgb((byte)(a >> 24), (byte)(a >> 16), (byte)(a >> 8), (byte)a);
     private static T F<T>(T f) where T : Freezable { f.Freeze(); return f; }
 
@@ -73,6 +107,7 @@ public sealed class SkinWave : FrameworkElement
     {
         var s = _spec; if (s == null) return;
         double w = ActualWidth, h = ActualHeight; if (w <= 4 || h <= 2) return;
+        if (ProgressWave) { DrawProgress(dc, w, h); return; }
         double mid = h / 2, amp = h / 2 - 1;
         switch (s.Wave)
         {

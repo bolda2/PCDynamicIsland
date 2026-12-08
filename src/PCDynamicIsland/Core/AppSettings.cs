@@ -100,6 +100,7 @@ public sealed class AppSettings
     public string SettingsTheme { get; set; } = "Follow Windows";   // Settings window + tray menu: Sand, Ember, Aurora Glass, Midnight
     public int IslandSkinMode { get; set; } = 1;          // 0 classic, 1 match the settings theme, 2.. Neo-Glass, Cyber, Nord Frost, Mocha
     public bool FootballTicker { get; set; } = true;      // live scores in the resting island, taking turns between the league's live matches
+    public bool WarmLook { get; set; } = true;            // calm resting islands: warm marble, cream and soft gold, the wave shows how far
     public bool CoverLook { get; set; }                   // the resting music island filled with the song's artwork (off: the art, wave and ring)
     public bool TvScore { get; set; } = true;             // a match in the resting island as a TV score bug, in its own island beside the music
     public bool SmartGlowEnabled { get; set; } = true;    // light per activity, notification flash, charging breath, download sweep

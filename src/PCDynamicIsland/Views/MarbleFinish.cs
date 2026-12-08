@@ -19,9 +19,30 @@ public static class MarbleFinish
     public static readonly Brush Body = BuildBody();
 
     /// <summary>The same slab seen a little further along, for the second island beside the first.</summary>
-    public static readonly Brush BodyBeside = Shifted(Body, -140);
+    public static readonly Brush BodyBeside = Beside(Body);
 
-    private static Brush Shifted(Brush b, double x) { var c = b.CloneCurrentValue(); c.Transform = new TranslateTransform(x, 0); c.Freeze(); return c; }
+    // the slab's left part instead of its middle (moving the brush itself would leave most of the island unpainted)
+    private static Brush Beside(Brush b) { var c = (DrawingBrush)b.CloneCurrentValue(); c.AlignmentX = AlignmentX.Left; c.Freeze(); return c; }
+
+    /// <summary>The same slab under a warm brown wash: quieter veins, easier on the eyes (the calm resting islands).</summary>
+    public static readonly Brush WarmBody = Washed(Body, Color.FromArgb(0x80, 0x2A, 0x1E, 0x12));
+    public static readonly Brush WarmBodyBeside = Beside(WarmBody);
+    public static readonly Brush WarmRim = F(new SolidColorBrush(Color.FromArgb(0x80, 0xD2, 0xAC, 0x74)));
+
+    private static Brush Washed(Brush stone, Color wash)
+    {
+        var g = new DrawingGroup();
+        using (var dc = g.Open())
+        {
+            dc.DrawDrawing(((DrawingBrush)stone).Drawing);
+            dc.DrawRectangle(F(new SolidColorBrush(wash)), null, new Rect(0, 0, Marble.Width, Marble.Height));
+        }
+        g.Freeze();
+        var b = new DrawingBrush(g) { Stretch = Stretch.None, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Top };
+        RenderOptions.SetCachingHint(b, CachingHint.Cache);
+        b.Freeze();
+        return b;
+    }
 
     public static readonly Brush Rim = F(new LinearGradientBrush(new GradientStopCollection
     {

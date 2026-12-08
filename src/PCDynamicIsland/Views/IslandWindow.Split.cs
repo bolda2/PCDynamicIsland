@@ -98,7 +98,8 @@ public partial class IslandWindow
     /// <summary>The second island wears what the resting pill wears (marble shows another part of the slab, so they don't look copied).</summary>
     private void DressMatchIsland()
     {
-        MatchIsland.Background = ReferenceEquals(Pill.Background, MarbleFinish.Body) ? MarbleFinish.BodyBeside : Pill.Background;
+        MatchIsland.Background = ReferenceEquals(Pill.Background, MarbleFinish.Body) ? MarbleFinish.BodyBeside
+            : ReferenceEquals(Pill.Background, MarbleFinish.WarmBody) ? MarbleFinish.WarmBodyBeside : Pill.Background;
         MatchIsland.BorderBrush = Pill.BorderBrush;
         MatchIsland.BorderThickness = Pill.BorderThickness;
     }

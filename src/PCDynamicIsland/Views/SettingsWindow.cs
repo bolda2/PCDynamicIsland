@@ -539,6 +539,7 @@ public sealed class SettingsWindow : Window
         Toggle("Colours from my wallpaper (the island takes a soft colour from your desktop picture and changes with it; the album's colour still wins while music plays)", () => _s.WallpaperColors, v => _s.WallpaperColors = v);
         Toggle("Liquid glass (a glassy island with light catching its edges)", () => _s.LiquidGlass, v => _s.LiquidGlass = v);
         Toggle("Black marble (the island and its cards in black marble with thin gold veins and a gold rim; it takes the place of the glass body)", () => _s.MarbleFinish, v => _s.MarbleFinish = v);
+        Toggle("Calm warm islands (the resting islands in warm marble with cream and soft gold; the wave shows how far the song is)", () => _s.WarmLook, v => _s.WarmLook = v);
         Toggle("Highlight text and numbers (scores, times and percentages bold and bright with small quiet units; on marble the stone darkens softly behind the letters)", () => _s.HighlightText, v => _s.HighlightText = v);
         Toggle("Gold numbers (on black marble the highlighted numbers are polished gold instead of white; coloured ones, like a battery level, keep their colour)", () => _s.GoldNumbers, v => _s.GoldNumbers = v);
         Toggle("Glowing veins (on black marble the gold veins light up in the colour of the moment: a team's colour on its goal, the app's colour on a notification, green while charging, a light running along them when a download finishes)", () => _s.VeinGlow, v => _s.VeinGlow = v);
