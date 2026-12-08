@@ -258,7 +258,7 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 ## v1.26 — the music island as it was
 
 - The resting music island is the artwork, wave and play ring again (still the smaller size). The cover look stays as a choice in
-  Settings > Appearance, with Arabic titles no longer cut off.
+  Settings > Media & lyrics, with Arabic titles no longer cut off.
 
 ## v1.25 — the match clock rides on top
 
@@ -269,7 +269,7 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 ## v1.24 — the cover look, smaller islands, the assist and a broadcast clock
 
 - **Cover look**: while music plays the song's artwork fills the resting island, with its title, a white play button and a gold progress
-  line. Settings > Appearance > *Cover look* to go back to the wave.
+  line. Settings > Media & lyrics > *Cover look*.
 - **Smaller**: both resting islands are lower and narrower.
 - **Assist**: the goal card names who set it up, and the 3D replay marks them and their pass in blue.
 - **Match clock**: the minute on a white broadcast block with a progress line, added time on a red board beside it.
