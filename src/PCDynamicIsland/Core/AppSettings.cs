@@ -56,6 +56,9 @@ public sealed class AppSettings
     public bool OtpCodes { get; set; } = true;            // a notification with a one-time code gets a Copy button
     public bool AppIconsInNotices { get; set; } = true;   // notifications show the app's own icon
     public bool FootballBigMatches { get; set; } = true;  // clasicos, derbies and top clashes: a reminder before kick-off and an evening card
+    public bool ClasicoMode { get; set; } = true;         // derby day: a face-to-face card with the countdown and the last meetings
+    public string DerbyShown { get; set; } = "";          // derby cards already shown ("match:day|match:soon")
+    public bool DangerAlerts { get; set; } = true;        // my team's live matches: corners, close free kicks and penalties pulse the island
     public bool EpicFreeGames { get; set; } = true;       // the week's free games on the Epic Games Store
     public bool LiquidGlass { get; set; } = true;
     public bool MarbleFinish { get; set; } = true;        // black marble with gold veins for the island and its cards (wins over liquid glass's body)

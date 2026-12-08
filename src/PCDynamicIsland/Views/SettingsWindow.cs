@@ -665,6 +665,8 @@ public sealed class SettingsWindow : Window
         TextField("My teams (comma separated, e.g. Liverpool, Real Madrid, Al Ahly)", () => _s.FootballTeams, v => _s.FootballTeams = v.Trim(), false);
         Toggle("Pre-match countdown with the starting line-ups (my teams; every match when no team is set)", () => _s.FootballPrematch, v => _s.FootballPrematch = v);
         Toggle("Big matches (clasicos, derbies, Egypt, giants meeting, top-four clashes: a reminder before kick-off even when your team isn't playing, and an evening card of tonight's big games)", () => _s.FootballBigMatches, v => _s.FootballBigMatches = v);
+        Toggle("Derby day (El Clásico, the Cairo derby and the other great rivalries: a face-to-face card with the countdown and the last meetings, in the morning and again two hours before)", () => _s.ClasicoMode, v => _s.ClasicoMode = v);
+        Toggle("Danger alerts (my team's live matches: a corner, a free kick in range or a penalty pulses the island before it's taken)", () => _s.DangerAlerts, v => _s.DangerAlerts = v);
         Slider("Countdown starts before kick-off", 5, 60, 5, () => _s.FootballPrematchMinutes, v => _s.FootballPrematchMinutes = (int)Math.Round(v), "{0:0} min");
         Toggle("Scorer photo on goal cards (Wikipedia, else the shirt with their number)", () => _s.FootballPhotos, v => _s.FootballPhotos = v);
         Toggle("Full-time stats (the full-time card turns over to possession, shots, corners and fouls)", () => _s.MatchStatsFlip, v => _s.MatchStatsFlip = v);

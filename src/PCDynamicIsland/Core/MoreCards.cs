@@ -140,6 +140,15 @@ public static class MoreCards
         return c with { Key = "replay:" + card.Key, Priority = 2, Seconds = Core.GoalMoves.Seconds(move) + 7, Title = $"Goal replay · {move.Scorer}", Match = v with { Tag = "replay" } };
     }
 
+    /// <summary>Derby day: the two sides face to face with the countdown and the last meetings.</summary>
+    public static IslandRequest DerbyDay(FootballMatch m, string name, IReadOnlyList<Meeting> meetings)
+    {
+        var lg = Leagues.Find(m.LeagueId);
+        return new IslandRequest(IslandKind.Football, 3, $"derby:{m.Id}", 18, $"{name} · {m.Home} v {m.Away}",
+            $"Kick-off {Formatters.Time(m.StartUtc.ToLocalTime())} · {lg.Name}", Glyph: "⚽", Fx: MatchFx(m, FxKind.Football),
+            Match: new MatchView(MatchViewKind.Derby, lg, m, new[] { m }, name.ToUpperInvariant(), "", Meetings: meetings));
+    }
+
     /// <summary>Every shot of the match where it was taken, both sides.</summary>
     public static IslandRequest ShotMap(FootballMatch m, IReadOnlyList<ShotDot> shots)
     {

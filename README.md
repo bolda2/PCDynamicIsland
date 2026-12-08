@@ -255,6 +255,17 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.20 — derby day, danger alerts and the league lab
+
+- **Derby day** (Settings > Football): on El Clásico, the Cairo derby and the other great rivalries, a card in the morning and again two
+  hours before kick-off: the two crests face to face, the countdown, and the last five meetings with who won how many.
+- **Danger alerts** for your team's live matches: a corner, a free kick within 30 m or a penalty pulses the island in the attacking
+  side's colour before it's taken (ESPN's play-by-play, checked every 12 seconds; a delayed TV stream may well be behind it).
+- **What if** (tray > Widgets): pick how the coming matches go (1 / X / 2) and the table moves as you click.
+- **Season race** (tray > Widgets): every team a bar, climbing and falling round by round since the season began, with play, pause,
+  speed and a slider.
+- Previews from a terminal: `--widget clasico`, `danger`, `league-sim`, `league-race`.
+
 ## v1.19 — the goal replay, and veins that come alive
 
 - **Goal replay** (Settings > Football): the goal drawing is now a cinematic replay. A pitch in 3D with a camera that follows the ball,

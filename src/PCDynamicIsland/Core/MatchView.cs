@@ -6,7 +6,7 @@ namespace PCDynamicIsland.Core;
 
 /// <summary>Goal = score bug + GOAL banner + scorer photo; Update = kick-off / half-time / full-time / red card;
 /// Prematch = countdown before kick-off with formations and starting XIs; Board = one league's matches as mini score bugs.</summary>
-public enum MatchViewKind { Goal, Update, Prematch, Board, Table, Live, Shootout, ShotMap }
+public enum MatchViewKind { Goal, Update, Prematch, Board, Table, Live, Shootout, ShotMap, Derby }
 
 public sealed record LineupPlayer(string Name, string Jersey, string Pos);
 public sealed record TeamLineup(string Formation, IReadOnlyList<LineupPlayer> XI);
@@ -18,7 +18,7 @@ public sealed record MatchView(MatchViewKind Kind, League League, FootballMatch?
     int PrevHome = -1, int PrevAway = -1, string Tag = "", IReadOnlyList<TableRow>? Table = null, IReadOnlyList<MatchStat>? Stats = null,
     string Guess = "", IReadOnlyList<char>? HomeForm = null, IReadOnlyList<char>? AwayForm = null,
     IReadOnlyList<PlayEvent>? Plays = null, double? Pressure = null, StarPlayer? Star = null, IReadOnlyList<Kick>? Kicks = null,
-    GoalMove? Move = null, IReadOnlyList<ShotDot>? Shots = null);
+    GoalMove? Move = null, IReadOnlyList<ShotDot>? Shots = null, IReadOnlyList<Meeting>? Meetings = null);
 
 /// <summary>Sizes of the match card (pure, testable).</summary>
 public static class MatchViewLayout
@@ -35,6 +35,7 @@ public static class MatchViewLayout
     {
         MatchViewKind.Goal => (Width, 128 + (v.Move != null ? MovePanelH : v.Plays is { Count: > 0 } ? BuildUpH : 0)),
         MatchViewKind.ShotMap => (Width, ShotMapH),
+        MatchViewKind.Derby => (Width, 226),
         MatchViewKind.Shootout => (Width, 132),
         MatchViewKind.Update => (Width, (HasStats(v) ? 62 + StatRows(v) * StatRowH + 14 : HasTimeline(v) ? 136 : 100) + (v.Star != null ? StarRowH : 0)),
         MatchViewKind.Prematch => (Width, expanded && HasLineups(v) ? 140 + PitchH + 12 : 132),

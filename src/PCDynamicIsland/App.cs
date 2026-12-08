@@ -161,8 +161,9 @@ public sealed partial class App : Application
         _island.FilesDropped += OnFilesDropped;
         _island.DragOutProvider = k => k == IslandKind.Shelf && _shelf.Count > 0 ? new DataObject(DataFormats.FileDrop, _shelf.Items.ToArray()) : null;
         _timerTick.Tick += (_, _) => OnTimerTick();
-        _minuteTick.Tick += (_, _) => { UpdateLook(false); UpdateBadge(); AdaptScreen(); CheckMatchDay(); CheckOccasion(); CheckBigMatches(); };
+        _minuteTick.Tick += (_, _) => { UpdateLook(false); UpdateBadge(); AdaptScreen(); CheckMatchDay(); CheckOccasion(); CheckBigMatches(); CheckDerby(); };
         _minuteTick.Start();
+        InitDanger();
         UpdateLook(false);
 
         WireEvents();
@@ -550,6 +551,10 @@ public sealed partial class App : Application
             case "morph-ball": _island.PreviewMorph(Views.MorphShape.Ball); break;
             case "morph-bell": _island.PreviewMorph(Views.MorphShape.Bell); break;
             case "shot-map": DemoShotMap(); break;
+            case "clasico": DemoDerby(); break;
+            case "league-sim": OpenLeagueLab(false); break;
+            case "league-race": OpenLeagueLab(true); break;
+            case "danger": DemoDanger(); break;
             case "notes": OpenNotes(); break;
             case "look-next": _lookBump++; UpdateLook(true); break;
             case var c when c.StartsWith("timer-", StringComparison.Ordinal):

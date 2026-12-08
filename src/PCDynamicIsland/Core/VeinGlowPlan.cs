@@ -3,9 +3,9 @@ using System.Collections.Generic;
 
 namespace PCDynamicIsland.Core;
 
-/// <summary>How the marble's gold veins light up: a notification's quick flash, a goal's long glow, a charging breath, or a light that
-/// travels along the veins when a download is done.</summary>
-public enum VeinPulse { Flash, Goal, Breathe, Sweep }
+/// <summary>How the marble's gold veins light up: a notification's quick flash, a goal's long glow, a charging breath, a light that
+/// travels along the veins when a download is done, or three quick beats before a corner or a penalty.</summary>
+public enum VeinPulse { Flash, Goal, Breathe, Sweep, Danger }
 
 /// <summary>The timing of each pulse (how lit the veins are over time) and the colour a goal lights them in. Pure.</summary>
 public static class VeinGlowPlan
@@ -16,6 +16,7 @@ public static class VeinGlowPlan
         VeinPulse.Flash => new[] { (0.0, 0.0), (160.0, 1.0), (1900.0, 0.0) },
         VeinPulse.Goal => new[] { (0.0, 0.0), (260.0, 1.0), (1700.0, 0.92), (4300.0, 0.0) },
         VeinPulse.Breathe => Breaths(3),
+        VeinPulse.Danger => new[] { (0.0, 0.0), (130.0, 1.0), (420.0, 0.12), (550.0, 1.0), (840.0, 0.12), (970.0, 1.0), (1700.0, 0.0) },
         _ => new[] { (0.0, 0.0), (180.0, 1.0), (1300.0, 1.0), (1700.0, 0.0) },      // Sweep: the veins stay lit while the light travels
     };
 

@@ -227,6 +227,31 @@ public sealed class FootballModule : IIslandModule
         catch (Exception ex) { Logger.Info($"Play-by-play {leagueId}/{eventId}: {ex.GetType().Name}"); return null; }
     }
 
+    /// <summary>Just the newest plays of a live match (about fifty), oldest first; null when unreachable.</summary>
+    public async Task<List<System.Text.Json.JsonElement>?> LatestPlaysAsync(string leagueId, string eventId)
+    {
+        if (!eventId.All(char.IsDigit) || eventId.Length == 0) return null;
+        string url = $"https://sports.core.api.espn.com/v2/sports/soccer/leagues/{Uri.EscapeDataString(leagueId)}/events/{eventId}/competitions/{eventId}/plays";
+        try
+        {
+            const int size = 50;
+            int count;
+            using (var head = System.Text.Json.JsonDocument.Parse(await Http.GetStringAsync(url + "?limit=1")))
+                count = head.RootElement.TryGetProperty("count", out var c) && c.TryGetInt32(out int n) ? n : 0;
+            if (count == 0) return null;
+            int last = (count + size - 1) / size;
+            var res = new List<System.Text.Json.JsonElement>();
+            for (int page = count % size is > 0 and < 12 ? Math.Max(1, last - 1) : last; page <= last; page++)
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(await Http.GetStringAsync($"{url}?limit={size}&page={page}"));
+                if (doc.RootElement.TryGetProperty("items", out var items) && items.ValueKind == System.Text.Json.JsonValueKind.Array)
+                    res.AddRange(items.EnumerateArray().Select(e => e.Clone()));
+            }
+            return res;
+        }
+        catch (Exception ex) { Logger.Info($"Latest plays {leagueId}/{eventId}: {ex.GetType().Name}"); return null; }
+    }
+
     /// <summary>The raw match summary (form, headlines, stats), or null.</summary>
     public async Task<string?> SummaryJsonAsync(string leagueId, string eventId)
     {
@@ -245,6 +270,34 @@ public sealed class FootballModule : IIslandModule
             return Football.ParseStats(json);
         }
         catch (Exception ex) { Logger.Error($"Stats {leagueId}/{eventId} failed", ex); return new List<MatchStat>(); }
+    }
+
+    private readonly Dictionary<string, (DateTime At, List<FootballMatch> Games)> _seasons = new();
+
+    /// <summary>Every match of the season running now in a competition (played and to come), cached 20 minutes; null when unreachable.</summary>
+    public async Task<List<FootballMatch>?> SeasonAsync(string leagueId)
+    {
+        lock (_seasons) if (_seasons.TryGetValue(leagueId, out var c) && (DateTime.UtcNow - c.At).TotalMinutes < 20) return c.Games;
+        try
+        {
+            var start = LeagueRace.SeasonStart(DateTime.UtcNow);
+            var games = new List<FootballMatch>();
+            foreach (int year in LeagueRace.Years(DateTime.UtcNow))
+            {
+                string json = await Http.GetStringAsync($"apis/site/v2/sports/soccer/{Uri.EscapeDataString(leagueId)}/scoreboard?dates={year}&limit=1000");
+                games.AddRange(Football.ParseScoreboard(json, leagueId).Where(m => m.StartUtc >= start && m.StartUtc < start.AddYears(1)));
+            }
+            // the year's answer stops where the feed's calendar does: the coming rounds can need next year's too
+            if (!games.Any(g => g.State == "pre") && DateTime.UtcNow.Month >= 7)
+            {
+                string json = await Http.GetStringAsync($"apis/site/v2/sports/soccer/{Uri.EscapeDataString(leagueId)}/scoreboard?dates={start.Year + 1}&limit=1000");
+                games.AddRange(Football.ParseScoreboard(json, leagueId).Where(m => m.StartUtc < start.AddYears(1)));
+            }
+            games = games.GroupBy(g => g.Id).Select(g => g.First()).OrderBy(g => g.StartUtc).ToList();
+            lock (_seasons) _seasons[leagueId] = (DateTime.UtcNow, games);
+            return games;
+        }
+        catch (Exception ex) { Logger.Info($"Season {leagueId}: {ex.GetType().Name}"); return null; }
     }
 
     /// <summary>The cached league table (no network), or null: for things that mustn't wait, like a goal card.</summary>

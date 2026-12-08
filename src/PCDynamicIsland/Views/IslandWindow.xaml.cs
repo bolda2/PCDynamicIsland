@@ -1128,7 +1128,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         GlanceTitle.Measure(new Size(double.PositiveInfinity, 46)); GlanceSub.Measure(new Size(double.PositiveInfinity, 46));
         double tw = Math.Min(240, Math.Max(GlanceTitle.DesiredSize.Width, sub.Length > 0 ? GlanceSub.DesiredSize.Width : 0));
         GlanceText.Width = tw;
-        _glanceSize = new Size(Math.Ceiling(48 + tw + 18), 46);
+        _glanceSize = new Size(Math.Ceiling(48 + tw + 23), 46);                 // room for the rim, so a long title isn't clipped
     }
 
     private static System.Windows.Media.Geometry RingArc(Point c, double r, double frac)

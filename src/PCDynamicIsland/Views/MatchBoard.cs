@@ -161,7 +161,7 @@ public sealed partial class MatchBoard : FrameworkElement
     }
 
     private bool InIntro => _t < IntroEnd || (_photoAt >= 0 && _t - _photoAt < 0.8) || ArrivalMoving;
-    private double SlowGap => NeedsPulse ? 1.0 / 15 : _v?.Kind == MatchViewKind.Prematch || _v?.Tag == "pre" ? 0.25 : double.PositiveInfinity;
+    private double SlowGap => NeedsPulse ? 1.0 / 15 : _v?.Kind is MatchViewKind.Prematch or MatchViewKind.Derby || _v?.Tag == "pre" ? 0.25 : double.PositiveInfinity;
 
     private readonly System.Windows.Threading.DispatcherTimer _slow = new(System.Windows.Threading.DispatcherPriority.Render);
     private DateTime _slowLast;
@@ -186,7 +186,7 @@ public sealed partial class MatchBoard : FrameworkElement
     }
 
     /// <summary>How long the card's own motion lasts (full frame rate until then).</summary>
-    private double IntroEnd => _v == null ? 0 : _v.Kind == MatchViewKind.Goal ? 4.9 : _v.Kind == MatchViewKind.ShotMap ? 1.2 + (_v.Shots?.Count ?? 0) * 0.05 : _v.Kind == MatchViewKind.Live ? 1.8 : MatchViewLayout.HasStats(_v) ? MatchViewLayout.FlipAt(_v) + 1.8 : 3.4;
+    private double IntroEnd => _v == null ? 0 : _v.Kind == MatchViewKind.Goal ? 4.9 : _v.Kind == MatchViewKind.ShotMap ? 1.2 + (_v.Shots?.Count ?? 0) * 0.05 : _v.Kind == MatchViewKind.Derby ? 2.1 : _v.Kind == MatchViewKind.Live ? 1.8 : MatchViewLayout.HasStats(_v) ? MatchViewLayout.FlipAt(_v) + 1.8 : 3.4;
     private List<Confetti.Piece>? _confetti;
 
     private bool NeedsPulse => _v != null && (_v.Match is { Live: true } || _v.Rows.Any(r => r.Live) || (_v.Table?.Any(r => r.Live) ?? false));
@@ -268,6 +268,7 @@ public sealed partial class MatchBoard : FrameworkElement
             case MatchViewKind.Live: DrawLive(dc, v, w); break;
             case MatchViewKind.Shootout: DrawShootout(dc, v, w); break;
             case MatchViewKind.ShotMap: DrawShotMap(dc, v, w); break;
+            case MatchViewKind.Derby: DrawDerby(dc, v, w); break;
             default: DrawBoard(dc, v, w); break;
         }
     }
