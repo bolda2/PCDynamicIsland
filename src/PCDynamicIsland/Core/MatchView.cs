@@ -18,7 +18,7 @@ public sealed record MatchView(MatchViewKind Kind, League League, FootballMatch?
     int PrevHome = -1, int PrevAway = -1, string Tag = "", IReadOnlyList<TableRow>? Table = null, IReadOnlyList<MatchStat>? Stats = null,
     string Guess = "", IReadOnlyList<char>? HomeForm = null, IReadOnlyList<char>? AwayForm = null,
     IReadOnlyList<PlayEvent>? Plays = null, double? Pressure = null, StarPlayer? Star = null, IReadOnlyList<Kick>? Kicks = null,
-    GoalMove? Move = null, IReadOnlyList<ShotDot>? Shots = null, IReadOnlyList<Meeting>? Meetings = null);
+    GoalMove? Move = null, IReadOnlyList<ShotDot>? Shots = null, IReadOnlyList<Meeting>? Meetings = null, string Assist = "");
 
 /// <summary>Sizes of the match card (pure, testable).</summary>
 public static class MatchViewLayout

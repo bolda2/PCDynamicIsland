@@ -92,8 +92,9 @@ public sealed partial class MatchBoard
         int now = t < GoalStage.Intro ? -1 : ball.Step;
         GoalFrame(dc, lens, mv, t - hit, front: false);
 
-        // the move on the grass, as far as it has got
-        for (int i = 0; i <= now; i++) MoveLine(dc, lens, mv, i, i < now ? 1 : ball.K);
+        // the move on the grass, as far as it has got; the pass that set it up in blue
+        int setUp = GoalMoves.AssistStep(mv);
+        for (int i = 0; i <= now; i++) MoveLine(dc, lens, mv, i, i < now ? 1 : ball.K, i == setUp);
 
         // the players who touched it, far ones first
         var discs = new List<(int Step, double X, double Z, string Name, bool Scorer)>();
@@ -114,8 +115,10 @@ public sealed partial class MatchBoard
             dc.DrawEllipse(B(0x66000000), null, Pt(ground), rad * 0.95, rad * 0.36);
             double age = t - GoalStage.StartOf(mv, d.Step);
             if (age is > 0 and < 0.4) dc.DrawEllipse(null, new Pen(B(Alpha(White, 0.8 * (1 - age / 0.4))), 1.3), Pt(up), rad * (1 + age * 3.4), rad * (1 + age * 3.4));
-            uint fill = d.Scorer ? 0xFFF2CE6B : team;
-            dc.DrawEllipse(B(fill), new Pen(B(d.Scorer ? 0xFFFFF3CF : 0xF2FFFFFF), d.Scorer ? 1.8 : 1.2), Pt(up), rad, rad);
+            bool assist = d.Step == setUp;
+            uint fill = d.Scorer ? 0xFFF2CE6B : assist ? AssistBlue : team;
+            if (assist) dc.DrawEllipse(null, new Pen(B(Alpha(AssistBlue, 0.55)), 2), Pt(up), rad + 3.5, rad + 3.5);
+            dc.DrawEllipse(B(fill), new Pen(B(d.Scorer ? 0xFFFFF3CF : 0xF2FFFFFF), d.Scorer || assist ? 1.8 : 1.2), Pt(up), rad, rad);
             if (rad >= 6.4 && d.Name.Length > 0)
             {
                 var ft = Txt(MatchViewLayout.Initials(d.Name), Math.Round(rad * 0.95), 800, d.Scorer || MatchViewLayout.DarkText(fill) ? 0xFF14110A : White);
@@ -126,7 +129,7 @@ public sealed partial class MatchBoard
 
         DrawBall(dc, lens, mv, t, ball, hit);
         GoalFrame(dc, lens, mv, t - hit, front: true);
-        NameTags(dc, r, spots, mv);
+        NameTags(dc, r, spots, mv, setUp);
 
         // the ball hits the net
         double since = t - hit;
@@ -195,7 +198,7 @@ public sealed partial class MatchBoard
         dc.DrawGeometry(null, new Pen(B(0x80FFFFFF), 1.4), Path3(lens, false, new[] { (-gx, 0.0, -half), (-gx, top, -half), (-gx, top, half), (-gx, 0.0, half) }));
     }
 
-    private void MoveLine(DrawingContext dc, StageLens lens, GoalMove mv, int i, double k)
+    private void MoveLine(DrawingContext dc, StageLens lens, GoalMove mv, int i, double k, bool setUp = false)
     {
         var s = mv.Steps[i];
         if (k <= 0) return;
@@ -213,8 +216,10 @@ public sealed partial class MatchBoard
             MoveKind.Cross => new Pen(B(0xF2FFFFFF), 2),
             _ => new Pen(B(0xE6FFFFFF), 1.9),
         };
+        if (setUp) pen = new Pen(B(AssistBlue), 2.6);
         pen.StartLineCap = pen.EndLineCap = PenLineCap.Round; pen.LineJoin = PenLineJoin.Round;
-        if (s.Kind == MoveKind.Goal) dc.DrawGeometry(null, new Pen(B(0x45F2CE6B), 8) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, geo);
+        if (setUp) dc.DrawGeometry(null, new Pen(B(Alpha(AssistBlue, 0.3)), 8) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, geo);
+        else if (s.Kind == MoveKind.Goal) dc.DrawGeometry(null, new Pen(B(0x45F2CE6B), 8) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, geo);
         else if (s.Kind is MoveKind.Pass or MoveKind.Cross) dc.DrawGeometry(null, new Pen(B(0x26FFFFFF), 5), geo);
         // a lofted ball's shadow runs along the grass under it
         if (s.Kind == MoveKind.Cross) dc.DrawGeometry(null, new Pen(B(0x55000000), 2), Path3(lens, false, pts.Select(p => (p.Item1, 0.0, p.Item3))));
@@ -263,24 +268,34 @@ public sealed partial class MatchBoard
         }
     }
 
-    private void NameTags(DrawingContext dc, Rect r, List<(Point P, double R, string Name, bool Scorer, int Step)> spots, GoalMove mv)
+    private void NameTags(DrawingContext dc, Rect r, List<(Point P, double R, string Name, bool Scorer, int Step)> spots, GoalMove mv, int setUp)
     {
         // the scorer, the one who set it up, the one before, and where it all started
         var passes = Enumerable.Range(0, mv.Steps.Count).Where(i => mv.Steps[i].Kind is MoveKind.Pass or MoveKind.Cross).ToList();
         var keep = new HashSet<int>(passes.AsEnumerable().Reverse().Take(2)) { mv.Steps.Count - 1 };
         if (passes.Count > 3) keep.Add(passes[0]);
+        if (setUp >= 0) keep.Add(setUp);
         var taken = new List<Rect>();
-        foreach (var s in spots.Where(s => keep.Contains(s.Step) && s.Name.Length > 0).OrderByDescending(s => s.Scorer).ThenByDescending(s => s.Step))
+        foreach (var s in spots.Where(s => keep.Contains(s.Step) && s.Name.Length > 0).OrderByDescending(s => s.Scorer).ThenByDescending(s => s.Step == setUp).ThenByDescending(s => s.Step))
         {
-            var ft = Txt(Lineup.ShortName(s.Name), s.Scorer ? 10.5 : 9.5, s.Scorer ? 800 : 650, s.Scorer ? 0xFFF2CE6B : White);
-            double tw = ft.Width + 9, th = ft.Height;
+            bool assist = s.Step == setUp;
+            var ft = Txt(Lineup.ShortName(s.Name), s.Scorer || assist ? 10.5 : 9.5, s.Scorer || assist ? 800 : 650, s.Scorer ? 0xFFF2CE6B : assist ? AssistBlue : White);
+            var mark = assist ? Txt("A", 8, 900, 0xFF06141C) : null;      // a small blue "A" before the assister's name
+            double extra = mark == null ? 0 : 13;
+            double tw = ft.Width + 9 + extra, th = ft.Height;
             double lx = Math.Clamp(s.P.X - tw / 2, r.Left + 3, r.Right - tw - 3);
             var spot = new Rect(lx, s.P.Y - s.R - th - 3, tw, th);
             if (spot.Top < r.Top + 20 || taken.Any(q => q.IntersectsWith(spot))) spot = new Rect(lx, s.P.Y + s.R + 3, tw, th);
             if (spot.Bottom > r.Bottom - 28 || spot.Top < r.Top + 3 || taken.Any(q => q.IntersectsWith(spot))) continue;
             taken.Add(spot);
-            dc.DrawRoundedRectangle(B(0xB3000000), null, spot, th / 2, th / 2);
-            dc.DrawText(ft, new Point(spot.Left + 4.5, spot.Top));
+            dc.DrawRoundedRectangle(B(0xB3000000), assist ? new Pen(B(Alpha(AssistBlue, 0.8)), 1) : null, spot, th / 2, th / 2);
+            if (mark != null)
+            {
+                var dot = new Point(spot.Left + 8.5, spot.Top + th / 2);
+                dc.DrawEllipse(B(AssistBlue), null, dot, 5.2, 5.2);
+                dc.DrawText(mark, new Point(dot.X - mark.Width / 2, dot.Y - mark.Height / 2));
+            }
+            dc.DrawText(ft, new Point(spot.Left + 4.5 + extra, spot.Top));
         }
     }
 

@@ -43,6 +43,7 @@ public sealed partial class App
     private IslandRequest WithBuildUp(IslandRequest card)
     {
         if (card.Match != null && _buildUps.TryGetValue(card.Key, out var bu)) card = card with { Match = card.Match with { Plays = bu } };
+        if (_assists.TryGetValue(card.Key, out var assist)) card = MoreCards.WithAssist(card, assist);
         return _moves.TryGetValue(card.Key, out var move) ? Replayable(MoreCards.WithMove(card, move)) : card;
     }
 

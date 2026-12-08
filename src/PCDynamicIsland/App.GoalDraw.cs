@@ -16,13 +16,25 @@ public sealed partial class App
     private IslandRequest Latest(IslandRequest card) => _filled.TryGetValue(card.Key, out var f) ? f : card;
 
     /// <summary>A new goal at this score (one VAR took away can be scored again): nothing of the old one carries over.</summary>
-    private void ForgetGoal(string key) { _filled.Remove(key); _buildUps.Remove(key); _moves.Remove(key); }
+    private void ForgetGoal(string key) { _filled.Remove(key); _buildUps.Remove(key); _moves.Remove(key); _assists.Remove(key); }
+
+    private readonly Dictionary<string, string> _assists = new();
+
+    /// <summary>Who set the goal up joins its card (on show, or still waiting its turn).</summary>
+    private void AttachAssist(IslandRequest card, string assist)
+    {
+        _assists[card.Key] = assist;
+        if (_assists.Count > 20) _assists.Remove(_assists.Keys.First());
+        var upd = WithBuildUp(Latest(card));
+        if (_island.ShowingKey == card.Key) _island.RefreshWidget(upd);
+        else _mgr.UpdateWaiting(upd);
+    }
 
     /// <summary>ESPN's play-by-play catches up some seconds after a goal: it is read a few times over about a minute. The drawing joins the
     /// goal card (which then stays long enough to watch it), or brings the goal back as a short replay if the card has gone.</summary>
     private async Task AddGoalMoveAsync(IslandRequest card, FootballMatch m, GoalInfo g)
     {
-        if (!_s.GoalDrawing || card.Match == null) return;
+        if (card.Match == null) return;
         try
         {
             foreach (int wait in new[] { 4, 8, 10, 12, 15, 20 })
@@ -32,7 +44,8 @@ public sealed partial class App
                 var now = Fresh(m);
                 if (g.ForHome ? now.HomeScore < m.HomeScore : now.AwayScore < m.AwayScore) return;     // VAR took the goal away
                 if (plays == null || GoalMoves.Parse(plays, m, g) is not { } move) continue;
-                AttachDrawing(card, move);
+                if (_s.GoalDrawing) AttachDrawing(card, move);
+                else if (move.Assist.Length > 0) AttachAssist(card, move.Assist);
                 return;
             }
         }

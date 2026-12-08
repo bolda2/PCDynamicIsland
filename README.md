@@ -255,6 +255,14 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.24 — the cover look, smaller islands, the assist and a broadcast clock
+
+- **Cover look**: while music plays the song's artwork fills the resting island, with its title, a white play button and a gold progress
+  line. Settings > Appearance > *Cover look* to go back to the wave.
+- **Smaller**: both resting islands are lower and narrower.
+- **Assist**: the goal card names who set it up, and the 3D replay marks them and their pass in blue.
+- **Match clock**: the minute on a white broadcast block with a progress line, added time on a red board beside it.
+
 ## v1.23 — the match like on television
 
 - **Match clock**: a dial beside the score whose ring fills with the minutes (a notch at half-time), added time in amber, and a red dot

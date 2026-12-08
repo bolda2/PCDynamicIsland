@@ -11,9 +11,9 @@ namespace PCDynamicIsland.Views;
 
 /// <summary>
 /// The resting island's TV score bug: slanted panels in each side's colour with the crests on white discs, the score in two gold tiles
-/// underlined in the team colours, and a match-clock dial: its ring fills with the minutes (a notch at half-time), added time turns it
-/// amber, and a red dot at the head of the ring blinks while the match is on. A goal sweeps the scorer's name across in their colour;
-/// when the live ticker moves on to another match, it slides in.
+/// underlined in the team colours, and a broadcast clock: an ivory block with the minute in big figures, its mark blinking red while the
+/// match is on, a thin line for how far through it is, and the added time on a red board beside it. A goal sweeps the scorer's name
+/// across in their colour; when the live ticker moves on to another match, it slides in.
 /// </summary>
 public sealed class ScoreBugView : FrameworkElement
 {
@@ -24,15 +24,15 @@ public sealed class ScoreBugView : FrameworkElement
     private uint _flash;
     private int _bannerSide;
     private bool _lit = true, _motion = true;
-    private readonly DispatcherTimer _blink = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(750) };
+    private readonly DispatcherTimer _blink = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(1000) };
 
     private static readonly Typeface Bold = new(new FontFamily("Segoe UI Variable Display, Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal),
         Number = new(new FontFamily("Bahnschrift, Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
-    private static readonly Brush Ivory = Solid(0xFFF8F5EE), Shade = Solid(0xC0000000), TileFill = Solid(0xF20A0A0E), Gold = Solid(0xFFE5BE62),
-        Amber = Solid(0xFFFFB020), Grey = Solid(0xFFB9B9C2), Red = Solid(0xFFFF4B4B), RedHalo = Solid(0x55FF4B4B), RedDim = Solid(0xFF9E3434),
-        CardRed = Solid(0xFFE5342C), White = Solid(0xFFFFFFFF), Disc = Solid(0xFFF4F5F8), DiscShadow = Solid(0x66000000);
-    private static readonly Pen TileEdge = FrozenPen(Solid(0x80E5BE62), 1), Track = FrozenPen(Solid(0x2EFFFFFF), 2.6), GoldRing = FrozenPen(Gold, 2.6),
-        AmberRing = FrozenPen(Amber, 2.6), GreyRing = FrozenPen(Solid(0x90B9B9C2), 2.6), Notch = FrozenPen(Solid(0xB0FFFFFF), 1.2), DashPen = FrozenPen(Solid(0xB0E5BE62), 1.6);
+    private static readonly Brush Ivory = Solid(0xFFF8F5EE), Shade = Solid(0xC0000000), TileFill = Solid(0xF20A0A0E), CardRed = Solid(0xFFE5342C),
+        Disc = Solid(0xFFF4F5F8), DiscShadow = Solid(0x66000000), Ink = Solid(0xFF17171C), MarkRed = Solid(0xFFD7263D), MarkFaint = Solid(0x40D7263D),
+        ClockFace = Down(0xFFFFFDF8, 0xFFE8E1D1), ClockBreak = Down(0xFFFFD46A, 0xFFF3AE2B), ClockDone = Down(0xFF4A4B57, 0xFF2D2E37),
+        Board = Down(0xFFEE4547, 0xFFB30F20), LineBack = Solid(0x2417171C), LineTick = Solid(0x5017171C);
+    private static readonly Pen TileEdge = FrozenPen(Solid(0x80E5BE62), 1), DashPen = FrozenPen(Solid(0xB0E5BE62), 1.6);
 
     /// <summary>1 right after a goal, easing to 0: the flood of the scorer's colour and the swell of their number.</summary>
     public static readonly DependencyProperty PopProperty = Register(nameof(Pop), 0);
@@ -124,14 +124,19 @@ public sealed class ScoreBugView : FrameworkElement
         return p;
     }
 
-    private sealed record Parts(FormattedText Home, FormattedText Away, double Crest, double Panel, double Tile, double Score, double Dial)
+    private sealed record Parts(FormattedText Home, FormattedText Away, double Crest, double Panel, double Tile, double Score, double Clock)
     {
         public double HomeX { get; init; }
         public double AwayX { get; init; }
         public Geometry? HomeShade { get; init; }
         public Geometry? AwayShade { get; init; }
+        public FormattedText? Minute { get; init; }
+        public FormattedText? Mark { get; init; }
+        public FormattedText? MarkOff { get; init; }
+        public FormattedText? Added { get; init; }
+        public double Block { get; init; }
         public double Bug => Panel * 2 + Score;
-        public double Width => Bug + Dial;
+        public double Width => Bug + Clock;
     }
 
     private FormattedText Text(string s, Typeface face, double size, Brush b) =>
@@ -150,7 +155,7 @@ public sealed class ScoreBugView : FrameworkElement
         double tile, score;
         if (TwoTiles(d))
         {
-            tile = d.HomeScore > 9 || d.AwayScore > 9 ? 30 : Math.Max(22, h * 0.72);
+            tile = d.HomeScore > 9 || d.AwayScore > 9 ? 28 : Math.Max(20, h * 0.74);
             score = tile * 2 + TileGap;
         }
         else
@@ -158,8 +163,19 @@ public sealed class ScoreBugView : FrameworkElement
             tile = Math.Ceiling(Text(d.Middle, Number, 14, Ivory).WidthIncludingTrailingWhitespace) + 16;
             score = Math.Max(46, tile);
         }
-        double dial = d.Status.Length == 0 ? 0 : DialGap + h - 2;
-        return new Parts(home, away, crest, panel, tile, score, dial);
+        if (d.Status.Length == 0) return new Parts(home, away, crest, panel, tile, score, 0);
+        var (_, minute, added) = d.Dial();
+        bool word = d.Status is "HT" or "FT" or "PEN";
+        double big = h >= 30 ? 15.5 : 14.5;
+        var figures = word ? Text(minute, Bold, h >= 30 ? 12 : 11, d.Status == "FT" ? Ivory : Ink) : Text(minute, Number, big, Ink);
+        var mark = word ? null : Text("\u2032", Bold, big - 2, MarkRed);
+        var plus = added.Length > 0 ? Text(added, Number, h >= 30 ? 12.5 : 11.5, Ivory) : null;
+        double block = Math.Max(word ? 30 : 34, Math.Ceiling(figures.WidthIncludingTrailingWhitespace + (mark?.WidthIncludingTrailingWhitespace ?? 0) + 12));
+        double clock = DialGap + block + (plus == null ? 0 : 3 + Math.Ceiling(plus.WidthIncludingTrailingWhitespace) + 8);
+        return new Parts(home, away, crest, panel, tile, score, clock)
+        {
+            Minute = figures, Mark = mark, MarkOff = word ? null : Text("\u2032", Bold, big - 2, MarkFaint), Added = plus, Block = block
+        };
     }
 
     protected override Size MeasureOverride(Size available)
@@ -196,7 +212,7 @@ public sealed class ScoreBugView : FrameworkElement
         Reds(dc, d.AwayReds, p.AwayX - 6, cy, -1);
 
         Score(dc, d, p, h, pop);
-        if (p.Dial > 0) Dial(dc, d, new Point(w + DialGap + (h - 2) / 2, cy), (h - 2) / 2);
+        if (p.Clock > 0) MatchClock(dc, d, p, w + DialGap, h);
         if (Banner > 0.001) GoalBanner(dc, d, capsule, w, h);
 
         dc.Pop();
@@ -293,55 +309,35 @@ public sealed class ScoreBugView : FrameworkElement
         dc.DrawLine(DashPen, new Point(dx - 2, h / 2), new Point(dx + 2, h / 2));
     }
 
-    /// <summary>The match clock: the ring fills with the minutes, the head of it blinks red while the ball is in play.</summary>
-    private void Dial(DrawingContext dc, ScoreBugData d, Point c, double r)
+    /// <summary>The clock as broadcasts draw it: the minute in big figures on an ivory block (its mark blinking while the ball is in play),
+    /// a red line underneath for how far through the match is, and the added time on a red board. Amber at half-time, dark at full time.</summary>
+    private void MatchClock(DrawingContext dc, ScoreBugData d, Parts p, double x, double h)
     {
-        var (fraction, minute, added) = d.Dial();
-        double ring = r - 1.6;
-        dc.DrawEllipse(TileFill, null, c, r, r);
-        dc.DrawEllipse(null, Track, c, ring, ring);
-        Pen pen = d.Status == "FT" ? GreyRing : added.Length > 0 || d.Status is "HT" or "PEN" ? AmberRing : GoldRing;
-        if (fraction >= 0.999) dc.DrawEllipse(null, pen, c, ring, ring);
-        else if (fraction > 0.001)
+        var block = new Rect(x, 2, p.Block, h - 4);
+        bool word = d.Status is "HT" or "FT" or "PEN";
+        dc.DrawRoundedRectangle(DiscShadow, null, new Rect(block.X, block.Y + 1.2, block.Width, block.Height), 6, 6);
+        dc.DrawRoundedRectangle(d.Status == "FT" ? ClockDone : word ? ClockBreak : ClockFace, null, block, 6, 6);
+        if (p.Minute is { } figures)
         {
-            var arc = new StreamGeometry();
-            using (var g = arc.Open())
-            {
-                g.BeginFigure(At(c, ring, 0), false, false);
-                g.ArcTo(At(c, ring, fraction), new Size(ring, ring), 0, fraction > 0.5, SweepDirection.Clockwise, true, false);
-            }
-            dc.DrawGeometry(null, pen, arc);
+            double markW = p.Mark?.WidthIncludingTrailingWhitespace ?? 0, tx = block.X + (block.Width - figures.WidthIncludingTrailingWhitespace - markW) / 2;
+            double ty = block.Y + (block.Height - figures.Height) / 2 - (word ? 0 : 1.4);
+            dc.DrawText(figures, new Point(tx, ty));
+            if (p.Mark is { } mark) dc.DrawText(_lit ? mark : p.MarkOff!, new Point(tx + figures.WidthIncludingTrailingWhitespace + 0.5, ty));
         }
-        // half-time notch at the bottom of the ring
-        if (d.Status != "FT" && fraction < 1) dc.DrawLine(Notch, new Point(c.X, c.Y + ring - 2.2), new Point(c.X, c.Y + ring + 2.2));
-
-        if (added.Length > 0)
+        if (!word)
         {
-            var top = Text(minute, Number, 10, Ivory);
-            var plus = Text(added, Number, 10.5, Amber);
-            dc.DrawText(top, new Point(c.X - top.WidthIncludingTrailingWhitespace / 2, c.Y - top.Height + 2));
-            dc.DrawText(plus, new Point(c.X - plus.WidthIncludingTrailingWhitespace / 2, c.Y - 2));
+            double fraction = d.Dial().Fraction;
+            var line = new Rect(block.X + 5, block.Bottom - 3.8, block.Width - 10, 2);
+            dc.DrawRoundedRectangle(LineBack, null, line, 1, 1);
+            if (fraction > 0) dc.DrawRoundedRectangle(MarkRed, null, new Rect(line.X, line.Y, Math.Max(2, line.Width * fraction), line.Height), 1, 1);
+            dc.DrawRectangle(LineTick, null, new Rect(line.X + line.Width / 2 - 0.5, line.Y - 1, 1, line.Height + 2));      // half-time
         }
-        else
+        if (p.Added is { } added)
         {
-            bool word = d.Status is "HT" or "FT" or "PEN";
-            var t = Text(minute, word ? Bold : Number, d.Status == "PEN" ? 8.5 : word ? 10.5 : minute.Length > 2 ? 11 : 13.5,
-                d.Status == "FT" ? Grey : word ? Amber : Ivory);
-            dc.DrawText(t, new Point(c.X - t.WidthIncludingTrailingWhitespace / 2, c.Y - t.Height / 2));
+            var board = new Rect(block.Right + 3, block.Y, Math.Ceiling(added.WidthIncludingTrailingWhitespace) + 8, block.Height);
+            dc.DrawRoundedRectangle(Board, null, board, 5, 5);
+            dc.DrawText(added, new Point(board.X + (board.Width - added.WidthIncludingTrailingWhitespace) / 2, board.Y + (board.Height - added.Height) / 2));
         }
-
-        if (d.InPlay && d.Status is not "HT" and not "PEN")
-        {
-            var head = At(c, ring, Math.Min(fraction, 0.999));
-            if (_lit) dc.DrawEllipse(RedHalo, null, head, 4.4, 4.4);
-            dc.DrawEllipse(_lit ? Red : RedDim, null, head, 2.3, 2.3);
-        }
-    }
-
-    private static Point At(Point c, double r, double fraction)
-    {
-        double a = fraction * 2 * Math.PI - Math.PI / 2;
-        return new Point(c.X + r * Math.Cos(a), c.Y + r * Math.Sin(a));
     }
 
     /// <summary>A goal: a band in the scorer's colour sweeps in from their side with the ball and their name.</summary>
@@ -378,6 +374,14 @@ public sealed class ScoreBugView : FrameworkElement
         if (lum >= 0.16) return c | 0xFF000000;
         uint Lift(int s) => (uint)(((c >> s) & 0xFF) + (255 - ((c >> s) & 0xFF)) * 0.4);
         return 0xFF000000 | (Lift(16) << 16) | (Lift(8) << 8) | Lift(0);
+    }
+
+    private static Brush Down(uint top, uint bottom)
+    {
+        var b = new LinearGradientBrush(Color.FromArgb((byte)(top >> 24), (byte)(top >> 16), (byte)(top >> 8), (byte)top),
+            Color.FromArgb((byte)(bottom >> 24), (byte)(bottom >> 16), (byte)(bottom >> 8), (byte)bottom), 90);
+        b.Freeze();
+        return b;
     }
 
     private static Brush Solid(uint c)

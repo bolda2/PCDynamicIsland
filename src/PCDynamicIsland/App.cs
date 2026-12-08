@@ -1928,8 +1928,8 @@ public sealed partial class App : Application
         if (_studio) return;
         _studio = true;                                             // real updates wait while the preview runs
         _mgr.Show(null, false); _island.Collapse();
-        var art = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/AppIcon.png"));
-        _island.UpdateMedia(!music ? MediaInfo.Idle : new MediaInfo { HasSession = true, IsPlaying = true, Title = "Preview", Artist = "PC Dynamic Island", Status = "Playing",
+        var art = DemoCover();
+        _island.UpdateMedia(!music ? MediaInfo.Idle : new MediaInfo { HasSession = true, IsPlaying = true, Title = "Tamally Maak", Artist = "Amr Diab", Status = "Playing",
             Duration = TimeSpan.FromMinutes(3.5), BasePosition = TimeSpan.FromSeconds(120), SnapshotUtc = DateTime.UtcNow, Art = art, CanPlayPause = true }, force: true);
         var match = new ScoreBugData("demo", "AEK", "GAL", "887", "432", 0xFFFFD100, 0xFFA32638, "2 – 2", "67'", 2, 2) { AwayReds = 1 };
         _island.SetBubble(null, null, null);
@@ -1949,6 +1949,24 @@ public sealed partial class App : Application
         var end = new DispatcherTimer { Interval = TimeSpan.FromSeconds(16) };
         end.Tick += (_, _) => { end.Stop(); _studio = false; _island.SetScoreBug(null, null); _island.SetCompactNetwork(null); _island.UpdateMedia(_lastMedia ?? MediaInfo.Idle, force: true); UpdateBadge(); UpdateCompactChips(); };
         end.Start();
+    }
+
+    /// <summary>A made-up album cover for the previews: an evening sky over two hills.</summary>
+    private static System.Windows.Media.ImageSource DemoCover()
+    {
+        var dv = new System.Windows.Media.DrawingVisual();
+        using (var dc = dv.RenderOpen())
+        {
+            var sky = new System.Windows.Media.LinearGradientBrush(System.Windows.Media.Color.FromRgb(0x35, 0x1B, 0x6B), System.Windows.Media.Color.FromRgb(0xFF, 0x9A, 0x52), 90);
+            dc.DrawRectangle(sky, null, new System.Windows.Rect(0, 0, 300, 300));
+            dc.DrawEllipse(new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xFF, 0xE1, 0xA8)), null, new System.Windows.Point(60, 150), 60, 60);
+            dc.DrawGeometry(new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x2A, 0x14, 0x50)), null,
+                System.Windows.Media.Geometry.Parse("M0,180 C60,130 110,150 150,185 C190,215 240,160 300,150 L300,300 L0,300 Z"));
+        }
+        var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(300, 300, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        bmp.Render(dv);
+        bmp.Freeze();
+        return bmp;
     }
 
     /// <summary>Demo: the volume circle's ring and number follow the level.</summary>

@@ -176,6 +176,17 @@ public static class GoalMoves
     /// <summary>The whole replay: the move, the finish in slow motion, the view from behind the shooter, then the full picture.</summary>
     public static double Seconds(GoalMove m) => GoalStage.Seconds(m);
 
+    /// <summary>The pass or cross by the named assister that set the goal up, as a step of the move; -1 when it can't be told.</summary>
+    public static int AssistStep(GoalMove m)
+    {
+        if (m.Assist.Length == 0) return -1;
+        string who = Lineup.ShortName(m.Assist);
+        for (int i = m.Steps.Count - 2; i >= 0; i--)
+            if (m.Steps[i].Kind is MoveKind.Pass or MoveKind.Cross && string.Equals(Lineup.ShortName(m.Steps[i].Player), who, StringComparison.OrdinalIgnoreCase))
+                return i;
+        return -1;
+    }
+
     /// <summary>"9 passes · assist Muniz", "From a corner · assist Charles", "Penalty".</summary>
     public static string Caption(GoalMove m)
     {

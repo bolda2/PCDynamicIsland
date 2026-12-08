@@ -129,7 +129,11 @@ public static class MoreCards
     /// <summary>The goal card with the move drawn under it; it stays long enough to watch.</summary>
     public static IslandRequest WithMove(IslandRequest card, GoalMove move) =>
         card.Match is not { Kind: MatchViewKind.Goal } v ? card
-            : card with { Seconds = Math.Max(card.Seconds, Core.GoalMoves.Seconds(move) + 8), Match = v with { Move = move } };
+            : card with { Seconds = Math.Max(card.Seconds, Core.GoalMoves.Seconds(move) + 8), Match = v with { Move = move, Assist = move.Assist } };
+
+    /// <summary>The goal card with who set it up (when the drawing is switched off).</summary>
+    public static IslandRequest WithAssist(IslandRequest card, string assist) =>
+        card.Match is not { Kind: MatchViewKind.Goal } v ? card : card with { Match = v with { Assist = assist } };
 
     /// <summary>The play-by-play arrived after the goal card had gone: the goal comes back as a short replay, just the drawing (no second
     /// celebration, no sound).</summary>

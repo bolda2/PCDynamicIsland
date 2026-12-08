@@ -251,6 +251,9 @@ public partial class IslandWindow : Window, IIslandPresenter
         _wayTimer.Tick += (_, _) => CheckMakeWay();
         SkinRing.MouseLeftButtonDown += (_, e) => e.Handled = true;
         SkinRing.MouseLeftButtonUp += (_, e) => { e.Handled = true; Fire(_media.PlayPauseAsync); };
+        CoverPlate.SizeChanged += (_, _) => ClipCover();
+        CoverPlay.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        CoverPlay.MouseLeftButtonUp += (_, e) => { e.Handled = true; Fire(_media.PlayPauseAsync); };
         _wayTimer.Start();
         Bubble.SizeChanged += (_, _) => PlaceBubble();
         Bubble.MouseLeftButtonUp += (_, e) => { e.Handled = true; try { _bubbleClick?.Invoke(); } catch (Exception ex) { Logger.Error("Bubble action failed", ex); } };
@@ -749,14 +752,14 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// these (update check, profile memory, ...) re-applies nothing, so the island never jolts for a background save.</summary>
     private string LookKey() => string.Join("|", _s.GalaxyNights, _s.MarbleFinish, _s.VeinDance, _s.IslandScale, _s.Position, _s.DockToTop, _s.Ambience, _s.CompactStyleMode, _s.AppAwareLook, _s.CalmLook,
         _s.DepthEffects, _s.IslandSkinMode, _s.SettingsTheme, _s.ThemeName, _s.CustomAccentHex, _s.DynamicThemes, _s.ClickThrough, _s.SmartGlowEnabled,
-        _s.AnimationSpeed, _s.LiveBubble, _s.HideWhenIdle, _s.SmartAwareness, _s.CardSize, _s.LiquidGlass, _s.CardTopBar, _s.MarbleFinish, _s.HighlightText, _s.GoldNumbers, _s.VeinGlow, _s.TvScore);
+        _s.AnimationSpeed, _s.LiveBubble, _s.HideWhenIdle, _s.SmartAwareness, _s.CardSize, _s.LiquidGlass, _s.CardTopBar, _s.MarbleFinish, _s.HighlightText, _s.GoldNumbers, _s.VeinGlow, _s.TvScore, _s.CoverIsland);
 
     public void ApplySettings()
     {
         string look = LookKey();
         string keys = string.Join("|", _s.MediaHotkeys, _s.FocusTimer, _s.FocusHotkey, _s.QuickInput, _s.GameCenter, _s.NetHogAlerts, _s.LayoutFixHotkey, _s.AskHotkey, _s.SummarizeHotkey);
         string place = string.Join("|", _s.MonitorIndex, _s.OffsetX, _s.OffsetY, _s.AlwaysOnTop, _s.IslandScale, _s.Position, _s.DockToTop);
-        string media = string.Join("|", _s.ShowArtwork, _s.ShowVisualizer, _s.LyricsEnabled, _s.SpectrumVisualizer, _s.CalmLook, _s.IslandSkinMode, _s.SettingsTheme);
+        string media = string.Join("|", _s.ShowArtwork, _s.ShowVisualizer, _s.LyricsEnabled, _s.SpectrumVisualizer, _s.CalmLook, _s.IslandSkinMode, _s.SettingsTheme, _s.CoverIsland);
         if (keys != _appliedHotkeys) { _appliedHotkeys = keys; RegisterHotkeys(); }
         if (place != _appliedPlace) { _appliedPlace = place; Reposition(); }
         if (look == _appliedLook && media == _appliedMedia) return;
@@ -1055,7 +1058,8 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// <summary>Which parts of the skin show: the wave when there's room (no chips), the ring whenever something plays.</summary>
     private void UpdateSkinParts()
     {
-        bool on = _skinSpec != null && _info.HasSession;
+        bool cover = CoverOn;
+        bool on = _skinSpec != null && _info.HasSession && !cover;
         SkinRing.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         SkinWaveView.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         // with chips (score, speed, battery) the wave gets a fixed slot after the artwork and the chips sit before the ring
@@ -1069,6 +1073,54 @@ public partial class IslandWindow : Window, IIslandPresenter
         CompactArt.CornerRadius = new CornerRadius(on ? 7 : 5);
         CompactArt.Margin = new Thickness(on ? 6 : 8, 0, 0, 0);
         if (on) { _ringShown = -1; UpdateSkinRing(); SkinWaveView.Step(null, SongProgress(), _info.IsPlaying, 0); }
+        UpdateCover();
+    }
+
+    // ------------------------------------------------------------------ the cover look
+    private bool CoverOn => _s.CoverIsland && _s.ShowArtwork && _info.HasSession;
+    private ImageSource? _coverArt;
+    private Color _coverTone;
+
+    /// <summary>The resting island filled with the song's artwork: the title over it, the chips and a play button, a gold progress line.</summary>
+    private void UpdateCover()
+    {
+        bool on = CoverOn;
+        var show = on ? Visibility.Visible : Visibility.Collapsed;
+        CoverPlate.Visibility = CoverPlay.Visibility = show;
+        if (!on) return;
+        CompactArt.Visibility = CompactViz.Visibility = IdleDot.Visibility = Visibility.Collapsed;
+        CompactChips.HorizontalAlignment = HorizontalAlignment.Right;
+        CompactChips.Margin = new Thickness(0, 0, 30, 0);
+        var tone = _accent.Color;
+        if (CoverPlate.Background == null || !ReferenceEquals(_coverArt, _info.Art) || (_info.Art == null && tone != _coverTone))
+        {
+            _coverArt = _info.Art; _coverTone = tone;
+            Brush back = _info.Art != null ? new ImageBrush(_info.Art) { Stretch = Stretch.UniformToFill }
+                : new LinearGradientBrush(Color.FromRgb((byte)(tone.R / 2), (byte)(tone.G / 2), (byte)(tone.B / 2)), tone, 0);
+            back.Freeze();
+            CoverPlate.Background = back;
+        }
+        CoverTitle.Text = _info.Title.Length > 0 ? _info.Title : _info.SourceName;
+        CoverArtist.Text = _info.Artist.Length > 0 ? _info.Artist : _info.SourceName;
+        CoverText.Width = Math.Max(60, CompactSize().Width - 14 - 34 - (_chipsVisible ? _chipsW + 6 : 0));
+        CoverPlayGlyph.Text = _info.IsPlaying ? "\uE769" : "\uE768";
+        UpdateCoverProgress();
+    }
+
+    /// <summary>The progress line and the artwork stay inside the island's rounded shape.</summary>
+    private void ClipCover()
+    {
+        double w = CoverPlate.ActualWidth, h = CoverPlate.ActualHeight, r = CoverPlate.CornerRadius.BottomLeft;
+        if (w <= 0 || h <= 0) return;
+        var shape = new RectangleGeometry(Docked ? new Rect(0, -r, w, h + r) : new Rect(0, 0, w, h), r, r);   // docked: a flat top
+        shape.Freeze();
+        CoverPlate.Clip = shape;
+    }
+
+    private void UpdateCoverProgress()
+    {
+        double width = Math.Round(SongProgress() * CompactSize().Width * 2) / 2;
+        if (Math.Abs(CoverProgress.Width - width) >= 0.5) CoverProgress.Width = width;     // a repaint only when it moves
     }
 
     private double SongProgress() => _info.Duration > TimeSpan.Zero ? Math.Clamp(_info.PositionNow.TotalSeconds / _info.Duration.TotalSeconds, 0, 1) : 0;
@@ -1888,9 +1940,10 @@ public partial class IslandWindow : Window, IIslandPresenter
     private Size CompactSize()
     {
         var c = IslandLayout.Compact(_info.HasSession, _chipsVisible ? _chipsW : 0);
-        if (_skinSpec != null && _info.HasSession) return new Size(_chipsVisible ? Math.Ceiling(_chipsW + 158) : 196, SplitWanted ? 36 : 34);
-        if (TvOn && !SplitWanted && _chipsVisible) return new Size(Math.Min(430, Math.Max(c.Width, Math.Ceiling(_chipsW + 2 * IslandLayout.SidePad))), 36);
-        return new Size(c.Width, SplitWanted ? 36 : c.Height);
+        if (CoverOn) return new Size(_chipsVisible ? Math.Clamp(Math.Ceiling(_chipsW + 160), 186, 300) : 186, 30);
+        if (_skinSpec != null && _info.HasSession) return new Size(_chipsVisible ? Math.Ceiling(_chipsW + 146) : 176, 30);
+        if (TvOn && !SplitWanted && _chipsVisible) return new Size(Math.Min(400, Math.Max(c.Width, Math.Ceiling(_chipsW + 2 * IslandLayout.SidePad))), 30);
+        return new Size(c.Width, SplitWanted ? 30 : c.Height);
     }
 
     private void Transition(IslandMode m)
@@ -2279,6 +2332,9 @@ public partial class IslandWindow : Window, IIslandPresenter
         double h = Pill.ActualHeight > 0 ? Pill.ActualHeight : 32;
         double r = Math.Min(h / 2, _mode is IslandMode.Compact or IslandMode.Glance ? 30 : Math.Max(14, _look.ExpandedCorner));
         Pill.CornerRadius = Docked ? new CornerRadius(0, 0, r, r) : new CornerRadius(r);
+        double inner = Math.Max(0, r - 1.2);
+        CoverPlate.CornerRadius = CoverShade.CornerRadius = Docked ? new CornerRadius(0, 0, inner, inner) : new CornerRadius(inner);
+        ClipCover();
         double ir = Math.Max(0, r - 1);
         ShimmerBorder.CornerRadius = Docked ? new CornerRadius(0, 0, ir, ir) : new CornerRadius(ir);
         CardFxBack.Corner = ir;
@@ -2504,6 +2560,7 @@ public partial class IslandWindow : Window, IIslandPresenter
 
     private void UpdateProgress()
     {
+        if (CoverOn && _mode == IslandMode.Compact) { UpdateCoverProgress(); return; }
         if (_mode != IslandMode.Media) return;
         var pos = _info.PositionNow;
         ElapsedText.Text = _info.HasSession ? Fmt(pos) : "0:00";
@@ -2568,7 +2625,8 @@ public partial class IslandWindow : Window, IIslandPresenter
         bool viz = show && _info.HasSession && (_s.ShowVisualizer || (_s.MarbleFinish && _s.VeinDance)) && !_effectsReduced && (_mode == IslandMode.Compact || _mode == IslandMode.Media);
         // playing: in step with the screen's render clock, capped at 60 fps (smooth, and no extra cost on 144-260 Hz monitors);
         // paused / stopped: a slow timer lets the bars settle
-        bool onFrame = viz && _info.IsPlaying;
+        bool covered = _mode == IslandMode.Compact && CoverOn;     // nothing there moves: only the beat is listened for (RGB, tray)
+        bool onFrame = viz && _info.IsPlaying && !covered;
         if (onFrame != _vizOnFrame)
         {
             _vizOnFrame = onFrame;
@@ -2578,7 +2636,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         }
         if (viz && !onFrame) { _vizTimer.Interval = TimeSpan.FromMilliseconds(100); _vizTimer.Start(); }
         else _vizTimer.Stop();
-        if (show && _mode == IslandMode.Media && _info.HasSession) _progressTimer.Start(); else _progressTimer.Stop();
+        if (show && _info.HasSession && (_mode == IslandMode.Media || covered)) _progressTimer.Start(); else _progressTimer.Stop();
     }
 
     private void VizFrame(object? s, EventArgs e)
@@ -2601,6 +2659,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         if (bands != null && bands.Any(b => b > 0.01f)) viz.StepBands(bands, st, dt); else viz.Step(peak, st, dt);
         var ac = _accent.Color; _accentArgb = 0xFF000000u | ((uint)ac.R << 16) | ((uint)ac.G << 8) | ac.B;
         if (_info.IsPlaying && (bands != null || peak >= 0)) { _bass = bands != null ? bands[0] : Math.Min(1, peak * 1.4f); System.Threading.Interlocked.Exchange(ref _bassTick, Environment.TickCount64); }
+        if (_mode == IslandMode.Compact && CoverOn) { if (BeatGlow.Opacity > 0) BeatGlow.Opacity = 0; StopDance(dt); return; }
         if (SkinWaveView.Visibility == Visibility.Visible)
         {
             var wb = bands != null && bands.Any(b => b > 0.01f) ? bands : peak >= 0 ? new[] { peak * 1.6f, peak * 1.2f, peak, peak * 0.8f } : null;

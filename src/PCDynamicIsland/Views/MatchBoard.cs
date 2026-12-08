@@ -125,7 +125,9 @@ public sealed partial class MatchBoard : FrameworkElement
     {
         string key = v == null ? "" : $"{v.Kind}|{v.Tag}|{v.Match?.Id}|{v.Match?.HomeScore}-{v.Match?.AwayScore}|{v.League.Id}|{v.Rows.Count}|{v.Match?.HomeId}|{v.Match?.AwayId}|{v.Table?.Count}";
         bool fresh = key != _key;
-        if (fresh) { _key = key; _t = 0; _photo = null; _photoAt = -1; _homeLogo = _awayLogo = null; _texts.Clear(); _confetti = null; }
+        if (fresh) { _key = key; _t = 0; _photo = null; _photoAt = -1; _homeLogo = _awayLogo = null; _texts.Clear(); _confetti = null; _assistAt = -1; }
+        // the assist arrives a little after the goal: it fades in where it belongs
+        else if (v?.Assist.Length > 0 && (_v?.Assist.Length ?? 0) == 0 && !reduced) _assistAt = _t;
         NoteArrivals(v, fresh, reduced);
         // the scorer filled in on a goal already on show: same timeline, new face
         if (v?.Goal?.Scorer != _v?.Goal?.Scorer && _photo != null && v?.Kind == MatchViewKind.Goal) { _photo = null; _photoAt = -1; }
@@ -160,7 +162,7 @@ public sealed partial class MatchBoard : FrameworkElement
         }
     }
 
-    private bool InIntro => _t < IntroEnd || (_photoAt >= 0 && _t - _photoAt < 0.8) || ArrivalMoving;
+    private bool InIntro => _t < IntroEnd || (_photoAt >= 0 && _t - _photoAt < 0.8) || (_assistAt >= 0 && _t - _assistAt < 0.5) || ArrivalMoving;
     private double SlowGap => NeedsPulse ? 1.0 / 15 : _v?.Kind is MatchViewKind.Prematch or MatchViewKind.Derby || _v?.Tag == "pre" ? 0.25 : double.PositiveInfinity;
 
     private readonly System.Windows.Threading.DispatcherTimer _slow = new(System.Windows.Threading.DispatcherPriority.Render);
@@ -410,6 +412,20 @@ public sealed partial class MatchBoard : FrameworkElement
     // scorer photo, name and minute from 2.4
     private const double FlyOut = 0.75, Land = 1.25, BannerIn = 1.5, FlyOn = 1.55, BadgeAt = 2.0, Scorer = 2.4;
 
+    /// <summary>The colour of whoever set the goal up, on the card and in the replay.</summary>
+    private const uint AssistBlue = 0xFF4FD6FF;
+    private double _assistAt = -1;
+
+    /// <summary>"ASSIST Rodrigo Muniz": who set it up, under the scorer.</summary>
+    private void AssistLine(DrawingContext dc, string who, double x, double y, double maxW)
+    {
+        var tag = Txt("ASSIST", 8.5, 800, 0xFF06141C);
+        var box = new Rect(x, y + 2.5, tag.WidthIncludingTrailingWhitespace + 11, 13);
+        dc.DrawRoundedRectangle(B(AssistBlue), null, box, 6.5, 6.5);
+        dc.DrawText(tag, new Point(box.X + 5.5, box.Y + (box.Height - tag.Height) / 2));
+        TextAt(dc, who, 13, box.Right + 7, y, 700, 0xFFDDF6FF, Math.Max(40, maxW - box.Width - 7));
+    }
+
     private void DrawGoal(DrawingContext dc, MatchView v, double w)
     {
         // a replay (the play-by-play came after the card had gone): the celebration is over already, only the drawing plays
@@ -525,11 +541,20 @@ public sealed partial class MatchBoard : FrameworkElement
             double tx = 92 + (1 - OutCubic(P(Scorer + 0.1, 0.5))) * 26;
             dc.PushOpacity(P(Scorer + 0.1, 0.4));
             string name = (g?.Scorer ?? "") + (g?.OwnGoal == true ? " (OG)" : g?.Penalty == true ? " (pen)" : "");
-            TextAt(dc, name, 19, tx, 64, 750, White, w - tx - 18);
-            TextAt(dc, v.Detail, 12.5, tx, 90, 500, Dim, w - tx - 18, display: false);
+            // with an assist the two lines move up to make room for it
+            double set = v.Assist.Length == 0 ? 0 : _assistAt < 0 ? 1 : OutCubic(C01((_t - _assistAt) / 0.45));
+            TextAt(dc, name, 19, tx, 64 - 5 * set, 750, White, w - tx - 18);
+            TextAt(dc, v.Detail, 12.5, tx, 90 - 6 * set, 500, Dim, w - tx - 18, display: false);
             dc.Pop();
+            string league = v.League.Name.ToUpperInvariant();
+            if (set > 0)
+            {
+                dc.PushOpacity(set * P(Scorer + 0.3, 0.4));
+                AssistLine(dc, v.Assist, 92, 103, w - 92 - 16 - Txt(league, 9.5, 700, Faint).WidthIncludingTrailingWhitespace - 10);
+                dc.Pop();
+            }
             dc.PushOpacity(P(Scorer + 0.45, 0.5));
-            TextAt(dc, v.League.Name.ToUpperInvariant(), 9.5, w - 16, 112, 700, Faint, 0, 1);
+            TextAt(dc, league, 9.5, w - 16, 112, 700, Faint, 0, 1);
             dc.Pop();
         }
 
