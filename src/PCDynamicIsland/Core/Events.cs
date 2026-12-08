@@ -19,7 +19,9 @@ public sealed record IslandRequest(
     string Body = "", double Progress = -1, string Action1 = "", string Action2 = "",
     Action? OnAction1 = null, Action? OnAction2 = null, bool Expandable = false,
     bool EmojiGlyph = false, Color? Tint = null, string IconKey = "", SpeedPair? Speeds = null, FxSpec? Fx = null, MatchView? Match = null, VoiceRoom? Voice = null, DaySummary? Summary = null,
-    IslandShape Shape = IslandShape.Auto, string Motion = "", ControlState? Control = null, RainMap? Rain = null);
+    IslandShape Shape = IslandShape.Auto, string Motion = "", ControlState? Control = null, RainMap? Rain = null,
+    bool Tall = false, bool Rtl = false,           // Tall: the whole body shows (a summary); Rtl: it reads right to left
+    CheckCard? Check = null);                        // a card of check-up rows (the weekly doctor, why a game crashed)
 
 /// <summary>Morphing UI: a card (default), a circle (a level with a ring: volume, brightness) or a small card (a short glance).</summary>
 public enum IslandShape { Auto, Circle, Mini }

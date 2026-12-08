@@ -74,7 +74,7 @@ public sealed class TrayManager : IDisposable
                                                  ("System (CPU / RAM)", "system"), ("Notification history", "history"),
                                                  ("GPU", "gpu"), ("Brightness", "brightness"), ("App launcher", "launcher"), ("Updates", "update"), ("Mouse battery", "mouse"), ("Headphones battery", "headset"),
                                                  ("Next meeting", "calendar"), ("File shelf", "shelf"), ("Quick timer", "timer"),
-                                                 ("Live football", "football"), ("League table", "table"), ("Temperatures", "thermal"), ("Discord voice", "discord"), ("Today's summary", "summary"), ("Quick note / reminder (Ctrl+Alt+N)", "note"), ("My notes", "notes"), ("Preview all effects", "fx-demo"), ("Preview island skins", "skins"), ("My team", "team"), ("My score predictions", "predictions"), ("What if: the table", "league-sim"), ("Season race", "league-race"), ("Free memory for gaming", "freeram"), ("Who's using the internet", "netuse") })
+                                                 ("Live football", "football"), ("League table", "table"), ("Temperatures", "thermal"), ("Discord voice", "discord"), ("Today's summary", "summary"), ("Quick note / reminder (Ctrl+Alt+N)", "note"), ("My notes", "notes"), ("Preview all effects", "fx-demo"), ("Preview island skins", "skins"), ("My team", "team"), ("My score predictions", "predictions"), ("What if: the table", "league-sim"), ("Season race", "league-race"), ("Weekly doctor now", "doctor"), ("Game dashboard (second screen)", "dashboard"), ("Sum up the article (Ctrl+Alt+S)", "summarize"), ("Free memory for gaming", "freeram"), ("Who's using the internet", "netuse") })
                 widgets.DropDownItems.Add(label, null, (_, _) => widgetCommand(cmd));
             widgets.DropDownItems.Add(new ToolStripSeparator());
             widgets.DropDownItems.Add("Focus: start / pause", null, (_, _) => widgetCommand("focus-toggle"));
@@ -88,6 +88,7 @@ public sealed class TrayManager : IDisposable
             timer.DropDownItems.Add("Stop", null, (_, _) => widgetCommand("timer-stop"));
             menu.Items.Add(timer);
             menu.Items.Add(new ToolStripMenuItem("Control center", null, (_, _) => widgetCommand("control")) { Tag = "" });
+            menu.Items.Add(new ToolStripMenuItem("Ask your PC  اسأل جهازك (Ctrl+Alt+Q)", null, (_, _) => widgetCommand("ask")) { Tag = "" });
             menu.Items.Add(new ToolStripMenuItem("New look ✨", null, (_, _) => widgetCommand("look-next")) { Tag = "" });
         }
         if (listProfiles != null && switchProfile != null)

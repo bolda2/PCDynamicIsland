@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 namespace PCDynamicIsland.Core;
 
 // ====================================================================== smart clipboard
-public enum ClipKind { None, Meeting, Otp, Tracking, Money, Translate }
+public enum ClipKind { None, Meeting, Otp, Tracking, Money, Translate, Article }
 
 /// <summary>What a copied text is: Value = the useful part (link, code, tracking number, amount), Extra = service / currency / URL.</summary>
 public sealed record ClipInsight(ClipKind Kind, string Value, string Extra = "");
@@ -48,6 +48,7 @@ public static class SmartClip
                 return new(ClipKind.Otp, codes[0].Groups[1].Value);
         }
         foreach (var re in Tracking) { var m = re.Match(t); if (m.Success) return new(ClipKind.Tracking, m.Value, "https://parcelsapp.com/en/tracking/" + m.Value); }
+        if (Summarizer.LooksLikeArticle(t)) return new(ClipKind.Article, t);
         if (t.Length <= 80)
         {
             var mm = Money.Match(t);

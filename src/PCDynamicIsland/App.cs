@@ -124,12 +124,12 @@ public sealed partial class App : Application
         _predictions = new PredictionStore(System.IO.Path.Combine(Logger.Dir, "predictions.json"));
         _sysStats = new SystemStatsModule(); _privacy = new PrivacyModule(); _reminders = new ReminderModule();
         _update = new UpdateModule(); _adaptive = new AdaptiveModule(); _gpu = new GpuStatsModule(); _bright = new BrightnessModule(); _mouse = new MouseBatteryModule(); _headset = new HeadsetBatteryModule();
-        _calendar = new CalendarModule(); _lyrics = new LyricsModule(); _football = new FootballModule(); _thermal = new ThermalModule(); var appAware = new AppAwareModule(); _usage = new UsageModule(); _discord = new DiscordVoiceModule(); _assist = new AutoAssistModule(); var care = new SystemCareModule(); var away = new AwayModule(); var spectrum = new SpectrumModule(); _games = new GameCenterModule(_thermal, _gpu); _nethog = new NetHogModule(_games); _lights = new LightingModule(); var wall = new WallpaperModule(); _spotifyQ = new SpotifyQueueModule(); var epic = new EpicModule();
+        _calendar = new CalendarModule(); _lyrics = new LyricsModule(); _football = new FootballModule(); _thermal = new ThermalModule(); _tempLog = new ThermalLogModule(_thermal, () => _weather.Latest is { } wx && (DateTime.UtcNow - wx.FetchedUtc).TotalHours < 3 ? wx.TempC : null); var appAware = new AppAwareModule(); _usage = new UsageModule(); _discord = new DiscordVoiceModule(); _assist = new AutoAssistModule(); var care = new SystemCareModule(); var away = new AwayModule(); var spectrum = new SpectrumModule(); _games = new GameCenterModule(_thermal, _gpu); _nethog = new NetHogModule(_games); _lights = new LightingModule(); var wall = new WallpaperModule(); _spotifyQ = new SpotifyQueueModule(); var epic = new EpicModule();
         _arbiter = new MediaArbiter(_bus);
         _arbiter.Register(SpotifyModule.ProviderId, spotify);
         _arbiter.Register(VlcModule.ProviderId, vlc);
         _arbiter.Register(BraveBridgeModule.ProviderId, brave);
-        _modules = new IIslandModule[] { spotify, vlc, brave, volume, toast, _battery, _network, _weather, _clip, _focus, _sysStats, _privacy, _reminders, _adaptive, _update, _gpu, _bright, _mouse, _headset, _calendar, _lyrics, _football, _thermal, appAware, _usage, _discord, _assist, care, away, spectrum, _games, _nethog, _lights, wall, _spotifyQ, epic };
+        _modules = new IIslandModule[] { spotify, vlc, brave, volume, toast, _battery, _network, _weather, _clip, _focus, _sysStats, _privacy, _reminders, _adaptive, _update, _gpu, _bright, _mouse, _headset, _calendar, _lyrics, _football, _thermal, appAware, _usage, _discord, _assist, care, away, spectrum, _games, _nethog, _lights, wall, _spotifyQ, epic, _tempLog };
 
         _island = new IslandWindow(_s, _arbiter) { PeakProvider = volume.GetPeak, AppPeakProvider = volume.GetPeakFor, BandsProvider = spectrum.Bands };
         _island.SpectrumWanted += spectrum.SetActive;
@@ -161,12 +161,13 @@ public sealed partial class App : Application
         _island.FilesDropped += OnFilesDropped;
         _island.DragOutProvider = k => k == IslandKind.Shelf && _shelf.Count > 0 ? new DataObject(DataFormats.FileDrop, _shelf.Items.ToArray()) : null;
         _timerTick.Tick += (_, _) => OnTimerTick();
-        _minuteTick.Tick += (_, _) => { UpdateLook(false); UpdateBadge(); AdaptScreen(); CheckMatchDay(); CheckOccasion(); CheckBigMatches(); CheckDerby(); };
+        _minuteTick.Tick += (_, _) => { UpdateLook(false); UpdateBadge(); AdaptScreen(); CheckMatchDay(); CheckOccasion(); CheckBigMatches(); CheckDerby(); CheckDoctor(); };
         _minuteTick.Start();
         InitDanger();
         UpdateLook(false);
 
         WireEvents();
+        InitPc();
 
         _island.Show();
         _fs = new FullscreenDetector();
@@ -554,6 +555,14 @@ public sealed partial class App : Application
             case "clasico": DemoDerby(); break;
             case "league-sim": OpenLeagueLab(false); break;
             case "league-race": OpenLeagueLab(true); break;
+            case "ask": OpenAsk(); break;
+            case var aq when aq.StartsWith("ask:", StringComparison.Ordinal): OpenAsk(aq[4..]); break;
+            case "doctor": ShowDoctorNow(); break;
+            case "crash-demo": DemoCrash(); break;
+            case "dashboard": ToggleDashboard(); break;
+            case "dashboard-demo": DemoDashboard(); break;
+            case "summarize": SummarizeNow(); break;
+            case "summary-demo": DemoSummary(); break;
             case "danger": DemoDanger(); break;
             case "notes": OpenNotes(); break;
             case "look-next": _lookBump++; UpdateLook(true); break;
@@ -1025,6 +1034,10 @@ public sealed partial class App : Application
         var c = SmartClip.Analyze(text);
         switch (c.Kind)
         {
+            case ClipKind.Article:
+                _mgr.Submit(new IslandRequest(IslandKind.Clipboard, 2, "clip:article:" + c.Value.GetHashCode(), 8, "Article link copied", Formatters.Truncate(c.Value, 52),
+                    Glyph: "\uE8A5", Action1: "Summarize", OnAction1: () => SummarizeNow(c.Value)));
+                return true;
             case ClipKind.Meeting:
                 _mgr.Submit(new IslandRequest(IslandKind.Clipboard, 3, "clip:meet:" + c.Value, 10, $"{c.Extra} link copied", Formatters.Truncate(c.Value, 48),
                     Glyph: "\uE8AA", Action1: "Join", OnAction1: () => Launch(c.Value, null)));
@@ -2158,6 +2171,7 @@ public sealed partial class App : Application
         SystemEvents.SessionSwitch -= OnSessionSwitch;
         _pipe.Dispose(); _fs.Dispose(); _tray.Dispose(); _arbiter.Dispose(); _fpsMeter.Dispose(); _bar?.Close();
         foreach (var m in _modules) { try { m.Dispose(); } catch (Exception ex) { Logger.Error("Dispose failed", ex); } }
+        _ai.Dispose();                                 // the local model server, if the island started it
         _settingsWin?.Close();
         _island.Close();
         Shutdown();

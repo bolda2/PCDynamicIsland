@@ -316,6 +316,8 @@
                     <!-- broadcast-style match card (goal / update / pre-match / scoreboard); replaces the standard content below -->
                     <v:MatchBoard x:Name="Board" Visibility="Collapsed"/>
                     <v:ActivityBoard x:Name="ActBoard" Visibility="Collapsed"/>
+                    <!-- the weekly doctor and crash cards: rows made to be read at a glance -->
+                    <ContentControl x:Name="CheckHost" Visibility="Collapsed" Margin="14,12,14,10" VerticalAlignment="Top" Focusable="False"/>
                     <StackPanel x:Name="WidgetContent" Margin="16,12,16,10">
                         <Grid>
                             <Grid.ColumnDefinitions>

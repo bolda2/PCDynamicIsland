@@ -798,6 +798,8 @@ public sealed class SettingsWindow : Window
         Toggle("Boost while gaming (Windows' High performance power plan while a game runs; your own plan comes back when you quit)", () => _s.GameBoost, v => _s.GameBoost = v);
         Toggle("Who's eating the internet (when your ping jumps in a game: which app is downloading - Steam, Windows Update... - or whether it's your home network or the internet; Ctrl+Alt+P pauses it until you quit)", () => _s.NetHogAlerts, v => _s.NetHogAlerts = v);
         Toggle("Pause downloaders by themselves while I play (Steam, Epic, torrents, OneDrive...; never the launcher your game needs; they carry on afterwards)", () => _s.AutoPauseDownloads, v => _s.AutoPauseDownloads = v);
+        Toggle("Game dashboard (while a game runs, big FPS, heat, ping, Discord and scores on your second screen; the × closes it for that game)", () => _s.GameDashboard, v => _s.GameDashboard = v);
+        Toggle("Crash help (a game crashes: why, from Windows' event log, and what to try, in Arabic)", () => _s.CrashHelp, v => _s.CrashHelp = v);
         Toggle("In-game bar (a slim capsule over fullscreen games: FPS, CPU and GPU load and heat, ping, who's talking on Discord, the time; goals and a low mouse battery slide in. The island itself rests while you play)", () => _s.GameBar, v => _s.GameBar = v);
         Combo("In-game bar corner", GameBarLogic.CornerNames.ToList(), Math.Clamp(_s.GameBarCorner, 0, 4), i => _s.GameBarCorner = i);
         Note(FpsStatus?.Invoke() ?? "");
@@ -809,6 +811,11 @@ public sealed class SettingsWindow : Window
         Toggle("Smart Awareness (games: only what matters, the rest waits for after the game; films: small glances; deep work: waits for a pause in your typing)", () => _s.SmartAwareness, v => _s.SmartAwareness = v);
         Toggle("Appointments in messages (\"tomorrow at 8\", \"الخميس الساعة 9\") offer Add to calendar / Remind me", () => _s.AppointmentSuggest, v => _s.AppointmentSuggest = v);
         Toggle("Island sounds (goal, reminder, timer, download, welcome back; quiet during calls, focus and at night)", () => _s.SoundCues, v => _s.SoundCues = v);
+        Toggle("Weekly doctor (once a week: start-up programs, disk space, heat and dust, crashes, with a report in Arabic)", () => _s.WeeklyDoctor, v => _s.WeeklyDoctor = v);
+        Toggle("Ask your PC on Ctrl+Alt+Q (questions in Arabic or English, answered from this PC)", () => _s.AskHotkey, v => _s.AskHotkey = v);
+        Toggle("Sum up the article on Ctrl+Alt+S (the page in the browser, or the copied link or text)", () => _s.SummarizeHotkey, v => _s.SummarizeHotkey = v);
+        Toggle("Summaries written by the model on this PC (with Ollama installed; nothing leaves the PC; never during a game)", () => _s.LocalAiSummaries, v => _s.LocalAiSummaries = v);
+        Toggle("Let that model answer questions Ask your PC doesn't know", () => _s.LocalAiAnswers, v => _s.LocalAiAnswers = v);
         Slider("Sound volume", 0, 100, 5, () => _s.SoundVolume, v => _s.SoundVolume = (int)Math.Round(v), "{0:0}%");
         Slider("Night starts (only timers / reminders sound)", 18, 24, 1, () => _s.QuietHoursStart, v => _s.QuietHoursStart = (int)Math.Round(v) % 24, "{0:00}:00");
         Slider("Night ends", 5, 11, 1, () => _s.QuietHoursEnd, v => _s.QuietHoursEnd = (int)Math.Round(v), "{0:00}:00");

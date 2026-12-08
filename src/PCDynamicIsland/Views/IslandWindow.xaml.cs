@@ -147,6 +147,9 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// <summary>Global hotkey Ctrl+Alt+N (quick reminder / note).</summary>
     public event Action? QuickInputHotkey;
     public event Action? LayoutFixHotkey;
+    /// <summary>Ctrl+Alt+Q: ask your PC. Ctrl+Alt+S: sum up the article.</summary>
+    public event Action? AskHotkey;
+    public event Action? SummarizeHotkey;
 
     public Func<float>? PeakProvider { get; set; }
     /// <summary>Real frequency bands of the sound playing (bass .. treble), or null when not available.</summary>
@@ -625,6 +628,8 @@ public partial class IslandWindow : Window, IIslandPresenter
                 case 5: QuickInputHotkey?.Invoke(); break;
                 case 6: PauseHogHotkey?.Invoke(); break;
                 case 7: LayoutFixHotkey?.Invoke(); break;
+                case 8: AskHotkey?.Invoke(); break;
+                case 9: SummarizeHotkey?.Invoke(); break;
             }
         }
         return IntPtr.Zero;
@@ -633,7 +638,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void RegisterHotkeys()
     {
         if (_hwnd == IntPtr.Zero) return;
-        for (int i = 1; i <= 7; i++) NativeMethods.UnregisterHotKey(_hwnd, i);
+        for (int i = 1; i <= 9; i++) NativeMethods.UnregisterHotKey(_hwnd, i);
         uint mods = NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT | NativeMethods.MOD_NOREPEAT;
         if (_s.MediaHotkeys)
         {
@@ -650,11 +655,13 @@ public partial class IslandWindow : Window, IIslandPresenter
         if (_s.GameCenter && _s.NetHogAlerts && !NativeMethods.RegisterHotKey(_hwnd, 6, mods, 0x50)) Logger.Info("Hotkey Ctrl+Alt+P unavailable");
         // Ctrl+Alt+K: fix the selected text typed on the wrong keyboard layout (English <-> Arabic)
         if (_s.LayoutFixHotkey && !NativeMethods.RegisterHotKey(_hwnd, 7, mods, 0x4B)) Logger.Info("Hotkey Ctrl+Alt+K unavailable");
+        if (_s.AskHotkey && !NativeMethods.RegisterHotKey(_hwnd, 8, mods, 0x51)) Logger.Info("Hotkey Ctrl+Alt+Q unavailable");
+        if (_s.SummarizeHotkey && !NativeMethods.RegisterHotKey(_hwnd, 9, mods, 0x53)) Logger.Info("Hotkey Ctrl+Alt+S unavailable");
     }
 
     protected override void OnClosed(EventArgs e)
     {
-        if (_hwnd != IntPtr.Zero) for (int i = 1; i <= 7; i++) NativeMethods.UnregisterHotKey(_hwnd, i);
+        if (_hwnd != IntPtr.Zero) for (int i = 1; i <= 9; i++) NativeMethods.UnregisterHotKey(_hwnd, i);
         _progressTimer.Stop(); _vizTimer.Stop(); _styleTimer.Stop();
         if (_vizOnFrame) { _vizOnFrame = false; CompositionTarget.Rendering -= VizFrame; }
         StopSpring(); _wayTimer.Stop();
@@ -744,7 +751,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     public void ApplySettings()
     {
         string look = LookKey();
-        string keys = string.Join("|", _s.MediaHotkeys, _s.FocusTimer, _s.FocusHotkey, _s.QuickInput, _s.GameCenter, _s.NetHogAlerts, _s.LayoutFixHotkey);
+        string keys = string.Join("|", _s.MediaHotkeys, _s.FocusTimer, _s.FocusHotkey, _s.QuickInput, _s.GameCenter, _s.NetHogAlerts, _s.LayoutFixHotkey, _s.AskHotkey, _s.SummarizeHotkey);
         string place = string.Join("|", _s.MonitorIndex, _s.OffsetX, _s.OffsetY, _s.AlwaysOnTop, _s.IslandScale, _s.Position, _s.DockToTop);
         string media = string.Join("|", _s.ShowArtwork, _s.ShowVisualizer, _s.LyricsEnabled, _s.SpectrumVisualizer, _s.CalmLook, _s.IslandSkinMode, _s.SettingsTheme);
         if (keys != _appliedHotkeys) { _appliedHotkeys = keys; RegisterHotkeys(); }
@@ -1922,6 +1929,8 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void UpdateWidget(IslandRequest r)
     {
         _widgetReq = r; _widgetKind = r.Kind;
+        if (r.Check != null) { UpdateCheck(r); return; }
+        CheckHost.Visibility = Visibility.Collapsed; CheckHost.Content = null;
         if (r.Voice != null || r.Summary != null) { UpdateActivity(r); return; }
         ActBoard.SetVoice(null, true); ActBoard.Visibility = Visibility.Collapsed;
         if (r.Match != null) { UpdateMatch(r); return; }
@@ -1956,7 +1965,11 @@ public partial class IslandWindow : Window, IIslandPresenter
         bool hasBody = !string.IsNullOrEmpty(r.Body);
         WidgetBody.Visibility = hasBody ? Visibility.Visible : Visibility.Collapsed;
         WidgetBody.Text = r.Body;
-        WidgetBody.MaxHeight = _widgetExpanded ? 150 : 34;
+        WidgetBody.MaxHeight = r.Tall ? 228 : _widgetExpanded ? 150 : 34;
+        // Arabic reads from the right: the words, not the whole card
+        var flow = r.Rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        WidgetBody.FlowDirection = WidgetTitle.FlowDirection = WidgetSub.FlowDirection = flow;
+        if (r.Tall) { _widgetW = Math.Max(_widgetW, 460); WidgetPanel.Width = _widgetW; }
 
         bool hasBar = r.Progress >= 0;
         WidgetBarHost.Visibility = hasBar ? Visibility.Visible : Visibility.Collapsed;
@@ -1975,12 +1988,13 @@ public partial class IslandWindow : Window, IIslandPresenter
         WidgetBtn2.Content = a2;
 
         double h = 68 + (hasBar ? 14 : 0);
-        if (hasBody) h += (_widgetExpanded ? Math.Min(150, 18 * Math.Max(2, WidgetCards.BodyLines(r.Body))) : 34) + 8;
+        if (hasBody && r.Tall) { WidgetBody.Measure(new Size(_widgetW - 34, 228)); h += Math.Min(228, WidgetBody.DesiredSize.Height) + 10; }
+        else if (hasBody) h += (_widgetExpanded ? Math.Min(150, 18 * Math.Max(2, WidgetCards.BodyLines(r.Body))) : 34) + 8;
         // the rain map under the text: a wider card, 160 px taller
         RainMapView.Map = r.Rain;
         RainMapView.Visibility = r.Rain != null ? Visibility.Visible : Visibility.Collapsed;
         if (r.Rain != null) { h += 160; _widgetW = Math.Max(_widgetW, 420); WidgetPanel.Width = _widgetW; }
-        _widgetH = Math.Min(h, r.Rain != null ? 420 : 250);
+        _widgetH = Math.Min(h, r.Rain != null ? 420 : r.Tall ? 340 : 250);
         WidgetPanel.Height = _widgetH;
     }
 
@@ -2028,6 +2042,32 @@ public partial class IslandWindow : Window, IIslandPresenter
         _holdBtns = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds) };
         _holdBtns.Tick += (s, _) => { ((DispatcherTimer)s!).Stop(); if (MatchBtns.Visibility == Visibility.Hidden) MatchBtns.Visibility = Visibility.Visible; };
         _holdBtns.Start();
+    }
+
+    /// <summary>A check-up card: a ring, a row per thing that needs you, and what's fine.</summary>
+    private void UpdateCheck(IslandRequest r)
+    {
+        ActBoard.SetVoice(null, true); ActBoard.Visibility = Visibility.Collapsed;
+        Board.Set(null, false, true); Board.Visibility = Visibility.Collapsed; MatchBtns.Visibility = Visibility.Collapsed; WidgetContent.Visibility = Visibility.Collapsed;
+        CardFxBack.Set(null, true); TileFx.Set(null, true); CardGlow.Fill = null;
+        RainMapView.Map = null; RainMapView.Visibility = Visibility.Collapsed;
+        var view = new CheckupView(r.Check!, OpenFix, r.Action1, r.OnAction1 == null ? null : Action1Click, entrance: !_effectsReduced);
+        CheckHost.Content = view;
+        CheckHost.Visibility = Visibility.Visible;
+        _widgetW = 470; WidgetPanel.Width = _widgetW;
+        view.Measure(new Size(_widgetW - 28, double.PositiveInfinity));
+        _widgetH = Math.Min(360, Math.Ceiling(view.DesiredSize.Height) + 24); WidgetPanel.Height = _widgetH;
+    }
+
+    private static void OpenFix(string what)
+    {
+        try
+        {
+            var psi = what.StartsWith("shell:", StringComparison.Ordinal) ? new System.Diagnostics.ProcessStartInfo("explorer.exe", what)
+                : new System.Diagnostics.ProcessStartInfo(what) { UseShellExecute = true };
+            System.Diagnostics.Process.Start(psi);
+        }
+        catch (Exception ex) { Logger.Info("Open fix: " + ex.GetType().Name); }
     }
 
     /// <summary>The drawn ball hits the net: the veins light up once more in the scoring side's colour, if that card is still on show.</summary>

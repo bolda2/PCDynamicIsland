@@ -70,7 +70,7 @@ public sealed partial class App
             _barTick.Stop();
             _bar?.Hide();
             TellExclusive();
-            _fpsMeter.Stop();
+            if (_dash == null) _fpsMeter.Stop();               // the dashboard keeps reading frames
             _gpu.KeepSampling(false, "bar");
             SetGameLite(false);
             Logger.Info("In-game bar off");

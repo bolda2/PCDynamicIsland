@@ -255,6 +255,25 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.21 — your PC's doctor, summaries and the second screen
+
+- **Weekly doctor** (Arabic): once a week, a card that reads at a glance: how many things need you in a ring, then one row each (a disk
+  filling up, programs that crashed, too many start-up programs, heat, dust, memory, a pending restart) with the number that matters and a
+  button that opens the fix; what's fine in a quiet line, and the full report in a window. Tray > Widgets > *Weekly doctor now*.
+- **Dust check**: the island keeps a small daily record of temperatures (from Argus Monitor) and says when the same load runs hotter than
+  a month before, allowing for the weather.
+- **Why did the game crash?** After a game closes by a crash, a freeze or a graphics driver reset, a card says why (from Windows' own
+  event log) and what to try.
+- **Ask your PC** (Ctrl+Alt+Q): type a question in Arabic or English (slow? what's using the RAM? heat? disk? internet? start-up?) and it
+  answers from a fresh reading of this PC. With Ollama installed, other questions are answered by the model on this PC.
+- **Sum up the article** (Ctrl+Alt+S, or the button when you copy an article link): the page in the browser in front, or the copied link or
+  text. The telling sentences at once; with Ollama installed, a summary written by the model on this PC replaces them. Nothing is sent
+  anywhere but the request for the page itself.
+- **Game dashboard** on the second screen while you play: a black marble and gold instrument panel with the frame rate on a big dial, the
+  processor and graphics card heat and load, memory, ping, Discord, live scores and the song. The × closes it for that game; Settings >
+  Games turns it off.
+- Previews from a terminal: `--widget doctor`, `crash-demo`, `ask`, `summary-demo`, `dashboard-demo`.
+
 ## v1.20 — derby day, danger alerts and the league lab
 
 - **Derby day** (Settings > Football): on El Clásico, the Cairo derby and the other great rivalries, a card in the morning and again two

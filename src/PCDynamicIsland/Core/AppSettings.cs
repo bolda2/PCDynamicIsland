@@ -58,6 +58,14 @@ public sealed class AppSettings
     public bool FootballBigMatches { get; set; } = true;  // clasicos, derbies and top clashes: a reminder before kick-off and an evening card
     public bool ClasicoMode { get; set; } = true;         // derby day: a face-to-face card with the countdown and the last meetings
     public string DerbyShown { get; set; } = "";          // derby cards already shown ("match:day|match:soon")
+    public bool WeeklyDoctor { get; set; } = true;        // once a week: start-up programs, disks, heat, dust, crashes, with a report
+    public string DoctorDay { get; set; } = "";            // the day of the last check-up (yyyy-MM-dd)
+    public bool CrashHelp { get; set; } = true;           // a game crashed: why (from Windows' event log) and what to try
+    public bool GameDashboard { get; set; } = true;       // while a game runs: FPS, heat, ping, Discord and scores on the second screen
+    public bool AskHotkey { get; set; } = true;           // Ctrl+Alt+Q: ask your PC
+    public bool SummarizeHotkey { get; set; } = true;     // Ctrl+Alt+S: sum up the article in the browser, or the copied link / text
+    public bool LocalAiSummaries { get; set; } = true;    // with Ollama installed, a model on this PC writes the summary (never during a game)
+    public bool LocalAiAnswers { get; set; } = true;      // and answers questions Ask your PC doesn't know
     public bool DangerAlerts { get; set; } = true;        // my team's live matches: corners, close free kicks and penalties pulse the island
     public bool EpicFreeGames { get; set; } = true;       // the week's free games on the Epic Games Store
     public bool LiquidGlass { get; set; } = true;
