@@ -27,6 +27,8 @@ public sealed class SkinWave : FrameworkElement
 
     /// <summary>The calm warm look: one line, gold as far as the song has got and faint after it.</summary>
     public bool ProgressWave { get; set; }
+    /// <summary>What plays has no length (a live stream).</summary>
+    public bool Live { get; set; }
     private static readonly Pen Heard = F(new Pen(F(new SolidColorBrush(Color.FromRgb(0xD6, 0xAE, 0x72))), 1.7) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round });
     private static readonly Pen Ahead = F(new Pen(F(new SolidColorBrush(Color.FromArgb(0x60, 0xF1, 0xE7, 0xD3))), 1.3) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round });
 
@@ -41,7 +43,7 @@ public sealed class SkinWave : FrameworkElement
             double jag = Math.Sin(x * 37 + _t * 5.5) * 0.65 + Math.Sin(x * 17 - _t * 3.1) * 0.35;
             pts[i] = new Point(x * w, Math.Clamp(mid - amp * Env(x) * Level(x, 0) * jag * 1.15, 1, h - 1));
         }
-        int split = (int)Math.Round(_progress * n);
+        int split = Live ? n : (int)Math.Round(_progress * n);          // a live stream has no "how far": all of it glows
         Strand(dc, pts, 0, split, Heard);
         Strand(dc, pts, split, n, Ahead);
     }

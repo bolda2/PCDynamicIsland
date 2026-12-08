@@ -1106,6 +1106,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         CompactArt.CornerRadius = new CornerRadius(on ? 7 : 5);
         CompactArt.Margin = new Thickness(on ? 6 : 8, 0, 0, 0);
         bool bare = on && WarmOn;
+        SkinWaveView.Live = _info.Duration <= TimeSpan.Zero || _info.Duration > TimeSpan.FromHours(12);
         SkinBars.Visibility = bare ? Visibility.Visible : Visibility.Collapsed;
         var ring = bare ? Visibility.Collapsed : Visibility.Visible;
         SkinRingDisc.Visibility = SkinRingTrack.Visibility = SkinRingArc.Visibility = SkinRingGlyph.Visibility = ring;
