@@ -255,6 +255,11 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.26 — the music island as it was
+
+- The resting music island is the artwork, wave and play ring again (still the smaller size). The cover look stays as a choice in
+  Settings > Appearance, with Arabic titles no longer cut off.
+
 ## v1.25 — the match clock rides on top
 
 - **Match clock**: a small gold-rimmed tab sitting on the score (hanging under it when the island is at the top), with a blinking red dot;

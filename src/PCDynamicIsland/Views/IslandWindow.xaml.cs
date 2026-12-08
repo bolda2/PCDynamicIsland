@@ -752,14 +752,14 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// these (update check, profile memory, ...) re-applies nothing, so the island never jolts for a background save.</summary>
     private string LookKey() => string.Join("|", _s.GalaxyNights, _s.MarbleFinish, _s.VeinDance, _s.IslandScale, _s.Position, _s.DockToTop, _s.Ambience, _s.CompactStyleMode, _s.AppAwareLook, _s.CalmLook,
         _s.DepthEffects, _s.IslandSkinMode, _s.SettingsTheme, _s.ThemeName, _s.CustomAccentHex, _s.DynamicThemes, _s.ClickThrough, _s.SmartGlowEnabled,
-        _s.AnimationSpeed, _s.LiveBubble, _s.HideWhenIdle, _s.SmartAwareness, _s.CardSize, _s.LiquidGlass, _s.CardTopBar, _s.MarbleFinish, _s.HighlightText, _s.GoldNumbers, _s.VeinGlow, _s.TvScore, _s.CoverIsland);
+        _s.AnimationSpeed, _s.LiveBubble, _s.HideWhenIdle, _s.SmartAwareness, _s.CardSize, _s.LiquidGlass, _s.CardTopBar, _s.MarbleFinish, _s.HighlightText, _s.GoldNumbers, _s.VeinGlow, _s.TvScore, _s.CoverLook);
 
     public void ApplySettings()
     {
         string look = LookKey();
         string keys = string.Join("|", _s.MediaHotkeys, _s.FocusTimer, _s.FocusHotkey, _s.QuickInput, _s.GameCenter, _s.NetHogAlerts, _s.LayoutFixHotkey, _s.AskHotkey, _s.SummarizeHotkey);
         string place = string.Join("|", _s.MonitorIndex, _s.OffsetX, _s.OffsetY, _s.AlwaysOnTop, _s.IslandScale, _s.Position, _s.DockToTop);
-        string media = string.Join("|", _s.ShowArtwork, _s.ShowVisualizer, _s.LyricsEnabled, _s.SpectrumVisualizer, _s.CalmLook, _s.IslandSkinMode, _s.SettingsTheme, _s.CoverIsland);
+        string media = string.Join("|", _s.ShowArtwork, _s.ShowVisualizer, _s.LyricsEnabled, _s.SpectrumVisualizer, _s.CalmLook, _s.IslandSkinMode, _s.SettingsTheme, _s.CoverLook);
         if (keys != _appliedHotkeys) { _appliedHotkeys = keys; RegisterHotkeys(); }
         if (place != _appliedPlace) { _appliedPlace = place; Reposition(); }
         if (look == _appliedLook && media == _appliedMedia) return;
@@ -1078,7 +1078,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     }
 
     // ------------------------------------------------------------------ the cover look
-    private bool CoverOn => _s.CoverIsland && _s.ShowArtwork && _info.HasSession;
+    private bool CoverOn => _s.CoverLook && _s.ShowArtwork && _info.HasSession;
     private ImageSource? _coverArt;
     private Color _coverTone;
 

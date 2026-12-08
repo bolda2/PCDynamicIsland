@@ -628,7 +628,7 @@ public sealed class SettingsWindow : Window
         Section("Media & lyrics", "", "Which players the island follows, lyrics, artwork and the visualizer.");
         Toggle("Synced lyrics (the line being sung, from lrclib.net; only the title, artist and length are sent)", () => _s.LyricsEnabled, v => _s.LyricsEnabled = v, "");
         Toggle("Show album artwork", () => _s.ShowArtwork, v => _s.ShowArtwork = v, "");
-        Toggle("Cover look (the song's artwork fills the resting island, with its title and a gold progress line)", () => _s.CoverIsland, v => _s.CoverIsland = v);
+        Toggle("Cover look (the song's artwork fills the resting island, with its title and a gold progress line)", () => _s.CoverLook, v => _s.CoverLook = v);
         Toggle("Mini audio visualizer", () => _s.ShowVisualizer, v => _s.ShowVisualizer = v, "");
         Toggle("Visualizer follows the playing app (falls back to the system level)", () => _s.PerAppVisualizer, v => _s.PerAppVisualizer = v);
         Toggle("Global media hotkeys (Ctrl+Alt+Space / Left / Right)", () => _s.MediaHotkeys, v => _s.MediaHotkeys = v, "");
