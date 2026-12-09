@@ -1,0 +1,77 @@
+c01	الغلاف واسم الأغنية	#FFFFFFFF	28
+c03	تشغيل وتأجيل وتقديم	#FFFFFFFF	28
+c04	عدّاد لحد الصفّارة	#FFFFFFFF	28
+c05	التشكيل الأساسي	#FFFFFFFF	28
+c07	النتيجة بتتقلّب	#FFFFFFFF	28
+c09	اللي مرّر الكورة	#FFFFFFFF	28
+c11	الحارس بينط ناحية اليمين	#FFFFFFFF	28
+c12	مكان الكورة في الشبكة	#FFFFFFFF	28
+c40	الحارس مستني على خط المرمى	#FFFFFFFF	28
+c41	الحيطة على تسعة متر	#FFFFFFFF	28
+c42	الراية والكورة من الركنية	#FFFFFFFF	28
+c43	وسطر يحكي الجول جه إزاي	#FFFFFFFF	28
+c17	السهم: طلع مركز بالجول	#FFFFFFFF	28
+c18	خط الماتش: مين سجّل وإمتى	#FFFFFFFF	28
+c44	رقم لحظي بالميجا	#FFFFFFFF	28
+c45	وبالميجابت زي باقتك	#FFFFFFFF	28
+c20	البينج دلوقتي… وفي العادي	#FFFFFFFF	28
+c22	واي فاي وبلوتوث	#FFFFFFFF	28
+c23	الصوت والسطوع	#FFFFFFFF	28
+c25	بتدوس Join وتدخل	#FFFFFFFF	28
+c26	نخلة بتكبر مع كل جلسة	#FFFFFFFF	28
+c27	الحرفين rn بدل m… مزيّف	#FFFFFFFF	28
+c29	المدفع وقت المغرب	#FFFFFFFF	28
+c30	نقطة الميكروفون والكاميرا	#FFFFFFFF	28
+c31	وماتش لايف في الجنب	#FFFFFFFF	28
+c32	مين بيتكلم في الروم	#FFFFFFFF	28
+t_goal	جول!	#FFF2CE6B	40
+t_card	كارت أصفر	#FFFFD60A	40
+t_pen	ضربة جزاء	#FFFF6B6B	40
+t_kb	الكيبورد	#FFFFFFFF	30
+t_mouse	الماوس	#FFFFFFFF	30
+t_pc	الجهاز	#FFFFFFFF	30
+t_hgs	hgsghl ugd;l	#FFFF8A80	44
+t_sal	السلام عليكم	#FF7DF2A6	52
+t_note_in	10m stretch	#FFFFFFFF	40
+t_note_out	بعد 10 دقايق: تمدّد	#FF7DD3FF	38
+t_ask_q	اشرحلي الـ VPN في سطرين	#FFFFFFFF	36
+t_ask_a	بيخبّي عنوانك ويشفّر الاتصال	#FF7DF2A6	36
+t_mem_q	فاتورة النت	#FFFFFFFF	40
+t_mem_1	فاتورة ديسمبر.pdf	#FFFFFFFF	32
+t_mem_2	صفحة الباقات	#FFFFFFFF	32
+t_lock	اللعبة هنا	#FFFFFFFF	30
+t_free	ببلاش	#FF7DF2A6	36
+t_ok	تمام	#FFFFFFFF	30
+t_pos1	فوق شمال	#FFFFFFFF	28
+t_pos2	فوق نص	#FFFFFFFF	28
+t_pos3	فوق يمين	#FFFFFFFF	28
+t_pos4	تحت شمال	#FFFFFFFF	28
+t_pos5	تحت نص	#FFFFFFFF	28
+t_pos6	تحت يمين	#FFFFFFFF	28
+t_ram	الرامات	#FFFFFFFF	30
+t_disk	المساحة	#FFFFFFFF	30
+t_temp	الحرارة	#FFFFFFFF	30
+t_set1	الطقس	#FFFFFFFF	30
+t_set2	كورة	#FFFFFFFF	30
+t_set3	إضاءة RGB	#FFFFFFFF	30
+t_set4	أصوات	#FFFFFFFF	30
+t_prof	بروفايل: شغل	#FFFFFFFF	30
+t_prof2	بروفايل: لعب	#FFFFFFFF	30
+t_spot	Spotify	#FF1ED760	30
+t_up_now	Neon Nights	#FFFFFFFF	34
+t_up_artist	Studio Session	#FFC3CAD9	26
+t_up_next	التالي: Midnight Drive	#FFF2CE6B	28
+t_up_new	Midnight Drive	#FFFFFFFF	34
+t_win	1	#FFFFFFFF	36
+t_x	X	#FFFFFFFF	36
+t_lose	2	#FFFFFFFF	36
+tag0	الجزيرة	#FFE3CFA6	30
+tag1	الموسيقى والشكل	#FFE3CFA6	30
+tag2	الماتشات لايف	#FFE3CFA6	30
+tag3	جهازك تحت عينك	#FFE3CFA6	30
+tag4	يومك	#FFE3CFA6	30
+tag5	ذكاء وأمان	#FFE3CFA6	30
+tag6	ألعابك	#FFE3CFA6	30
+tag7	الإضاءة RGB	#FFE3CFA6	30
+tag8	تفاصيل صغيرة	#FFE3CFA6	30
+urlpill	github.com/bolda2/PCDynamicIsland	#FFE3CFA6	34

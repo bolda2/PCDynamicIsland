@@ -553,7 +553,7 @@ public sealed partial class App : Application
             case "netuse": WhoUsesTheInternet(); break;
             case "lights": TestLights(); break;
             case "reel": StudioReel(); break;
-            case "tour": case "tour-test": case "tour-looks": StudioTour(cmd); break;
+            case "tour": case "tour-test": case "tour-looks": case "tour-extra": StudioTour(cmd); break;
             case "settings": ShowSettings(); break;
             case "summary": _mgr.Show(BuildCard(IslandKind.Summary), false); break;
             case "discord": _mgr.Show(BuildCard(IslandKind.Discord), true); break;

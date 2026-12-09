@@ -10,7 +10,7 @@ New-Item -ItemType Directory -Force $Work | Out-Null
 $settings = Join-Path $Work 'settings.json'
 if (-not (Test-Path $settings)) { '{}' | Set-Content $settings -Encoding utf8 }          # defaults; devsettings.py switches off everything that reads real data
 python (Join-Path $PSScriptRoot 'devsettings.py') $settings
-$out = Join-Path $env:TEMP 'PCDynamicIsland-tour'
+$out = Join-Path $env:TEMP $(if ($Cmd -eq 'tour-extra') { 'PCDynamicIsland-tour2' } else { 'PCDynamicIsland-tour' })
 Remove-Item (Join-Path $out 'scenes.csv') -ErrorAction SilentlyContinue
 $env:PCDI_DATA_DIR = $Work
 $env:PCDI_NO_LAUNCH = '1'

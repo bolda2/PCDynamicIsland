@@ -43,8 +43,8 @@ public sealed partial class App
     {
         if (_studio) return;
         _studio = true;
-        bool test = which == "tour-test", looksOnly = which == "tour-looks", skip = false;
-        string dir = Path.Combine(Path.GetTempPath(), "PCDynamicIsland-tour");
+        bool test = which == "tour-test", looksOnly = which == "tour-looks", extra = which == "tour-extra", skip = false;
+        string dir = Path.Combine(Path.GetTempPath(), extra ? "PCDynamicIsland-tour2" : "PCDynamicIsland-tour");
         var oldPos = _s.Position; bool oldDock = _s.DockToTop; double oldScale = _s.IslandScale;
         var oldBands = _island.BandsProvider; var oldPeak = _island.PeakProvider;
         var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -122,7 +122,7 @@ public sealed partial class App
 
             t0 = clock.Elapsed.TotalSeconds;
             _island.UpdateMedia(Song(), force: true);
-            var rec = new IslandRecorder((System.Windows.FrameworkElement)_island.Content, dir, test || looksOnly ? 40 : 380, 2.2, () => _island.PillBounds(), null,
+            var rec = new IslandRecorder((System.Windows.FrameworkElement)_island.Content, dir, extra ? 90 : test || looksOnly ? 40 : 380, 2.2, () => _island.PillBounds(), null,
                 () => { _island.RefreshProgress(); }, 30);
             var done = rec.Start();
             Logger.Info("Tour: recording");
@@ -130,13 +130,44 @@ public sealed partial class App
             double T = 0;
             async Task Scene(string name, double bars, Action show)
             {
-                if (skip) return;
+                if (skip && !name.StartsWith("x-", StringComparison.Ordinal) && name != "end") return;
                 await At(T); Mark(name); show(); T += bars * TourBar;
             }
             string K() => ":" + DateTime.Now.Ticks;
 
             // ---------------------------------------------------------------- the island and its music
             await Scene("rest", 1.5, Rest);
+            if (extra)
+            {
+                // ---- the second, short recording: the goals from a dead ball and the live network meter (new since the first tour)
+                async Task Kind(string name, string who, string minute, bool pen, GoalMove mv, double bars, int home, int away)
+                {
+                    var c = MoreCards.Goal(live with { HomeScore = home, AwayScore = away, Clock = minute }, new GoalInfo(who, minute, true, false, pen));
+                    c = c with { Key = "goal:tour" + K() };
+                    await Scene(name + "-goal", 0.9, () => { ForgetGoal(c.Key); Card(c); });
+                    await Scene(name, bars, () => { if (_island.ShowingKey == c.Key) AttachDrawing(c, mv); });
+                }
+                await Kind("x-pen", "Kylian Mbappe", "62'", true, new GoalMove(new[] { new MoveStep(MoveKind.Goal, GoalMoves.PenaltySpotX, 50, 100, 46.2, "Kylian Mbappe") }, 46.2,
+                    NetHeight.Low, 0, "Kylian Mbappe", "", true, false, 0, false, 0.14, "bottom right corner", GoalKind.Penalty), 3.0, 2, 1);
+                await Kind("x-fk", "Vinicius Junior", "71'", false, new GoalMove(new[] { new MoveStep(MoveKind.Goal, 79.5, 30.4, 100, 47.8, "Vinicius Junior") }, 47.8,
+                    NetHeight.High, 0, "Vinicius Junior", "", false, false, 0, false, 0.84, "top right corner", GoalKind.FreeKick), 3.0, 3, 1);
+                await Kind("x-corner", "Eder Militao", "78'", false, new GoalMove(new[] { new MoveStep(MoveKind.Cross, 99.5, 99.5, 95.4, 50.7, "Rodrygo"),
+                    new MoveStep(MoveKind.Goal, 95.4, 50.7, 100, 48.8, "Eder Militao") }, 48.8, NetHeight.Mid, 1, "Eder Militao", "Rodrygo", false, false, 4, true, 0.38, "centre of the goal",
+                    GoalKind.Corner), 3.0, 4, 1);
+                await Kind("x-throw", "Kylian Mbappe", "84'", false, new GoalMove(new[] { TPass(86, 97.5, 91, 62, "Carvajal"), new MoveStep(MoveKind.Goal, 91, 62, 100, 47.5, "Kylian Mbappe") },
+                    47.5, NetHeight.Low, 1, "Kylian Mbappe", "Carvajal", false, false, 5, false, 0.14, "bottom right corner", GoalKind.ThrowIn), 2.4, 5, 1);
+                await Scene("x-network", 1.8, () =>
+                {
+                    double[] mb = { 0.4, 2.1, 6.8, 14.2, 22.7, 31.5, 38.2, 41.6, 40.9, 36.4, 29.8, 24.5, 24.9, 25.1, 18.3, 9.2, 4.4, 1.3 };
+                    Card(WidgetCards.NetSpeed(new NetworkSpeed(0, 0, true, "Home Wi-Fi", "Wi-Fi")));
+                    for (int i = 0; i < mb.Length; i++)
+                    {
+                        int n = i;
+                        After(0.25 * n, () => _island.RefreshWidget(WidgetCards.NetSpeed(new NetworkSpeed(mb[n] * 1024 * 1024, (0.2 + 0.07 * mb[n]) * 1024 * 1024, true, "Home Wi-Fi", "Wi-Fi"))));
+                    }
+                });
+                skip = true;                     // the ordinary scenes below are not played in this recording
+            }
             await Scene("track", 2, () => Card(new IslandRequest(IslandKind.Track, 1, "track:tour", 12, "Neon Nights", "Studio Session")));
             await Scene("player", 3, () => _mgr.Show(null, true));
             if (!test)

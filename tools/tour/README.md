@@ -19,3 +19,22 @@ the real PC switched off.
    (6 processes; `PARTS=n` changes that; `STILLS=10,20,30` writes a contact sheet instead).
 
 Needs Python with `numpy`, `opencv-python-headless` and `imageio-ffmpeg`. The older vertical reel lives in `tools/reel`.
+
+## Video 2: every feature in under three minutes (plan4, compose4, explain4, music4)
+
+The second cut is on a 120 bpm grid: every clip is a multiple of half a second, so every cut lands on a beat and the music follows it.
+
+1. **Record twice.** `tour.ps1` (the whole tour, recording A) and `tour.ps1 -Cmd tour-extra` (recording B, about a minute: the goals from a
+   dead ball and the live network card; frames go to `%TEMP%\PCDynamicIsland-tour2`). `python peek.py FRAMES out.png T1 T2 ...` shows the
+   island at scene-clock moments of a recording.
+2. **Plan** - `plan4.py` is the whole film: the clips (which stretch of which recording, at what speed, or which explainer), their Arabic
+   titles, the callouts and the small texts of the explainers. `python plan4.py` writes `captions4.tsv` and `labels4.tsv`; draw them with
+   `captions3.ps1 -List captions4.tsv -Out caps` and `tags3.ps1 -List labels4.tsv -Out lbl`.
+3. **Explainers** - `explain4.py` draws, for the features that live outside the island (RGB keyboard, game wheel, match room, quick note,
+   memory search, ...), a short animation each, with made-up data.
+4. **Music** - `python music4.py soundtrack.wav` (numpy only): one harmony (C - G - Am - F), a different palette for each chapter, a motif of
+   its own at the start of every clip and sounds made for the moments (the penalty whistle, the wheel's ticks, the keyboard's lights).
+   `python audit4.py soundtrack.wav` checks levels, how much sits on the scale, chapter loudness and the opening of every clip: nothing
+   here is heard by the script, so listen once before sending it anywhere.
+5. **Video** - `python compose4.py FRAMES_A FRAMES_B caps lbl AppIcon.png soundtrack.wav promo2.mp4` (8 processes with `PARTS=8`;
+   `STILL_CLIPS=rgb@0.5,track COLS=4 ... out.png` writes a contact sheet; `TIMELINE=1` lists the clips).
