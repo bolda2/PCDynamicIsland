@@ -97,8 +97,12 @@ class Rec:
 RECS = {"A": Rec(FRA), "B": Rec(FRB)}
 
 # ---------------------------------------------------------------- the timeline
+# DURS_JSON: clip lengths fitted to a song (fit_song.py) instead of the planned ones
+import json
+DURS = json.load(open(os.environ['DURS_JSON']))['durations'] if os.environ.get('DURS_JSON') else {}
 tl, t = [], 0.0
 for (name, rec, scene, s0, sd, d, ch, title, sub, flags) in plan4.CLIPS:
+    d = DURS.get(name, d)
     c = dict(name=name, t0=t, d=d, ch=ch, flags=flags, expl=flags[2:] if flags.startswith("x:") else "", R=None, src0=0.0, speed=1.0)
     if not c["expl"]:
         R = RECS[rec]

@@ -39,3 +39,12 @@ The second cut is on a 120 bpm grid: every clip is a multiple of half a second, 
    here is heard by the script, so listen once before sending it anywhere.
 5. **Video** - `python compose4.py FRAMES_A FRAMES_B caps lbl AppIcon.png soundtrack.wav promo2.mp4` (8 processes with `PARTS=8`;
    `STILL_CLIPS=rgb@0.5,track COLS=4 ... out.png` writes a contact sheet; `TIMELINE=1` lists the clips).
+
+## A film on a song you have (songscan, fit_song)
+
+For a song you are allowed to use (the repo never holds one): `ffmpeg -i song.mp3 -ac 2 -ar 44100 song.wav`, then
+`python songscan.py song.wav scan.npz` (loudness and tempo per ten seconds, and every hit) and
+`python fit_song.py song.wav scan.npz durs.json song_cut.wav [start_min start_max]`: it picks where in the song to start and moves every cut of
+the film onto a hit (a clip may grow or shrink by about a tenth; the goal, the lights and the end get the biggest hits), then cuts the song to the
+film with a fade in and out. Render with `DURS_JSON=durs.json python compose4.py ... song_cut.wav out.mp4`. A song that is not yours to publish
+will be claimed on GitHub or YouTube: keep such a cut for yourself.
