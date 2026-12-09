@@ -724,3 +724,22 @@ EXPLAINERS = {
     "note": ex_note, "ask": ex_ask, "kbfix": ex_kbfix, "memory": ex_memory, "games": ex_games, "mouse": ex_mouse, "epic": ex_epic,
     "positions": ex_positions, "settings": ex_settings,
 }
+
+
+# The moments of each explainer that should land on a beat of the song: seconds into the clip (a function of the clip's length when the
+# moments are spread over it). compose4.py bends the clip's time a little so each one falls on the nearest hit.
+EVENTS = {
+    "rgb": lambda d: [1.0, 1.5, 2.8, 3.0, 3.2, 3.4, 3.6, 3.8],
+    "wheel": lambda d: [0.5, 0.67, 0.84, 1.01, 1.18, 1.5],
+    "room": lambda d: [0.12, 0.24, 0.36, 0.48, 0.6, 1.12],
+    "predict": lambda d: [0.8, 1.3],
+    "doctor": lambda d: [1.0], "dash": lambda d: [1.0], "downloads": lambda d: [0.9, 1.0, 1.1],
+    "note": lambda d: [0.3, 1.3], "ask": lambda d: [0.5, 1.0], "kbfix": lambda d: [0.7, 0.85],
+    "memory": lambda d: [1.0, 1.2], "games": lambda d: [0.3, 0.42, 0.54, 0.66, 0.78, 1.2],
+    "mouse": lambda d: [0.4], "epic": lambda d: [0.3],
+    "positions": lambda d: [i * (d / 6.2) for i in range(1, 6)],
+    "settings": lambda d: [0.5, 0.78, 1.06, 1.34, 1.7],
+    "upnext": lambda d: [0.6, 1.2, 1.45],
+    "more1": lambda d: [0.1 + i * (d - 1.0) / 9 for i in range(9)],
+    "more2": lambda d: [0.1 + i * (d - 1.0) / 12 for i in range(12)],
+}

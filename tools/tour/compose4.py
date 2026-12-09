@@ -112,6 +112,53 @@ for (name, rec, scene, s0, sd, d, ch, title, sub, flags) in plan4.CLIPS:
 DUR = t
 NOUT = int(round(DUR * FPS))
 STARTS = [c["t0"] for c in tl]
+
+# ---------------------------------------------------------------- the song's hits (SONG_SCAN + DURS_JSON): the animations are bent onto them
+if os.environ.get("SONG_SCAN") and os.environ.get("DURS_JSON"):
+    _z = np.load(os.environ["SONG_SCAN"])
+    _start = json.load(open(os.environ["DURS_JSON"]))["start"]
+    HT, HS = _z["hits"] - _start, _z["strength"].astype(float)
+    _keep = (HT > -0.5) & (HT < DUR + 0.5)
+    HT, HS = HT[_keep], HS[_keep]
+else:
+    HT, HS = np.array([]), np.array([])
+S90 = float(np.percentile(HS, 90)) if len(HS) else 1.0
+STRONG = HS >= (np.percentile(HS, 70) if len(HS) else 0)
+PULSE = np.zeros(NOUT)                                  # 1 on a strong hit, fading in about a third of a second
+for _h, _s in zip(HT[STRONG], HS[STRONG]):
+    for _k in range(max(0, int(_h * FPS)), min(NOUT, int(_h * FPS) + int(0.7 * FPS))):
+        PULSE[_k] += min(1.5, _s / S90) * math.exp(-(_k / FPS - _h) / 0.11)
+PULSE = np.minimum(PULSE, 1.6)
+
+
+def local_hits(c, margin=0.0):
+    sel = (HT >= c["t0"] - margin) & (HT < c["t0"] + c["d"] - 0.05)
+    return HT[sel] - c["t0"], HS[sel]
+
+
+def warp_for(c):
+    """Anchors (real clip time -> nominal time) that put each moment of an explainer on the nearest hit of the song."""
+    ev = explain4.EVENTS.get(c["expl"])
+    if ev is None or not len(HT):
+        return None
+    H, S = local_hits(c)
+    real, nom, last = [], [], 0.0
+    for e_ in sorted(ev(c["d"])):
+        best = None
+        for h_, s_ in zip(H, S):
+            if abs(h_ - e_) <= 0.30 and h_ > last + 0.07 and h_ < c["d"] - 0.1:
+                score = abs(h_ - e_) - 0.06 * min(1.5, s_ / S90)
+                if best is None or score < best[0]:
+                    best = (score, h_)
+        if best:
+            real.append(best[1]); nom.append(e_); last = best[1]
+    if not real:
+        return None
+    return [0.0] + real + [c["d"]], [0.0] + nom + [c["d"]]
+
+
+for _c in tl:
+    _c["warp"] = warp_for(_c) if _c["expl"] else None
 BYNAME = {c["name"]: c for c in tl}
 END_T = BYNAME["end"]["t0"]
 
@@ -292,13 +339,73 @@ def draw_callout(img, cid, clip, d0, d1, anchor, side, T, tf, isl_box):
         blend_pm(img, lab, cx - lw / 2, cy - lh / 2 + (1 - ease_out((u - 0.1) / 0.22)) * (10 if cy < ay else -10), la)
 
 
-CALLOUTS = [(c[0], BYNAME[c[1]], c[2], c[3], c[4], c[5]) for c in plan4.CALLOUTS if c[1] in BYNAME]
+CALLOUTS = []
+for _c in plan4.CALLOUTS:
+    if _c[1] not in BYNAME:
+        continue
+    _clip, _d0, _d1 = BYNAME[_c[1]], _c[2], _c[3]
+    if len(HT):
+        _H, _S = local_hits(_clip)
+        _near = [(abs(h_ - _d0) - 0.05 * min(1.5, s_ / S90), h_) for h_, s_ in zip(_H, _S) if abs(h_ - _d0) <= 0.3 and h_ > 0.1]
+        if _near:
+            _shift = min(_near)[1] - _d0
+            _d0, _d1 = _d0 + _shift, _d1 + _shift
+    CALLOUTS.append((_c[0], _clip, _d0, _d1, _c[4], _c[5]))
 
 # the progress bar: one segment per chapter, as long as the chapter
 BAR_X0, BAR_X1, BAR_Y = 110, 1810, 1050
 SEGS = []
 for (i, t0, t1, ca, cb) in chap_spans[:-1]:
     SEGS.append((t0, t1, ca))
+
+
+# ---------------------------------------------------------------- the edit: what the song's hits do to the picture
+CUTS = np.array([c["t0"] for c in tl[1:]])
+HEAVY = HS >= (np.percentile(HS, 90) if len(HS) else 0)
+HEAVY_T, HEAVY_S = HT[HEAVY], HS[HEAVY]
+FLASH_AT = [BYNAME[n]["t0"] for n in ("goal", "rgb", "end", "replay", "x-pen") if n in BYNAME]
+
+
+def zoom_blur(img, f, n=9):
+    acc = np.zeros_like(img)
+    for i in range(n):
+        s = 1 + (f - 1) * (i / (n - 1))
+        acc += cv2.warpAffine(img, np.float32([[s, 0, W / 2 * (1 - s)], [0, s, H / 2 * (1 - s)]]), (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    return acc / n
+
+
+def edit_fx(img, T, k):
+    """The strong hits push the picture in (and heavy ones shake it and split its colours for a moment), every cut is a zoom through,
+    and the big moments flash. All of it is driven by the song's own hits, so the picture moves with the beat."""
+    pz = float(PULSE[k])
+    dx = dy = 0.0
+    split = 0.0
+    j = bisect.bisect_right(HEAVY_T, T) - 1
+    if j >= 0 and T - HEAVY_T[j] < 0.2:
+        dt = T - HEAVY_T[j]
+        amp = min(1.5, HEAVY_S[j] / S90)
+        shake = 5.0 * amp * math.exp(-dt / 0.06)
+        dx, dy = shake * math.cos(j * 2.399), shake * math.sin(j * 2.399)
+        split = 3.5 * amp * math.exp(-dt / 0.05)
+    sc = 1 + 0.014 * pz
+    if pz > 0.03 or dx or dy:
+        img = cv2.warpAffine(img, np.float32([[sc, 0, W / 2 * (1 - sc) + dx], [0, sc, H / 2 * (1 - sc) + dy]]), (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        img *= 1 + 0.04 * pz
+    if split > 0.7:                                                                  # the red and the blue come apart for a moment
+        r = cv2.warpAffine(np.ascontiguousarray(img[..., 2]), np.float32([[1, 0, split], [0, 1, 0]]), (W, H), borderMode=cv2.BORDER_REPLICATE)
+        b = cv2.warpAffine(np.ascontiguousarray(img[..., 0]), np.float32([[1, 0, -split], [0, 1, 0]]), (W, H), borderMode=cv2.BORDER_REPLICATE)
+        img[..., 2], img[..., 0] = r, b
+    if len(CUTS):                                                                   # a cut is a zoom through: in before it, out after it
+        i = int(np.argmin(np.abs(CUTS - T)))
+        d = T - CUTS[i]
+        span = 0.06 if d < 0 else 0.10
+        if abs(d) < span:
+            s = (1 - abs(d) / span) ** 2
+            img = zoom_blur(img, 1 + 0.13 * s)
+    for t0 in FLASH_AT:                                                              # the biggest moments: a white flash
+        if 0 <= T - t0 < 0.3:
+            img = img + 255 * 0.22 * math.exp(-(T - t0) / 0.07)
+    return img
 
 
 # ---------------------------------------------------------------- one frame
@@ -310,6 +417,8 @@ def render(k):
     pill = None
     e = ease_in_out((T - END_T) / 1.0)
     if c["expl"]:
+        if c.get("warp"):
+            u = float(np.interp(u, c["warp"][0], c["warp"][1]))
         explain4.EXPLAINERS[c["expl"]](img, u, c["d"])
     else:
         isl, pill, offx = c["R"].island_at(src_time(c, T))
@@ -344,7 +453,7 @@ def render(k):
         tin = ease_out((T - chap_spans[ci][1]) / 0.6)
         blend_pm(img, tg, CAP_R - tg.shape[1], 120 + (1 - tin) * 14, tin * (1 - e))
     if c["name"] != "end" and c["name"] in caps:
-        kin = ease_out((u - 0.04) / 0.32)
+        kin = ease_out((u - 0.0) / 0.22)
         kout = 1 - ease_in_out((u - (c["d"] - 0.2)) / 0.2) if u > c["d"] - 0.2 else 1
         cp = caps[c["name"]]
         ox = (1 - kin) * 40 + (1 - kout) * -20
@@ -385,6 +494,7 @@ def render(k):
     # a small lift at every cut, on the beat
     if u < 0.3:
         img *= 1 + 0.05 * math.exp(-u * 12)
+    img = edit_fx(img, T, k)
     img *= vig
     img *= min(1.0, T / 0.5) * min(1.0, max(0.0, (DUR - T) / 0.9))
     return np.clip(img, 0, 255).astype(np.uint8)

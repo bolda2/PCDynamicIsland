@@ -93,7 +93,7 @@ seg = x[a:b].copy()
 fi, fo = int(0.25 * SR), int(2.2 * SR)
 seg[:fi] *= np.linspace(0, 1, fi)[:, None] ** 2
 seg[-fo:] *= np.linspace(1, 0, fo)[:, None] ** 1.5
-seg *= 0.86                                                              # the master is already at full scale: leave room for the encoder
+seg *= float(__import__('os').environ.get('SONG_GAIN', '0.86'))          # the master is already at full scale: leave room for the encoder
 with wave.open(OUTW, "wb") as o:
     o.setnchannels(2); o.setsampwidth(2); o.setframerate(SR)
     o.writeframes((np.clip(seg, -1, 1) * 32767).astype("<i2").tobytes())
