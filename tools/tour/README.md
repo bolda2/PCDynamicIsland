@@ -34,7 +34,8 @@ The second cut is on a 120 bpm grid: every clip is a multiple of half a second, 
    memory search, ...), a short animation each, with made-up data.
 4. **Music** - `python music4.py soundtrack.wav` (numpy only): one harmony (C - G - Am - F), a different palette for each chapter, a motif of
    its own at the start of every clip and sounds made for the moments (the penalty whistle, the wheel's ticks, the keyboard's lights).
-   `python audit4.py soundtrack.wav` checks levels, how much sits on the scale, chapter loudness and the opening of every clip: nothing
+   `python music5.py soundtrack.wav` is the second version: an original trap-style instrumental (808s, hats, bells in a delay, a vowel choir)
+   on the same grid and clips, made when the calm one was not liked. `python audit4.py soundtrack.wav` checks levels, how much sits on the scale, chapter loudness and the opening of every clip: nothing
    here is heard by the script, so listen once before sending it anywhere.
 5. **Video** - `python compose4.py FRAMES_A FRAMES_B caps lbl AppIcon.png soundtrack.wav promo2.mp4` (8 processes with `PARTS=8`;
    `STILL_CLIPS=rgb@0.5,track COLS=4 ... out.png` writes a contact sheet; `TIMELINE=1` lists the clips).
