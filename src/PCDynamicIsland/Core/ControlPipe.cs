@@ -11,7 +11,11 @@ namespace PCDynamicIsland.Core;
 /// <summary>Local named pipe so a 2nd launch / CLI call can talk to the running instance.</summary>
 public sealed class ControlPipe : IDisposable
 {
-    public const string PipeName = "PCDynamicIsland.Control.v1";
+    /// <summary>An instance started with its own data folder (PCDI_DATA_DIR: a test or a recording) is a separate island: it gets its own
+    /// single-instance lock and its own pipe, so it never talks to, or takes over from, the one installed on this PC. Empty otherwise.</summary>
+    public static string InstanceSuffix { get; } = Environment.GetEnvironmentVariable("PCDI_DATA_DIR") is { Length: > 0 } d
+        ? "." + (Math.Abs(d.TrimEnd((char)92, '/').ToLowerInvariant().Aggregate(17, (h, c) => unchecked(h * 31 + c)) % 100000)).ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
+    public static string PipeName { get; } = "PCDynamicIsland.Control.v1" + InstanceSuffix;
     public event Action<string[]>? Received;
     private readonly CancellationTokenSource _cts = new();
 

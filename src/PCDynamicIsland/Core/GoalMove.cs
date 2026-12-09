@@ -17,9 +17,16 @@ public enum NetHeight { Low, Mid, High }
 
 /// <summary>The move behind a goal: its actions oldest first (passes, crosses, runs, rebounds, then the goal), where the ball crossed the
 /// line (<paramref name="GoalY"/>, between the posts at about 44.6 and 55.4) and how high; how many seconds of play it took
-/// (<paramref name="Duration"/>, 0 when unknown) and whether the finish was a header.</summary>
+/// (<paramref name="Duration"/>, 0 when unknown) and whether the finish was a header. <paramref name="NetFrac"/> is the height the
+/// ball crossed the line at as a share of the goal (0 ground, 1 under the bar; -1 when unknown) and <paramref name="Zone"/> the place in
+/// the net as the commentary words it ("top right corner").</summary>
 public sealed record GoalMove(IReadOnlyList<MoveStep> Steps, double GoalY, NetHeight Height, int Passes, string Scorer, string Assist, bool Penalty, bool OwnGoal,
-    double Duration = 0, bool Header = false);
+    double Duration = 0, bool Header = false, double NetFrac = -1, string Zone = "");
+
+/// <summary>Where the keeper went for it, seen from behind the shooter (the screen's left is the shooter's left): <paramref name="Side"/> -1 left,
+/// 0 stayed on his feet, +1 right; <paramref name="Reach"/> how high his hands went (0 ground … 1 the bar). ESPN's free feed does not record
+/// the keeper's movement, so this is worked out from where the ball went: it is always an estimate.</summary>
+public readonly record struct KeeperDive(int Side, double Reach);
 
 /// <summary>A shot of the match for the shot map: whose, how it ended, from where (the shooter's own frame), when and who.</summary>
 public enum ShotOutcome { Goal, Saved, Blocked, Missed, Woodwork }
@@ -73,10 +80,12 @@ public static class GoalMoves
         bool penalty = Bool(g, "penaltyKick") || TypeOf(g).StartsWith("penalty", StringComparison.Ordinal) || goal.Penalty;
         var height = HeightOf(text);
         bool header = TypeOf(g).Contains("header", StringComparison.Ordinal) || text.Contains("header", StringComparison.OrdinalIgnoreCase);
+        double netFrac = NetFraction(height, Num(g, "goalPositionZ"));
+        string zone = ZoneOf(text);
 
         var shot = new MoveStep(MoveKind.Goal, sx, sy, 100, Math.Clamp(goalY, PostRight, PostLeft), scorer);
         if (penalty)
-            return new GoalMove(new[] { shot with { X1 = 88.5, Y1 = 50 } }, goalY, height, 0, scorer, "", true, ownGoal);
+            return new GoalMove(new[] { shot with { X1 = 88.5, Y1 = 50 } }, goalY, height, 0, scorer, "", true, ownGoal, 0, false, netFrac, zone);
 
         var back = new List<MoveStep>();                              // newest first while walking back
         DateTimeOffset? last = Time(g), scored = last, began = last;
@@ -116,7 +125,60 @@ public static class GoalMoves
         }
         int passes = back.Count(s => s.Kind is MoveKind.Pass or MoveKind.Cross);
         double duration = scored is { } end && began is { } start && end > start ? Math.Round((end - start).TotalSeconds) : 0;
-        return new GoalMove(steps, goalY, height, passes, scorer, assist.Success ? assist.Groups[1].Value.Trim() : "", false, ownGoal, duration, header);
+        return new GoalMove(steps, goalY, height, passes, scorer, assist.Success ? assist.Groups[1].Value.Trim() : "", false, ownGoal, duration, header, netFrac, zone);
+    }
+
+    // ------------------------------------------------------------------ the net and the keeper
+    /// <summary>How far across the goal the ball went, seen from behind the shooter: 0 at the left post, 1 at the right.</summary>
+    public static double Across(double goalY) => Math.Clamp((PostLeft - goalY) / (PostLeft - PostRight), 0, 1);
+
+    /// <summary>How high the ball crossed the line as a share of the goal's height. The zone the commentary names (bottom / centre / top) sets
+    /// the band and the feed's own height number (<paramref name="z"/>, 0 ground; its bottom and top zones meet at about 20) places the ball
+    /// inside it, so the picture always agrees with the words.</summary>
+    public static double NetFraction(NetHeight zone, double? z)
+    {
+        double v = z ?? double.NaN;
+        return zone switch
+        {
+            NetHeight.High => double.IsNaN(v) ? 0.82 : 0.70 + 0.22 * Math.Clamp((v - 20) / 13, 0, 1),
+            NetHeight.Low => double.IsNaN(v) ? 0.14 : 0.07 + 0.23 * Math.Clamp(v / 20, 0, 1),
+            _ => double.IsNaN(v) ? 0.46 : 0.18 + 0.44 * Math.Clamp((v - 2) / 17, 0, 1),
+        };
+    }
+
+    /// <summary>The height share of a move's finish: the feed's number when it had one, else the zone's middle.</summary>
+    public static double NetFractionOf(GoalMove m) => m.NetFrac >= 0 ? Math.Clamp(m.NetFrac, 0, 1) : NetFraction(m.Height, null);
+
+    /// <summary>The place in the net as the commentary words it ("the top right corner" -> "top right corner"); empty when it says nothing.</summary>
+    public static string ZoneOf(string text)
+    {
+        foreach (Match m in Regex.Matches(text, @"\bto the ([a-z ]+?)(?=\.|,| Assisted| following| with|$)", RegexOptions.IgnoreCase))
+        {
+            string z = m.Groups[1].Value.Trim().ToLowerInvariant();
+            if (z.Contains("corner") || z.Contains("goal") || z.Contains("left") || z.Contains("right") || z.Contains("centre") || z.Contains("center")
+                || z.Contains("post") || z.Contains("bar")) return z;
+        }
+        return "";
+    }
+
+    /// <summary>"Top right corner", "Centre of the goal": the zone in the commentary's words, or worked out from where the ball crossed.</summary>
+    public static string ZoneLabel(GoalMove m)
+    {
+        if (m.Zone.Length > 0) return char.ToUpperInvariant(m.Zone[0]) + m.Zone[1..];
+        double across = Across(m.GoalY), frac = NetFractionOf(m);
+        string side = across < 1.0 / 3 ? "left" : across > 2.0 / 3 ? "right" : "centre", level = frac > 0.66 ? "top" : frac < 0.34 ? "bottom" : "";
+        if (side == "centre") return level.Length == 0 ? "Centre of the goal" : level == "top" ? "High centre of the goal" : "Bottom centre of the goal";
+        return level.Length == 0 ? char.ToUpperInvariant(side[0]) + side[1..] + " side" : char.ToUpperInvariant(level[0]) + level[1..] + " " + side + " corner";
+    }
+
+    /// <summary>Where the keeper went: toward the side the ball went (he gets across, but not far enough); a ball down the middle finds
+    /// him on his feet, and from the spot he picks a side. Stable for one goal, so every replay shows the same.</summary>
+    public static KeeperDive Keeper(GoalMove m)
+    {
+        double across = Across(m.GoalY);
+        int side = across < 1.0 / 3 ? -1 : across > 2.0 / 3 ? 1 : 0;                   // the goal in thirds, as the commentary divides it
+        if (side == 0 && m.Penalty) side = (m.Scorer.Sum(c => (int)c) & 1) == 0 ? -1 : 1;
+        return new KeeperDive(side, NetFractionOf(m));
     }
 
     /// <summary>How far the ball travelled in the move, in metres (a 105 × 68 pitch).</summary>

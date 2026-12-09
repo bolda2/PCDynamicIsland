@@ -255,6 +255,23 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.29 — goals while they happen, and the keeper in the replay
+
+- **Faster goals**: a goal used to wait for ESPN's scoreboard. ESPN's play-by-play has it several seconds sooner (8 to 24 s on live
+  Champions League matches), so the live matches of your competitions are now also read from there (every 2 s for your team, 5 s for
+  the rest): the goal card comes first, already with the scorer, and the scoreboard never announces the same goal a second time.
+  A goal the feed takes back before the scoreboard has it is withdrawn like a VAR decision. Settings > Football > *Fast goals* turns it off.
+  The feed itself runs behind the real match (the play-by-play shows a goal some 20 to 40 s after it happened): the island can't beat that.
+- **Quicker reads**: answers from ESPN are now compressed (a scoreboard from 100 KB to 9 KB, a page of plays from 325 KB to 16 KB), kept on
+  open connections, and each competition is read, compared and announced on its own, every 3 s while one of its matches is live, so one slow
+  league no longer holds up a goal in another.
+- **The goal replay shows the net and the keeper**: the view from behind the shooter now draws the keeper diving, a ring that stays where
+  the ball hit the net, and two notes under the goal: *Keeper dived left/right/stayed up* and *Top right corner*. Where the ball went is
+  ESPN's own number (its goal-mouth position and height, in its words); which way the keeper went is **an estimate** (the free feed doesn't
+  record it): he goes toward the side the ball went and is beaten, a ball down the middle finds him on his feet, and from the spot he picks
+  a side. On the 3D pitch he is the lime disc on the goal line. The view from behind the shooter now lasts 3 seconds.
+- Previews from a terminal: `--widget goal-draw`, `goal-draw-top`, `goal-draw-mid`.
+
 ## v1.28 — your games, safe links, two screens and a palm
 
 - **My games in the island**: the installed games (Steam, Epic, Riot, EA, Ubisoft...) in a row in the open island; one click starts one.

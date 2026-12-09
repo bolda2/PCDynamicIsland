@@ -667,6 +667,7 @@ public sealed class SettingsWindow : Window
         // ---------------- Football
         Section("Football", "", "Live scores, goal scorers and tables of the competitions you follow.");
         Toggle("Live football (scores from ESPN's public feed)", () => _s.FootballEnabled, v => _s.FootballEnabled = v, "⚽");
+        Toggle("Fast goals (a goal is also read from ESPN's play-by-play, which has it some seconds before the scoreboard: the card comes first, with the scorer)", () => _s.FootballFastGoals, v => _s.FootballFastGoals = v);
         Toggle("Alert for every match in my competitions (off = only my teams below)", () => _s.FootballAlertAll, v => _s.FootballAlertAll = v);
         TextField("My teams (comma separated, e.g. Liverpool, Real Madrid, Al Ahly)", () => _s.FootballTeams, v => _s.FootballTeams = v.Trim(), false);
         Toggle("Pre-match countdown with the starting line-ups (my teams; every match when no team is set)", () => _s.FootballPrematch, v => _s.FootballPrematch = v);
@@ -676,7 +677,7 @@ public sealed class SettingsWindow : Window
         Slider("Countdown starts before kick-off", 5, 60, 5, () => _s.FootballPrematchMinutes, v => _s.FootballPrematchMinutes = (int)Math.Round(v), "{0:0} min");
         Toggle("Scorer photo on goal cards (Wikipedia, else the shirt with their number)", () => _s.FootballPhotos, v => _s.FootballPhotos = v);
         Toggle("Full-time stats (the full-time card turns over to possession, shots, corners and fouls)", () => _s.MatchStatsFlip, v => _s.MatchStatsFlip = v);
-        Toggle("Goal replay (a few seconds after a goal, the move is replayed under the card on a 3D pitch: pass by pass with a camera on the ball, the finish into the net and a view from the shooter's side)", () => _s.GoalDrawing, v => _s.GoalDrawing = v);
+        Toggle("Goal replay (right after a goal, the move is replayed under the card on a 3D pitch: pass by pass with a camera on the ball, the finish into the net and a view from behind the shooter that shows where the ball went in the goal and which way the keeper dived)", () => _s.GoalDrawing, v => _s.GoalDrawing = v);
         Toggle("Replay sounds (a knock for each pass, the shot and the net; only with the island sounds on)", () => _s.GoalSounds, v => _s.GoalSounds = v);
         Toggle("My team's centre (position, form, next matches, headlines; a match-day card two hours before kick-off; tray > Widgets > My team)", () => _s.TeamCenter, v => _s.TeamCenter = v);
         Toggle("Live scores in the resting island (your match and the other live matches of the league take turns; the minute ticks)", () => _s.FootballTicker, v => _s.FootballTicker = v);

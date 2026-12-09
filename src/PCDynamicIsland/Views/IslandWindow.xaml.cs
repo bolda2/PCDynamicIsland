@@ -1106,6 +1106,9 @@ public partial class IslandWindow : Window, IIslandPresenter
         return path;
     }
 
+    /// <summary>While a video is recorded the island is drawn for the recorder only: the window itself is invisible on the screen.</summary>
+    public void SetStealth(bool on) => Opacity = on ? 0 : 1;
+
     /// <summary>Brings the song card's time and progress bar up to date now (the reel recorder calls it every frame: while it
     /// records, the card's own low-priority timer may not get a turn).</summary>
     public void RefreshProgress() => UpdateProgress();

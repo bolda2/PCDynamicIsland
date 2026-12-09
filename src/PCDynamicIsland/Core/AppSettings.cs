@@ -120,6 +120,7 @@ public sealed class AppSettings
     public bool HeadphonesCard { get; set; } = true;      // connect animation + battery when Bluetooth headphones connect
     public bool MatchStatsFlip { get; set; } = true;      // full-time card turns over to the match stats
     public bool GoalDrawing { get; set; } = true;         // the goal drawn pass by pass on a pitch under the goal card
+    public bool FootballFastGoals { get; set; } = true;   // a goal is also read from ESPN's play-by-play, which runs some seconds ahead of its scoreboard
     public bool GoalSounds { get; set; } = true;          // the replay sounds: a knock per pass, the shot, the net (with the island sounds on)
     public bool SoundCues { get; set; } = true;           // the island's own short sounds (goal, reminder, timer, download, welcome back)
     public int SoundVolume { get; set; } = 60;

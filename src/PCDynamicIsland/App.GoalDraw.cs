@@ -30,20 +30,23 @@ public sealed partial class App
         else _mgr.UpdateWaiting(upd);
     }
 
-    /// <summary>ESPN's play-by-play catches up some seconds after a goal: it is read a few times over about a minute. The drawing joins the
-    /// goal card (which then stays long enough to watch it), or brings the goal back as a short replay if the card has gone.</summary>
+    /// <summary>The goal's move is drawn as soon as the play-by-play has it: a goal read from there already has its plays in hand (the first
+    /// look is at once), a goal the scoreboard announced first is looked for every few seconds for about a minute. The drawing joins the goal
+    /// card (which then stays long enough to watch it), or brings the goal back as a short replay if the card has gone.</summary>
     private async Task AddGoalMoveAsync(IslandRequest card, FootballMatch m, GoalInfo g)
     {
         if (card.Match == null) return;
         try
         {
-            foreach (int wait in new[] { 4, 8, 10, 12, 15, 20 })
+            double waited = 0;
+            foreach (double at in new[] { 0.3, 2, 4, 7, 10, 14, 19, 26, 35 })
             {
-                await Task.Delay(TimeSpan.FromSeconds(wait));
-                var plays = await _football.RecentPlaysAsync(m.LeagueId, m.Id);
+                await Task.Delay(TimeSpan.FromSeconds(at - waited)); waited = at;
                 var now = Fresh(m);
                 if (g.ForHome ? now.HomeScore < m.HomeScore : now.AwayScore < m.AwayScore) return;     // VAR took the goal away
-                if (plays == null || GoalMoves.Parse(plays, m, g) is not { } move) continue;
+                var move = _football.CachedPlays(m.Id) is { } held ? GoalMoves.Parse(held, m, g) : null;
+                if (move == null && at >= 2 && await _football.RecentPlaysAsync(m.LeagueId, m.Id) is { } plays) move = GoalMoves.Parse(plays, m, g);
+                if (move == null) continue;
                 if (_s.GoalDrawing) AttachDrawing(card, move);
                 else if (move.Assist.Length > 0) AttachAssist(card, move.Assist);
                 return;
@@ -119,7 +122,7 @@ public sealed partial class App
 
     /// <summary>Terminal preview (<c>--widget goal-draw</c>): a goal card, then a few seconds later the nine-pass move behind it is drawn,
     /// the same way it happens in a live match.</summary>
-    private async void DemoGoalDraw()
+    private async void DemoGoalDraw(string spot = "low")
     {
         static MoveStep Pass(double x1, double y1, double x2, double y2, string who) => new(MoveKind.Pass, x1, y1, x2, y2, who);
         static MoveStep Run(double x1, double y1, double x2, double y2, string who) => new(MoveKind.Carry, x1, y1, x2, y2, who);
@@ -131,7 +134,15 @@ public sealed partial class App
             Pass(81.5, 68.3, 86.8, 43.9, "César Palacios"), Pass(86.9, 43.3, 89.1, 49.4, "Rodrigo Muniz"), Run(89.1, 49.4, 93.6, 51, "Hugo Larsson"),
             new MoveStep(MoveKind.Goal, 93.6, 51, 100, 48.4, "Hugo Larsson"),
         };
-        var move = new GoalMove(steps, 47.2, NetHeight.Low, 9, "Hugo Larsson", "Rodrigo Muniz", false, false, 31);
+        // where in the net it goes: low to the right (the keeper dives right), the top left corner (left), or down the middle (he stays)
+        var (goalY, height, frac, zone) = spot switch
+        {
+            "top" => (53.9, NetHeight.High, 0.84, "top left corner"),
+            "mid" => (50.4, NetHeight.Mid, 0.40, "centre of the goal"),
+            _ => (47.2, NetHeight.Low, 0.17, "bottom right corner"),
+        };
+        steps[^1] = steps[^1] with { Y2 = goalY };
+        var move = new GoalMove(steps, goalY, height, 9, "Hugo Larsson", "Rodrigo Muniz", false, false, 31, false, frac, zone);
         var card = MoreCards.Goal(DemoMatch(1, 1, "in", "22'"), new GoalInfo("Hugo Larsson", "22'", false, false, false));
         ForgetGoal(card.Key);
         _mgr.Show(card, false);

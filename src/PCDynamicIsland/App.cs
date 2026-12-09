@@ -553,12 +553,15 @@ public sealed partial class App : Application
             case "netuse": WhoUsesTheInternet(); break;
             case "lights": TestLights(); break;
             case "reel": StudioReel(); break;
+            case "tour": case "tour-test": StudioTour(cmd); break;
             case "settings": ShowSettings(); break;
             case "summary": _mgr.Show(BuildCard(IslandKind.Summary), false); break;
             case "discord": _mgr.Show(BuildCard(IslandKind.Discord), true); break;
             case "note": OpenQuickInput(); break;
             case "table": _mgr.Show(BuildCard(IslandKind.Football), true); ShowTable(); break;
             case "goal-draw": DemoGoalDraw(); break;
+            case "goal-draw-top": DemoGoalDraw("top"); break;
+            case "goal-draw-mid": DemoGoalDraw("mid"); break;
             case "replay": _island.ReplayDrawing(); break;
             case "screen-veins": case "dust": DemoScreenFx(cmd); break;
             case "galaxy": _island.PreviewGalaxy(); break;

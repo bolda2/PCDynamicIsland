@@ -127,6 +127,7 @@ public sealed partial class MatchBoard
             spots.Add((Pt(up), rad, d.Name, d.Scorer, d.Step));
         }
 
+        DrawKeeperDisc(dc, lens, mv, t, hit);
         DrawBall(dc, lens, mv, t, ball, hit);
         GoalFrame(dc, lens, mv, t - hit, front: true);
         NameTags(dc, r, spots, mv, setUp);
@@ -135,7 +136,7 @@ public sealed partial class MatchBoard
         double since = t - hit;
         if (since is > 0 and < 0.55)
         {
-            var at = lens.Project(53.6, GoalStage.NetMetres(mv.Height), GoalStage.WorldZ(mv.Steps[^1].Y2));
+            var at = lens.Project(53.6, GoalStage.NetMetres(mv), GoalStage.WorldZ(mv.Steps[^1].Y2));
             double k = since / 0.55;
             dc.DrawEllipse(Glow(0xFFFFF0C0, 0.9 * (1 - k)), null, Pt(at), 18 + 50 * k, 18 + 50 * k);
             dc.DrawEllipse(null, new Pen(B(Alpha(0xFFF2CE6B, 1 - k)), 2.4 * (1 - k) + 0.4), Pt(at), 6 + 46 * OutCubic(k), 6 + 46 * OutCubic(k));
@@ -174,7 +175,7 @@ public sealed partial class MatchBoard
             dc.DrawGeometry(null, post, Path3(lens, false, new[] { (gx, 0.0, -half), (gx, top, -half), (gx, top, half), (gx, 0.0, half) }));
             return;
         }
-        double hz = GoalStage.WorldZ(mv.Steps[^1].Y2), hy = GoalStage.NetMetres(mv.Height);
+        double hz = GoalStage.WorldZ(mv.Steps[^1].Y2), hy = GoalStage.NetMetres(mv);
         double bulge = sinceHit <= 0 ? 0 : 1.5 * Math.Exp(-sinceHit * 2.6) * Math.Cos(sinceHit * 13) + 0.55 * Math.Min(1, sinceHit * 5);
         double Push(double y, double z) => bulge * Math.Exp(-((y - hy) * (y - hy) + (z - hz) * (z - hz)) / 1.4);
         var net = new Pen(B(0x59FFFFFF), 0.7);
@@ -367,7 +368,7 @@ public sealed partial class MatchBoard
         bool home = v.Goal?.ForHome ?? true;
         uint team = Visible(home ? m.HomeArgb : m.AwayArgb);
         const double Flight = 0.95;
-        double zoom = 1 + 0.06 * C01(t / 1.9);
+        double zoom = 1 + 0.06 * C01(t / GoalStage.CutIn);
         dc.PushTransform(new ScaleTransform(zoom, zoom, r.Left + r.Width / 2, r.Top + r.Height * 0.45));
         dc.DrawRectangle(NightSky, null, new Rect(r.Left - 20, r.Top - 20, r.Width + 40, r.Height + 40));
         uint[] colours = { team, White, 0xFFF2CE6B, team };
@@ -380,7 +381,7 @@ public sealed partial class MatchBoard
         dc.DrawEllipse(Flood, null, new Point(r.Left + r.Width * 0.12, r.Top), 70, 55);
         dc.DrawEllipse(Flood, null, new Point(r.Right - r.Width * 0.12, r.Top), 70, 55);
 
-        double left = r.Left + r.Width * 0.15, right = r.Right - r.Width * 0.15, top = r.Top + 30, ground = r.Top + r.Height * 0.74;
+        double left = r.Left + r.Width * 0.15, right = r.Right - r.Width * 0.15, top = r.Top + 32, ground = r.Top + r.Height * 0.70;
         // the grass in front, with stripes running to the goal
         dc.DrawRectangle(Grass, null, new Rect(r.Left - 20, ground, r.Width + 40, r.Bottom - ground + 20));
         for (int i = -5; i < 5; i += 2)
@@ -393,7 +394,7 @@ public sealed partial class MatchBoard
 
         // where the ball crosses the line
         double across = Math.Clamp((GoalMoves.PostLeft - mv.GoalY) / (GoalMoves.PostLeft - GoalMoves.PostRight), 0.07, 0.93);
-        double up = mv.Height switch { NetHeight.High => 0.82, NetHeight.Low => 0.12, _ => 0.48 };
+        double up = 0.06 + 0.88 * GoalMoves.NetFractionOf(mv);
         var target = new Point(left + (right - left) * across, ground - (ground - top) * up);
 
         // the net, deeper at the back; the ball pushes a pocket into it
@@ -431,12 +432,13 @@ public sealed partial class MatchBoard
         }
         var post = new Pen(B(White), 4) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
         dc.DrawGeometry(null, post, Shape(false, new Point(left, ground), new Point(left, top), new Point(right, top), new Point(right, ground)));
+        DrawKeeperAndNotes(dc, mv, r, left, right, top, ground, target, t, Flight);
 
         // the ball from the shooter's side, curling in
         var shot = mv.Steps[^1];
         double side2 = Math.Clamp((50 - shot.Y1) / 18, -1, 1);                  // the attackers' right is the screen's right
         var from = new Point(r.Left + r.Width / 2 + side2 * r.Width * 0.3, r.Bottom + 12);
-        var bend = new Point((from.X + target.X) / 2 + side2 * 38, Math.Min(from.Y, target.Y) - (mv.Height == NetHeight.High ? 42 : 12));
+        var bend = new Point((from.X + target.X) / 2 + side2 * 38, Math.Min(from.Y, target.Y) - (GoalMoves.NetFractionOf(mv) > 0.66 ? 42 : 12));
         Point Fly(double u) { u = C01(u); u = 1 - Math.Pow(1 - u, 1.7); double a = 1 - u; return new Point(a * a * from.X + 2 * a * u * bend.X + u * u * target.X, a * a * from.Y + 2 * a * u * bend.Y + u * u * target.Y); }
         double Size(double u) => 15 - 8 * C01(u);
         double k = t / Flight;
@@ -456,7 +458,7 @@ public sealed partial class MatchBoard
         else
         {
             double drop = Math.Min(1, since / 0.6);
-            var p = new Point(target.X, target.Y + (ground - 8 - target.Y) * drop * drop * (mv.Height == NetHeight.Low ? 0 : 1));
+            var p = new Point(target.X, target.Y + (ground - 8 - target.Y) * drop * drop * (GoalMoves.NetFractionOf(mv) < 0.2 ? 0 : 1));
             if (since < 0.6)
             {
                 double e = since / 0.6;
@@ -467,6 +469,7 @@ public sealed partial class MatchBoard
             DrawFootball(dc, p, 7, since * 3);
         }
         dc.Pop();
+        DrawGoalNotes(dc, mv, r, ground, t - Flight);
 
         // who and what a chance it was
         double ink = C01((t - Flight - 0.1) / 0.35);

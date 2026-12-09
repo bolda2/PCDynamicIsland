@@ -17,7 +17,8 @@ public readonly record struct StageCamera(double X, double Z, double Zoom);
 /// </summary>
 public static class GoalStage
 {
-    public const double Intro = 0.45, FinalShot = 1.15, Impact = 0.35, CutIn = 1.9, Outro = 0.8;
+    // the view from behind the shooter lasts long enough to see the keeper go and where in the net the ball came to rest
+    public const double Intro = 0.45, FinalShot = 1.15, Impact = 0.35, CutIn = 3.0, Outro = 0.8;
     public const double HalfLength = 52.5, HalfWidth = 34;
 
     public static double StepSeconds(MoveKind k) => k switch { MoveKind.Pass => 0.38, MoveKind.Cross => 0.62, MoveKind.Carry => 0.34, MoveKind.Shot => 0.46, _ => FinalShot };
@@ -35,6 +36,9 @@ public static class GoalStage
 
     /// <summary>The height the finish crosses the line at.</summary>
     public static double NetMetres(NetHeight h) => h switch { NetHeight.High => 2.05, NetHeight.Low => 0.3, _ => 1.15 };
+
+    /// <summary>The same, from the move's own height share when the feed gave one (a finish 3 % off the ground is not 30 cm).</summary>
+    public static double NetMetres(GoalMove m) => m.NetFrac >= 0 ? 0.15 + Math.Clamp(m.NetFrac, 0, 1) * 2.15 : NetMetres(m.Height);
 
     /// <summary>How long each action takes, and when it starts.</summary>
     public static double StartOf(GoalMove m, int step) => Intro + m.Steps.Take(step).Sum(s => StepSeconds(s.Kind));
@@ -79,7 +83,7 @@ public static class GoalStage
         }
         else if (s.Kind == MoveKind.Goal)
         {
-            double from = m.Header ? 1.85 : 0.18, to = NetMetres(m.Height);
+            double from = m.Header ? 1.85 : 0.18, to = NetMetres(m);
             double far = Math.Clamp((100 - s.X1) / 25, 0, 1);
             h = from + (to - from) * f + 4 * (0.15 + 0.9 * far) * f * (1 - f);
         }

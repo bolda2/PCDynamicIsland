@@ -35,7 +35,7 @@ internal static class Program
         if (args.Length >= 2 && args[0].Equals("--notify", StringComparison.OrdinalIgnoreCase))
             return ControlPipe.Send("NOTIFY", args[1], args.Length > 2 ? args[2] : "") ? 0 : 2;
 
-        using var mutex = new Mutex(true, @"Local\PCDynamicIsland.Singleton", out bool isFirst);
+        using var mutex = new Mutex(true, @"Local\PCDynamicIsland.Singleton" + ControlPipe.InstanceSuffix, out bool isFirst);
         if (!isFirst)
         {
             ControlPipe.Send("SETTINGS");   // already running: open its settings window

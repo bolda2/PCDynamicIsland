@@ -22,6 +22,7 @@ namespace PCDynamicIsland.Views;
 public sealed class IslandRecorder
 {
     public const int MaxFps = 60;
+    private readonly int _maxFps;
     private readonly FrameworkElement _target;
     private readonly Func<Rect>? _pill;
     private readonly string _dir;
@@ -43,9 +44,10 @@ public sealed class IslandRecorder
     /// <param name="extra">Optional line written per frame to frames.csv (for example the RGB colours at that moment).</param>
     /// <param name="beforeFrame">Runs right before each capture (to bring things up to date that normally wait for a quiet moment).</param>
     public IslandRecorder(FrameworkElement target, string dir, double seconds, double scale = 2.4, Func<Rect>? pill = null, Func<double, string>? extra = null,
-        Action? beforeFrame = null)
+        Action? beforeFrame = null, int maxFps = MaxFps)
     {
         _target = target; _dir = dir; _seconds = seconds; _scale = scale; _pill = pill; _extra = extra; _beforeFrame = beforeFrame;
+        _maxFps = Math.Clamp(maxFps, 10, MaxFps);
     }
 
     /// <summary>Starts now; the task ends with the number of frames written.</summary>
@@ -68,7 +70,7 @@ public sealed class IslandRecorder
         var now = ((RenderingEventArgs)e).RenderingTime;
         if (_t0 == TimeSpan.MinValue) _t0 = now;
         // one frame per island frame: the island draws at 60 fps even on a 240 Hz screen
-        if (_last != TimeSpan.MinValue && (now - _last).TotalMilliseconds < 1000.0 / MaxFps - 1.5) return;
+        if (_last != TimeSpan.MinValue && (now - _last).TotalMilliseconds < 1000.0 / _maxFps - 1.5) return;
         _last = now;
         double t = (now - _t0).TotalSeconds;
         if (t > _seconds) { Finish(); return; }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -18,24 +19,28 @@ public sealed record FootballPrematch(FootballMatch Match, TeamLineup? Home, Tea
 public sealed record FootballLineups(FootballMatch Match, TeamLineup Home, TeamLineup Away);
 
 /// <summary>
-/// Live football from ESPN's public scoreboard feed (no account, no key). Only the selected leagues are requested, each on its own clock:
-/// every 6 s while one of its matches is live, every 20 s around kick-off, every 10 minutes otherwise (see <see cref="NextPoll"/>). Standings are fetched on demand and cached 30 min.
+/// Live football from ESPN's public feeds (no account, no key). Only the selected leagues are requested, each on its own clock: every 3 s
+/// while one of its matches is live, every 20 s around kick-off, every 10 minutes otherwise (see <see cref="NextPoll"/>); a league is read,
+/// compared and announced on its own, so a slow one never holds up a goal in a quick one. A goal is also read from the play-by-play, which
+/// runs some seconds ahead of the scoreboard (see <c>FootballModule.Fast.cs</c>). Standings are fetched on demand and cached 30 min.
 /// </summary>
-public sealed class FootballModule : IIslandModule
+public sealed partial class FootballModule : IIslandModule
 {
     public string Name => "Football (live scores)";
     private static readonly HttpClient Http = CreateClient();
     private IslandContext _ctx = null!;
     private Timer? _timer;
-    private int _busy;
     private bool _disposed;
     private string _appliedKey = "";
-    private readonly Dictionary<string, FootballMatch> _last = new();
+    private readonly object _state = new();                                       // guards _last, _byLeague, _overlay, _told and _tails
+    private readonly Dictionary<string, FootballMatch> _last = new();            // the scoreboard's own last word on every match
     private volatile IReadOnlyDictionary<string, IReadOnlyList<FootballMatch>> _byLeague = new Dictionary<string, IReadOnlyList<FootballMatch>>();
     private readonly Dictionary<string, (DateTime At, List<TableRow> Rows)> _tables = new();
     private readonly HashSet<string> _preSent = new();
     private readonly Dictionary<string, DateTime> _xiChecked = new();
     private readonly HashSet<string> _xiSent = new();
+    private readonly HashSet<string> _inFlight = new();
+    private DateTime _lastUpdated = DateTime.MinValue;
 
     public IReadOnlyDictionary<string, IReadOnlyList<FootballMatch>> ByLeague => _byLeague;
     public string LastError { get; private set; } = "";
@@ -43,7 +48,21 @@ public sealed class FootballModule : IIslandModule
 
     private static HttpClient CreateClient()
     {
-        var c = new HttpClient { Timeout = TimeSpan.FromSeconds(12), BaseAddress = new Uri("https://site.api.espn.com/") };
+        // compressed answers (a scoreboard shrinks from 100 KB to 9 KB, a page of plays from 325 KB to 16 KB: seconds saved on every read) over
+        // connections that stay open (and HTTP/2 where ESPN offers it), so a read never pays for a new handshake
+        var handler = new SocketsHttpHandler
+        {
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2),
+            ConnectTimeout = TimeSpan.FromSeconds(6),
+            EnableMultipleHttp2Connections = true,
+        };
+        var c = new HttpClient(handler)
+        {
+            Timeout = TimeSpan.FromSeconds(15), BaseAddress = new Uri("https://site.api.espn.com/"),
+            DefaultRequestVersion = HttpVersion.Version20, DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+        };
         c.DefaultRequestHeaders.UserAgent.ParseAdd("PCDynamicIsland/0.5");
         return c;
     }
@@ -63,99 +82,131 @@ public sealed class FootballModule : IIslandModule
         if (key == _appliedKey) return;
         _appliedKey = key;
         _timer?.Dispose(); _timer = null;
-        lock (_last) _last.Clear();
-        lock (_due) _due.Clear();
+        _fast?.Dispose(); _fast = null;
+        lock (_state) { _last.Clear(); _ledger.Clear(); _tails.Clear(); }
+        lock (_due) { _due.Clear(); _inFlight.Clear(); }
         _byLeague = new Dictionary<string, IReadOnlyList<FootballMatch>>(); Loaded = false;
         if (key.Length == 0) return;
-        _timer = new Timer(_ => _ = PollAsync(), null, TimeSpan.FromSeconds(4), Timeout.InfiniteTimeSpan);
+        _timer = new Timer(_ => Tick(), null, TimeSpan.FromSeconds(4), Timeout.InfiniteTimeSpan);
+        _fast = new Timer(_ => FastTick(), null, TimeSpan.FromSeconds(8), Timeout.InfiniteTimeSpan);
     }
 
     /// <summary>Refresh now (e.g. when the scoreboard card is opened).</summary>
-    public void Poke() { if (_timer != null) _ = PollAsync(all: true); }
-
-    /// <summary>When each league is due again: every 6 s while one of its matches is live, every 20 s around kick-off, every
-    /// 10 minutes otherwise. Only the leagues that are due are asked, all at once, so a quiet or slow league never holds up a live one.</summary>
-    private readonly Dictionary<string, DateTime> _due = new();
-    public static readonly TimeSpan LiveEvery = TimeSpan.FromSeconds(6), SoonEvery = TimeSpan.FromSeconds(20), IdleEvery = TimeSpan.FromMinutes(10);
-
-    private async Task PollAsync(bool all = false)
+    public void Poke()
     {
-        if (Interlocked.Exchange(ref _busy, 1) == 1) return;
+        if (_timer == null) return;
+        lock (_due) foreach (var id in _ctx.Settings.FootballLeagues) if (!_inFlight.Contains(id)) _due[id] = DateTime.MinValue;
+        _ = Task.Run(Tick);
+    }
+
+    /// <summary>When each league is due again: every 3 s while one of its matches is live, every 20 s around kick-off, every 10 minutes
+    /// otherwise. Only the leagues that are due are asked, each by itself.</summary>
+    private readonly Dictionary<string, DateTime> _due = new();
+    public static readonly TimeSpan LiveEvery = TimeSpan.FromSeconds(3), SoonEvery = TimeSpan.FromSeconds(20), IdleEvery = TimeSpan.FromMinutes(10);
+
+    private void Tick()
+    {
+        if (_disposed) return;
         try
         {
             var leagues = _ctx.Settings.FootballLeagues.ToArray();
-            var start = DateTime.UtcNow;
-            string[] due;
-            lock (_due) due = leagues.Where(id => all || !_due.TryGetValue(id, out var at) || at <= start.AddMilliseconds(300)).ToArray();
+            var now = DateTime.UtcNow;
             int window = Math.Clamp(_ctx.Settings.FootballPrematchMinutes, 1, 120);
-            var fetched = await Task.WhenAll(due.Select(async id =>
-            {
-                try
+            var go = new List<string>();
+            lock (_due)
+                foreach (var id in leagues)
                 {
-                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-                    // a fresh query every time, so no cache between here and ESPN hands back an older score
-                    string json = await Http.GetStringAsync($"apis/site/v2/sports/soccer/{Uri.EscapeDataString(id)}/scoreboard?_={DateTime.UtcNow.Ticks / TimeSpan.TicksPerSecond}", cts.Token);
-                    return (Id: id, List: Football.ParseScoreboard(json, id), Error: (Exception?)null);
+                    if (_inFlight.Contains(id) || (_due.TryGetValue(id, out var at) && at > now.AddMilliseconds(300))) continue;
+                    _inFlight.Add(id);
+                    _due[id] = now + TimeSpan.FromSeconds(20);                   // until its answer says better
+                    go.Add(id);
                 }
-                catch (Exception ex) { return (Id: id, List: (List<FootballMatch>?)null, Error: (Exception?)ex); }
-            }));
-            var result = new Dictionary<string, IReadOnlyList<FootballMatch>>(_byLeague.Where(kv => leagues.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value));
+            foreach (var id in go) _ = PollLeagueAsync(id, window);
+        }
+        catch (Exception ex) { Logger.Error("Football tick failed", ex); }
+        finally { Rearm(); }
+    }
+
+    private void Rearm() { if (!_disposed) _timer?.Change(UntilNext(), Timeout.InfiniteTimeSpan); }
+
+    /// <summary>One league: read, compared with the last read, announced and shown, before anything else is waited for.</summary>
+    private async Task PollLeagueAsync(string id, int window)
+    {
+        try
+        {
+            List<FootballMatch>? list = null; Exception? error = null;
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                // a fresh query every time, so no cache between here and ESPN hands back an older score
+                string json = await Http.GetStringAsync($"apis/site/v2/sports/soccer/{Uri.EscapeDataString(id)}/scoreboard?_={DateTime.UtcNow.Ticks / TimeSpan.TicksPerSecond}", cts.Token);
+                list = Football.ParseScoreboard(json, id);
+            }
+            catch (Exception ex) { error = ex; }
+            var now = DateTime.UtcNow;
+            if (list == null)
+            {
+                Logger.Info($"Football {id} failed: {error?.GetType().Name}");
+                // a live league is retried quickly, the others later
+                bool wasLive = _byLeague.TryGetValue(id, out var prev) && prev.Any(m => m.Live);
+                lock (_due) _due[id] = now + (wasLive ? LiveEvery : TimeSpan.FromMinutes(1));
+                if (_byLeague.Count == 0) LastError = "Couldn't reach the scores service";
+                return;
+            }
             var changes = new List<MatchChange>();
             var pre = new List<FootballMatch>();
-            string err = "";
-            var now = DateTime.UtcNow;
-            foreach (var (id, list, error) in fetched)
+            IReadOnlyDictionary<string, IReadOnlyList<FootballMatch>> result;
+            lock (_state)
             {
-                if (list == null)
+                var shown = new List<FootballMatch>(list.Count);
+                foreach (var m in list)
                 {
-                    err = "Couldn't reach the scores service";
-                    Logger.Info($"Football {id} failed: {error?.GetType().Name}");
-                    // a live league is retried quickly, the others later
-                    bool wasLive = result.TryGetValue(id, out var prev) && prev.Any(m => m.Live);
-                    lock (_due) _due[id] = now + (wasLive ? LiveEvery : TimeSpan.FromMinutes(1));
-                    continue;
+                    _last.TryGetValue(m.Id, out var old);
+                    changes.AddRange(_ledger.WithoutTold(Football.Diff(old, m), old, m, now, Logger.Info));
+                    _last[m.Id] = m;
+                    shown.Add(_ledger.Overlaid(m));
                 }
-                result[id] = list;
-                lock (_last)
+                var next = new Dictionary<string, IReadOnlyList<FootballMatch>>(_byLeague.Where(kv => _ctx.Settings.FootballLeagues.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value)) { [id] = shown };
+                _byLeague = result = next;
+            }
+            lock (_due) _due[id] = now + NextPoll(list, now, window);
+            // my teams: look for the line-ups from 75 minutes before kick-off (checked every 3 minutes until they appear)
+            foreach (var m in list.Where(m => m.State == "pre" && Football.IsFollowed(m, _ctx.Settings.FootballTeams)))
+            {
+                double mins = (m.StartUtc - now).TotalMinutes;
+                if (mins is <= 20 or > 75 || _xiSent.Contains(m.Id)) continue;
+                if (_xiChecked.TryGetValue(m.Id, out var at) && (now - at).TotalMinutes < 3) continue;
+                _xiChecked[m.Id] = now;
+                if (await LineupAsync(m.LeagueId, m.Id) is { } xi && _xiSent.Add(m.Id)) _ctx.Bus.Publish(new FootballLineups(m, xi.Home, xi.Away));
+            }
+            if (_ctx.Settings.FootballPrematch)
+                lock (_preSent)
                     foreach (var m in list)
                     {
-                        _last.TryGetValue(m.Id, out var old);
-                        changes.AddRange(Football.Diff(old, m));
-                        _last[m.Id] = m;
+                        double mins = (m.StartUtc - now).TotalMinutes;
+                        if (m.State == "pre" && mins > 0.5 && mins <= window + 0.5 && _preSent.Add(m.Id)) pre.Add(m);
                     }
-                lock (_due) _due[id] = now + NextPoll(list, now, window);
-                // my teams: look for the line-ups from 75 minutes before kick-off (checked every 3 minutes until they appear)
-                foreach (var m in list.Where(m => m.State == "pre" && Football.IsFollowed(m, _ctx.Settings.FootballTeams)))
-                {
-                    double mins = (m.StartUtc - now).TotalMinutes;
-                    if (mins is <= 20 or > 75 || _xiSent.Contains(m.Id)) continue;
-                    if (_xiChecked.TryGetValue(m.Id, out var at) && (now - at).TotalMinutes < 3) continue;
-                    _xiChecked[m.Id] = now;
-                    if (await LineupAsync(m.LeagueId, m.Id) is { } xi && _xiSent.Add(m.Id)) _ctx.Bus.Publish(new FootballLineups(m, xi.Home, xi.Away));
-                }
-                if (_ctx.Settings.FootballPrematch)
-                    lock (_preSent)
-                        foreach (var m in list)
-                        {
-                            double mins = (m.StartUtc - now).TotalMinutes;
-                            if (m.State == "pre" && mins > 0.5 && mins <= window + 0.5 && _preSent.Add(m.Id)) pre.Add(m);
-                        }
-            }
             // the goal first: alerts go out before anything else is published
             foreach (var c in changes) _ctx.Bus.Publish(new FootballAlert(c));
-            _byLeague = result; Loaded = true; LastError = result.Count == 0 ? err : "";
-            _ctx.Bus.Publish(new FootballUpdated(result, LastError));
+            bool first = !Loaded;
+            Loaded = true; LastError = "";
+            // the island redraws on every update: a quiet read (nothing happened) is passed on at most every 5 s, however many leagues are being read
+            if (first || changes.Count > 0 || (now - _lastUpdated).TotalSeconds >= 5)
+            {
+                _lastUpdated = now;
+                _ctx.Bus.Publish(new FootballUpdated(result, LastError));
+            }
             foreach (var m in pre)
             {
                 var xi = await LineupAsync(m.LeagueId, m.Id);
                 _ctx.Bus.Publish(new FootballPrematch(m, xi?.Home, xi?.Away));
             }
         }
-        catch (Exception ex) { Logger.Error("Football poll failed", ex); }
+        catch (Exception ex) { Logger.Error("Football poll failed", ex); lock (_due) _due[id] = DateTime.UtcNow + TimeSpan.FromSeconds(10); }
         finally
         {
-            Interlocked.Exchange(ref _busy, 0);
-            if (!_disposed) _timer?.Change(UntilNext(), Timeout.InfiniteTimeSpan);
+            lock (_due) _inFlight.Remove(id);
+            Rearm();
         }
     }
 
@@ -174,7 +225,7 @@ public sealed class FootballModule : IIslandModule
         DateTime next;
         lock (_due) next = _due.Count == 0 ? now + IdleEvery : _due.Values.Min();
         var wait = next - now;
-        return wait < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : wait > IdleEvery ? IdleEvery : wait;
+        return wait < TimeSpan.FromMilliseconds(500) ? TimeSpan.FromMilliseconds(500) : wait > IdleEvery ? IdleEvery : wait;
     }
 
     /// <summary>Starting XIs of one match (ESPN match summary); null when not published yet or unreachable.</summary>
@@ -317,5 +368,5 @@ public sealed class FootballModule : IIslandModule
         catch (Exception ex) { Logger.Error($"Standings {leagueId} failed", ex); return null; }
     }
 
-    public void Dispose() { _disposed = true; _timer?.Dispose(); }
+    public void Dispose() { _disposed = true; _timer?.Dispose(); _fast?.Dispose(); }
 }
