@@ -62,6 +62,27 @@ t_up_now	Neon Nights	#FFFFFFFF	34
 t_up_artist	Studio Session	#FFC3CAD9	26
 t_up_next	التالي: Midnight Drive	#FFF2CE6B	28
 t_up_new	Midnight Drive	#FFFFFFFF	34
+m_f1	محاكي الدوري: لو كسبنا؟	#FFF2CE6B	38
+m_f2	سباق الموسم	#FF7DD3FF	38
+m_f3	مركز فريقي	#FF7DF2A6	38
+m_f4	كلاسيكو وديربيات	#FFFF9AD2	38
+m_f5	عروق الضوء على الشاشة	#FFF2CE6B	38
+m_f6	خريطة المطر	#FF7DD3FF	38
+m_f7	وجوه اللاعبين والشعارات	#FF7DF2A6	38
+m_f8	أرقام بالذهبي	#FFFF9AD2	38
+m_f9	ماتش سنتر	#FFF2CE6B	38
+m_s1	وضع الغياب: ملخّص اللي فاتك	#FFF2CE6B	38
+m_s2	بيتعلّم عاداتك	#FF7DD3FF	38
+m_s3	شكل حسب البرنامج	#FF7DF2A6	38
+m_s4	ألوان من خلفيتك	#FFFF9AD2	38
+m_s5	إضاءة حسب الوقت	#FFF2CE6B	38
+m_s6	أكواد التحقق بضغطة	#FF7DD3FF	38
+m_s7	مواعيد من الرسايل	#FF7DF2A6	38
+m_s8	أصوات هادية	#FFFF9AD2	38
+m_s9	شريط داخل اللعبة	#FFF2CE6B	38
+m_s10	تلخيص المقالات	#FF7DD3FF	38
+m_s11	مشغّل التطبيقات	#FF7DF2A6	38
+m_s12	أيقونة حيّة جنب الساعة	#FFFF9AD2	38
 t_win	1	#FFFFFFFF	36
 t_x	X	#FFFFFFFF	36
 t_lose	2	#FFFFFFFF	36

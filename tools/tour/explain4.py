@@ -681,8 +681,46 @@ def ex_upnext(img, u, d):
         poly(img, [(cx2, cy2), (cx2, cy2 + 34), (cx2 + 10, cy2 + 26), (cx2 + 18, cy2 + 42), (cx2 + 24, cy2 + 39), (cx2 + 16, cy2 + 24), (cx2 + 28, cy2 + 24)], WHITE, 1.0)
 
 
+_chip_pos = {}
+
+
+def ex_chips(keys, img, u, d):
+    """Pills that pop in one after another, wrapped into centred lines: the features the film has no time to show one by one."""
+    stage(img)
+    keys = [k for k in keys if k in TX]
+    if not keys:
+        return
+    tag = tuple(keys)
+    if tag not in _chip_pos:
+        widths = [TX[k].shape[1] for k in keys]
+        lines, cur, curw = [], [], 0
+        for i, w_ in enumerate(widths):
+            if curw + w_ + 16 > SW - 60 and cur:
+                lines.append(cur); cur, curw = [], 0
+            cur.append(i); curw += w_ + 16
+        lines.append(cur)
+        pos, lh = {}, 100
+        y0 = CY - len(lines) * lh / 2 + lh / 2
+        for li, line_ in enumerate(lines):
+            wsum = sum(widths[i] + 16 for i in line_) - 16
+            x = CX - wsum / 2
+            for i in line_:
+                pos[i] = (x + widths[i] / 2, y0 + li * lh)
+                x += widths[i] + 16
+        _chip_pos[tag] = pos
+    pos = _chip_pos[tag]
+    for i, k in enumerate(keys):
+        t0 = 0.1 + i * (d - 1.0) / len(keys)
+        p = eb((u - t0) / 0.32)
+        if p > 0:
+            tx(img, k, pos[i][0], pos[i][1] + (1 - c01(p)) * 14, c01(p * 1.4), 0.82 + 0.18 * min(1.0, p))
+
+
+MORE1 = [f'm_f{i}' for i in range(1, 10)]
+MORE2 = [f'm_s{i}' for i in range(1, 13)]
+
 EXPLAINERS = {
-    "rgb": ex_rgb, "upnext": ex_upnext, "wheel": ex_wheel, "room": ex_room, "predict": ex_predict, "doctor": ex_doctor, "dash": ex_dash, "downloads": ex_downloads,
+    "rgb": ex_rgb, "upnext": ex_upnext, "more1": lambda i, u, d: ex_chips(MORE1, i, u, d), "more2": lambda i, u, d: ex_chips(MORE2, i, u, d), "wheel": ex_wheel, "room": ex_room, "predict": ex_predict, "doctor": ex_doctor, "dash": ex_dash, "downloads": ex_downloads,
     "note": ex_note, "ask": ex_ask, "kbfix": ex_kbfix, "memory": ex_memory, "games": ex_games, "mouse": ex_mouse, "epic": ex_epic,
     "positions": ex_positions, "settings": ex_settings,
 }

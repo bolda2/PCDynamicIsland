@@ -335,6 +335,10 @@ stereo(base + 1.5, whoosh(0.7, 0.16, True), 1.0, 0, 0.3)
 for j in range(6):
     stereo(base + 2.8 + j * 0.2, pluck(midi(48 if j % 2 == 0 else 60), 0.3, 0.55), 1.0, -0.5 if j % 2 == 0 else 0.5, 0.2)
     stereo(base + 2.8 + j * 0.2, kick(0.22), 1.0, 0, 0.05)
+for nm, cnt in (("more1", 9), ("more2", 12)):                                      # a soft tick for every chip that pops in
+    dd = by[nm]["d"]
+    for j in range(cnt):
+        stereo(at(nm, 0.1 + j * (dd - 1.0) / cnt + 0.05), marimba(midi((76, 79, 81, 84, 79)[j % 5]), 0.4, 0.45), 0.9, -0.5 + 0.11 * (j % 10), 0.4)
 end = by["end"]["t0"]
 for j, n_ in enumerate((72, 76, 79, 84)):
     stereo(end + 0.2 + j * 0.2, bell(midi(n_), 3.0, 0.45), 1.0, -0.4 + 0.27 * j, 0.7)
