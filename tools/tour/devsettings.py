@@ -2,7 +2,7 @@ import json, sys
 p = sys.argv[1]
 d = json.load(open(p, encoding="utf-8-sig"))
 off = ["FootballEnabled", "RgbLighting", "RgbMusic", "RgbNotifications", "RgbVolume", "MouseLock", "GameBar", "GameCenter", "GameDashboard", "DiscordEnabled",
-       "SpotifyUpNext", "WindowsNotifications", "ClipboardPreview", "SmartClipboard", "LinkCheck", "DeviceMemory", "DownloadCounter", "ScreenSleep", "IslandIQ",
+       "SpotifyUpNext", "WindowsNotifications", "ClipboardPreview", "SmartClipboard", "LinkCheck", "DeviceMemory", "DownloadCounter", "IslandIQ",
        "SmartAwareness", "SoundCues", "UpdateCheckOnStart", "UpdateAutoInstall", "AdaptiveEffects", "AdaptiveIdleReduce", "AdaptiveNightDim", "EpicFreeGames",
        "GameWheelHotkey", "GamesInIsland", "FootballBigMatches", "RamadanCannon", "FocusGarden", "TeamCenter", "ClasicoMode"]
 off += ["SystemWidget", "GpuWidget", "NetworkWidget", "BatteryWidget", "ThermalWidget", "BrightnessWidget", "MouseBatteryWidget", "HeadsetBatteryWidget",

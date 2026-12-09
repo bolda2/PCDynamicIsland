@@ -594,7 +594,6 @@ public sealed partial class App : Application
             case "wheel": OpenGameWheel(); break;
             case "player": _mgr.Show(null, true); break;
             case "where": _island.LogWhere(); break;
-            case "sleep-demo": DemoSleep(); break;
             case "wheel-demo": DemoWheel(); break;
             case "room": ToggleRoom(); break;
             case "room-demo": DemoRoom(); break;
@@ -2253,7 +2252,7 @@ public sealed partial class App : Application
         });
     }
 
-    private void OnDisplayChanged(object? s, EventArgs e) => UI(() => { _island.Reposition(); _tray?.Motion.Resize(); WakeScreens(); });
+    private void OnDisplayChanged(object? s, EventArgs e) => UI(() => { _island.Reposition(); _tray?.Motion.Resize(); });
     private void OnPowerChanged(object? s, PowerModeChangedEventArgs e) { if (e.Mode == PowerModes.Resume) UI(() => _island.Reposition()); }
     private void OnSessionSwitch(object? s, SessionSwitchEventArgs e) { if (e.Reason == SessionSwitchReason.SessionUnlock) UI(() => _island.Reposition()); }
 
@@ -2263,7 +2262,7 @@ public sealed partial class App : Application
         SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
         SystemEvents.PowerModeChanged -= OnPowerChanged;
         SystemEvents.SessionSwitch -= OnSessionSwitch;
-        _screenTick.Stop(); FreeMouse(); WakeScreens();
+        _screenTick.Stop(); FreeMouse();
         if (_memorySave.IsEnabled) SaveMemory();
         _wheelWin?.Close(); _room?.Close(); _linkBox?.Close();
         _pipe.Dispose(); _fs.Dispose(); _tray.Dispose(); _arbiter.Dispose(); _fpsMeter.Dispose(); _bar?.Close();

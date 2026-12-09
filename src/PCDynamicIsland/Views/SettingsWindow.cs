@@ -846,8 +846,6 @@ public sealed class SettingsWindow : Window
         Toggle("Free games on Epic (a card when the week's free games change)", () => _s.EpicFreeGames, v => _s.EpicFreeGames = v);
         Group("Two screens and games");
         Toggle("Keep the mouse on the game's screen (a game that fills its screen holds the mouse there; Ctrl+Alt+L lets go and takes it back)", () => _s.MouseLock, v => _s.MouseLock = v);
-        Toggle("Dim the second screen nobody uses (no mouse, no typing and nothing moving on it; it wakes as soon as the mouse arrives)", () => _s.ScreenSleep, v => _s.ScreenSleep = v);
-        Slider("Dim it after", 1, 30, 1, () => _s.ScreenSleepMinutes, v => _s.ScreenSleepMinutes = (int)Math.Round(v), "{0:0} min");
         Toggle("My games in the island (open it and your installed games are in a row under the player; one click starts one)", () => _s.GamesInIsland, v => _s.GamesInIsland = v);
         Toggle("Game wheel on Ctrl+Alt+G (your Steam, Epic, Riot, EA and Ubisoft games on a wheel; a click starts one)", () => _s.GameWheelHotkey, v => _s.GameWheelHotkey = v);
         Group("Safety and memory");

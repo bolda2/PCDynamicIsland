@@ -35,7 +35,6 @@ public sealed partial class App
             room.Closed += (s, _) => { if (ReferenceEquals(s, _room)) _room = null; };
             _room = room;
             room.Fill(target);
-            WakeScreens();
         }
         catch (Exception ex) { Logger.Error("Match room failed", ex); _room = null; }
     }

@@ -33,44 +33,6 @@ public static class ScreenProbe
     [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr h);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool QueryFullProcessImageNameW(IntPtr h, uint flags, StringBuilder name, ref uint size);
 
-    /// <summary>The screen as 64 x 36 brightness values, or null when it can't be read.</summary>
-    public static byte[]? Thumbnail(Rectangle screen)
-    {
-        IntPtr src = GetDC(IntPtr.Zero), mem = IntPtr.Zero, bmp = IntPtr.Zero, old = IntPtr.Zero;
-        try
-        {
-            if (src == IntPtr.Zero) return null;
-            mem = CreateCompatibleDC(src);
-            bmp = CreateCompatibleBitmap(src, Cols, Rows);
-            old = SelectObject(mem, bmp);
-            SetStretchBltMode(mem, 4);      // HALFTONE: every pixel counts
-            if (!StretchBlt(mem, 0, 0, Cols, Rows, src, screen.Left, screen.Top, screen.Width, screen.Height, 0x00CC0020)) return null;
-            SelectObject(mem, old); old = IntPtr.Zero;
-            using var small = Image.FromHbitmap(bmp);
-            var data = small.LockBits(new Rectangle(0, 0, Cols, Rows), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-            try
-            {
-                var row = new byte[data.Stride];
-                var grey = new byte[Cols * Rows];
-                for (int y = 0; y < Rows; y++)
-                {
-                    Marshal.Copy(data.Scan0 + y * data.Stride, row, 0, data.Stride);
-                    for (int x = 0; x < Cols; x++) grey[y * Cols + x] = (byte)((row[x * 4] * 11 + row[x * 4 + 1] * 59 + row[x * 4 + 2] * 30) / 100);
-                }
-                return grey;
-            }
-            finally { small.UnlockBits(data); }
-        }
-        catch (Exception ex) { Logger.Info("Screen thumbnail: " + ex.GetType().Name); return null; }
-        finally
-        {
-            if (old != IntPtr.Zero) SelectObject(mem, old);
-            if (bmp != IntPtr.Zero) DeleteObject(bmp);
-            if (mem != IntPtr.Zero) DeleteDC(mem);
-            if (src != IntPtr.Zero) ReleaseDC(IntPtr.Zero, src);
-        }
-    }
-
     /// <summary>The full path of a process's program ("" when Windows won't say). Works for protected games too.</summary>
     public static string ProgramPath(uint pid)
     {
@@ -89,23 +51,5 @@ public static class ScreenProbe
     {
         try { using var p = Process.GetProcessById((int)pid); return p.ProcessName; }
         catch { return ""; }
-    }
-
-    /// <summary>The programs with a window showing on this screen (its centre is on it).</summary>
-    public static List<string> ProgramsOn(Rectangle screen)
-    {
-        var pids = new HashSet<uint>();
-        EnumWindows((h, _) =>
-        {
-            if (!IsWindowVisible(h) || IsIconic(h) || !NativeMethods.GetWindowRect(h, out var r)) return true;
-            if (r.Right - r.Left < 200 || r.Bottom - r.Top < 120) return true;
-            if (!screen.Contains((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2)) return true;
-            NativeMethods.GetWindowThreadProcessId(h, out uint pid);
-            pids.Add(pid);
-            return true;
-        }, IntPtr.Zero);
-        var names = new List<string>();
-        foreach (var pid in pids) { var n = ProcessName(pid); if (n.Length > 0) names.Add(n); }
-        return names;
     }
 }

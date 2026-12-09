@@ -27,33 +27,6 @@ public class CursorAndSleepTests
         Assert.False(CursorGuard.Leaks(screen, screen));
         Assert.False(CursorGuard.Leaks(new PixelBox(500, 500, 600, 600), screen));
     }
-
-    [Fact]
-    public void TheScreenSleepsAfterAWhileAndWakesAtOnce()
-    {
-        var t = new DateTime(2026, 12, 9, 20, 0, 0);
-        var s = new ScreenSleeper(t);
-        var after = TimeSpan.FromMinutes(5);
-        Assert.False(s.Tick(t.AddMinutes(4), false, after));
-        Assert.True(s.Tick(t.AddMinutes(5), false, after));
-        Assert.True(s.Asleep);
-        Assert.False(s.Tick(t.AddMinutes(9), false, after));
-        Assert.True(s.Tick(t.AddMinutes(10), true, after));
-        Assert.False(s.Asleep);
-        Assert.False(s.Tick(t.AddMinutes(14), false, after));
-    }
-
-    [Fact]
-    public void AClockDigitIsNotMovementButAFilmIs()
-    {
-        var a = new byte[64 * 36];
-        var b = (byte[])a.Clone();
-        for (int i = 0; i < 4; i++) b[i] = 200;
-        Assert.False(ScreenSleeper.Moved(a, b));
-        for (int i = 0; i < 120; i++) b[i] = 200;
-        Assert.True(ScreenSleeper.Moved(a, b));
-        Assert.False(ScreenSleeper.Moved(null, b));
-    }
 }
 
 public class LinkCheckTests

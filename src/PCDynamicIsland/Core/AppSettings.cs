@@ -282,8 +282,6 @@ public sealed class AppSettings
     // Second batch of everyday helpers
     public bool MouseLock { get; set; } = true;           // two screens: a fullscreen game keeps the mouse on its screen (Ctrl+Alt+L lets go)
     public bool MouseLockTold { get; set; }               // the "Ctrl+Alt+L lets go" hint was shown
-    public bool ScreenSleep { get; set; } = true;         // a second screen nobody uses goes dark by itself
-    public int ScreenSleepMinutes { get; set; } = 5;
     public bool GameWheelHotkey { get; set; } = true;     // Ctrl+Alt+G: all the installed games on a wheel
     public bool GamesInIsland { get; set; } = true;       // the installed games in a row in the open island; a click starts one
     public bool MatchRoomAuto { get; set; }               // open the match room on the second screen when two or more matches are live

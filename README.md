@@ -270,6 +270,8 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
   adapter too and were counted twice. The speed is the average of the last second over the real time between readings, read four times a
   second while the card is open (twice for the live chip) instead of once a second through a smoothing that lagged two seconds. It is
   shown to three digits (12.3 MB/s, 3.45 KB/s) with the line speed your provider quotes next to it (98 Mbps).
+- **Removed: dimming the second screen.** The veil that fell over a second screen nobody used (it was on by default) is gone, with its two
+  settings. Your screens are left exactly as they are; *Keep the mouse on the game's screen* stays.
 
 ## v1.29 — goals while they happen, and the keeper in the replay
 
@@ -305,7 +307,6 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Your PC's memory** (Ctrl+Alt+M): "فين اللينك اللي وصلني امبارح؟" searches the messages the island showed, links you copied,
   downloads and notes, for 30 days, encrypted on this PC. Codes and passwords never go in.
 - **Mouse on the game's screen**: with two screens, a fullscreen game holds the mouse (Ctrl+Alt+L lets go).
-- **Sleeping second screen**: it dims after 5 minutes without the mouse, typing or movement on it, and wakes at once.
 - **Claude Code watcher**: Settings > Smart features > Claude Code > *Connect*, and the island says when it finishes or waits for you.
 - **Iftar cannon** (Ramadan): countdown to maghrib, the cannon, a suhoor reminder. Times are worked out on this PC for your city.
 - **Focus garden**: a palm that grows with every finished focus session, an oasis of your week.
