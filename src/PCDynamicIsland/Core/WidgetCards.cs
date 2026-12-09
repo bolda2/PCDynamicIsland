@@ -50,11 +50,13 @@ public static class WidgetCards
     {
         if (!s.Online)
             return new IslandRequest(IslandKind.Network, 2, "net:speed", 10, "Offline", "No network connection", Glyph: "\uE7BA");
+        // the speed to three digits, and the download in the bits-per-second an internet plan is quoted in (a 12 MB/s download is a 100 Mbps line)
+        var down = Formatters.SpeedPartsExact(s.DownBytesPerSec); var up = Formatters.SpeedPartsExact(s.UpBytesPerSec);
+        string line = s.DownBytesPerSec >= 12_500 ? $" \u00B7 {Formatters.LineSpeed(s.DownBytesPerSec)}" : "";
         return new IslandRequest(IslandKind.Network, 2, "net:speed", 10,
-            $"\u2193 {Formatters.Speed(s.DownBytesPerSec)}    \u2191 {Formatters.Speed(s.UpBytesPerSec)}",
-            $"{s.Kind} \u00B7 {s.Name}", Glyph: s.Kind == "Ethernet" ? "\uE839" : "\uE701",
-            Speeds: new SpeedPair(Formatters.SpeedParts(s.DownBytesPerSec).Value, Formatters.SpeedParts(s.DownBytesPerSec).Unit,
-                                  Formatters.SpeedParts(s.UpBytesPerSec).Value, Formatters.SpeedParts(s.UpBytesPerSec).Unit));
+            $"\u2193 {Formatters.SpeedExact(s.DownBytesPerSec)}    \u2191 {Formatters.SpeedExact(s.UpBytesPerSec)}",
+            $"{s.Kind} \u00B7 {s.Name}{line}", Glyph: s.Kind == "Ethernet" ? "\uE839" : "\uE701",
+            Speeds: new SpeedPair(down.Value, down.Unit, up.Value, up.Unit));
     }
 
     public static IslandRequest NetworkMeasuring(bool online, string kind, string name) =>

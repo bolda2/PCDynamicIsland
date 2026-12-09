@@ -143,11 +143,39 @@ public sealed partial class App
         };
         steps[^1] = steps[^1] with { Y2 = goalY };
         var move = new GoalMove(steps, goalY, height, 9, "Hugo Larsson", "Rodrigo Muniz", false, false, 31, false, frac, zone);
-        var card = MoreCards.Goal(DemoMatch(1, 1, "in", "22'"), new GoalInfo("Hugo Larsson", "22'", false, false, false));
+        if (DemoDeadBall(spot) is { } dead) move = dead;
+        var card = MoreCards.Goal(DemoMatch(1, 1, "in", "22'"), new GoalInfo("Hugo Larsson", "22'", false, false, spot == "pen"));
         ForgetGoal(card.Key);
         _mgr.Show(card, false);
         await Task.Delay(4000);
         if (_island.ShowingKey == card.Key) AttachDrawing(card, move);
+    }
+
+    /// <summary>Made-up goals of each kind for the previews (<c>--widget goal-draw-pen / -fk / -corner / -throw / -counter</c>); null for the others.</summary>
+    internal static GoalMove? DemoDeadBall(string kind)
+    {
+        static MoveStep Pass(double x1, double y1, double x2, double y2, string who) => new(MoveKind.Pass, x1, y1, x2, y2, who);
+        switch (kind)
+        {
+            case "pen":
+                return new GoalMove(new[] { new MoveStep(MoveKind.Goal, GoalMoves.PenaltySpotX, 50, 100, 46.2, "Hugo Larsson") }, 46.2, NetHeight.Low, 0, "Hugo Larsson", "",
+                    true, false, 0, false, 0.14, "bottom right corner", GoalKind.Penalty);
+            case "fk":
+                return new GoalMove(new[] { new MoveStep(MoveKind.Goal, 79.5, 30.4, 100, 47.8, "Hugo Larsson") }, 47.8, NetHeight.High, 0, "Hugo Larsson", "",
+                    false, false, 0, false, 0.84, "top right corner", GoalKind.FreeKick);
+            case "corner":
+                return new GoalMove(new[] { new MoveStep(MoveKind.Cross, 99.5, 99.5, 95.4, 50.7, "Antonee Robinson"), new MoveStep(MoveKind.Goal, 95.4, 50.7, 100, 48.8, "Hugo Larsson") },
+                    48.8, NetHeight.Mid, 1, "Hugo Larsson", "Antonee Robinson", false, false, 4, true, 0.38, "centre of the goal", GoalKind.Corner);
+            case "throw":
+                return new GoalMove(new[] { Pass(86, 97.5, 91, 62, "Calvin Bassey"), new MoveStep(MoveKind.Goal, 91, 62, 100, 47.5, "Hugo Larsson") },
+                    47.5, NetHeight.Low, 1, "Hugo Larsson", "Calvin Bassey", false, false, 5, false, 0.14, "bottom right corner", GoalKind.ThrowIn);
+            case "counter":
+                return new GoalMove(new[]
+                {
+                    Pass(38, 52, 58, 40, "Sander Berge"), Pass(58, 40, 74, 28, "Antonee Robinson"), Pass(74, 28, 88, 44, "Rodrigo Muniz"), new MoveStep(MoveKind.Goal, 88, 44, 100, 53.9, "Hugo Larsson"),
+                }, 53.9, NetHeight.High, 3, "Hugo Larsson", "Rodrigo Muniz", false, false, 8, false, 0.84, "top left corner", GoalKind.Counter);
+            default: return null;
+        }
     }
 
     /// <summary>Terminal preview (<c>--widget shot-map</c>).</summary>

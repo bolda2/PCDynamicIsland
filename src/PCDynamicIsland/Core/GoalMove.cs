@@ -15,13 +15,17 @@ public sealed record MoveStep(MoveKind Kind, double X1, double Y1, double X2, do
 
 public enum NetHeight { Low, Mid, High }
 
+/// <summary>How the goal came about, as far as the feed says: from a dead ball (a penalty, a free kick, a corner, a throw-in, another set
+/// piece), a break away, an own goal, or open play when it says nothing. The replay opens differently for each.</summary>
+public enum GoalKind { Open, Penalty, FreeKick, Corner, ThrowIn, Counter, SetPiece, OwnGoal }
+
 /// <summary>The move behind a goal: its actions oldest first (passes, crosses, runs, rebounds, then the goal), where the ball crossed the
 /// line (<paramref name="GoalY"/>, between the posts at about 44.6 and 55.4) and how high; how many seconds of play it took
 /// (<paramref name="Duration"/>, 0 when unknown) and whether the finish was a header. <paramref name="NetFrac"/> is the height the
 /// ball crossed the line at as a share of the goal (0 ground, 1 under the bar; -1 when unknown) and <paramref name="Zone"/> the place in
-/// the net as the commentary words it ("top right corner").</summary>
+/// the net as the commentary words it ("top right corner"). <paramref name="Kind"/> is how it came about (see <see cref="GoalMoves.KindOf(GoalMove)"/>).</summary>
 public sealed record GoalMove(IReadOnlyList<MoveStep> Steps, double GoalY, NetHeight Height, int Passes, string Scorer, string Assist, bool Penalty, bool OwnGoal,
-    double Duration = 0, bool Header = false, double NetFrac = -1, string Zone = "");
+    double Duration = 0, bool Header = false, double NetFrac = -1, string Zone = "", GoalKind Kind = GoalKind.Open);
 
 /// <summary>Where the keeper went for it, seen from behind the shooter (the screen's left is the shooter's left): <paramref name="Side"/> -1 left,
 /// 0 stayed on his feet, +1 right; <paramref name="Reach"/> how high his hands went (0 ground … 1 the bar). ESPN's free feed does not record
@@ -40,6 +44,9 @@ public sealed record ShotDot(bool Home, ShotOutcome Outcome, double X, double Y,
 public static class GoalMoves
 {
     public const double PostRight = 44.6, PostLeft = 55.4;          // the goal posts across the pitch (in the attackers' frame)
+    /// <summary>The penalty spot where the replay's pitch draws it: 11 m from the goal line on a 105 m pitch (the feed's own 88.5 would put the
+    /// ball a metre behind the marking).</summary>
+    public const double PenaltySpotX = 89.52;
     private const int MaxSteps = 10;
 
     private static readonly string[] Stoppages =
@@ -85,15 +92,17 @@ public static class GoalMoves
 
         var shot = new MoveStep(MoveKind.Goal, sx, sy, 100, Math.Clamp(goalY, PostRight, PostLeft), scorer);
         if (penalty)
-            return new GoalMove(new[] { shot with { X1 = 88.5, Y1 = 50 } }, goalY, height, 0, scorer, "", true, ownGoal, 0, false, netFrac, zone);
+            return new GoalMove(new[] { shot with { X1 = PenaltySpotX, Y1 = 50 } }, goalY, height, 0, scorer, "", true, ownGoal, 0, false, netFrac, zone, GoalKind.Penalty);
 
         var back = new List<MoveStep>();                              // newest first while walking back
+        string origin = "";                                           // the dead ball the move began with, when the plays show it
         DateTimeOffset? last = Time(g), scored = last, began = last;
         for (int j = gi - 1; j >= 0 && j >= gi - 60 && back.Count < MaxSteps; j--)
         {
             var p = plays[j];
             string type = TypeOf(p);
             if (Stoppages.Contains(type)) break;
+            if (type == "corner-awarded") { origin = "corner"; break; }       // whoever the feed credits with it, the move began with the corner
             bool same = TeamId(p) == team;
             if (!same)
             {
@@ -111,6 +120,7 @@ public static class GoalMoves
                 if (at is { } tm) { last = tm; began = tm; }
             }
             // a set piece or winning the ball back is where the move began
+            if (type is "free-kick" or "throw-in") origin = type;
             if (type is "corner-awarded" or "free-kick" or "throw-in" or "goal-kick" or "tackle" or "interception") break;
         }
         back.Reverse();
@@ -125,8 +135,41 @@ public static class GoalMoves
         }
         int passes = back.Count(s => s.Kind is MoveKind.Pass or MoveKind.Cross);
         double duration = scored is { } end && began is { } start && end > start ? Math.Round((end - start).TotalSeconds) : 0;
-        return new GoalMove(steps, goalY, height, passes, scorer, assist.Success ? assist.Groups[1].Value.Trim() : "", false, ownGoal, duration, header, netFrac, zone);
+        return new GoalMove(steps, goalY, height, passes, scorer, assist.Success ? assist.Groups[1].Value.Trim() : "", false, ownGoal, duration, header, netFrac, zone,
+            ReadKind(g, text, false, ownGoal, origin));
     }
+
+    // ------------------------------------------------------------------ how it came about
+    /// <summary>How a goal came about from its own play and the plays before it. ESPN files each goal with the situation it came from
+    /// (<c>shotInfo.text</c>: Penalty, Free Kick, From Corner, Throw-in Set Piece, Set Piece, Fast Break, Regular Play, Own Goal); its words say
+    /// the same ("following a corner", "from a free kick"). When the feed names no situation, the dead ball the move began with
+    /// (<paramref name="origin"/>: corner, free-kick or throw-in) decides.</summary>
+    public static GoalKind ReadKind(JsonElement g, string text, bool penalty, bool ownGoal, string origin = "")
+    {
+        if (ownGoal) return GoalKind.OwnGoal;
+        if (penalty) return GoalKind.Penalty;
+        string type = TypeOf(g), info = ShotInfo(g).ToLowerInvariant(), words = text.ToLowerInvariant();
+        if (type.Contains("free-kick", StringComparison.Ordinal) || info == "free kick" || words.Contains("from a free kick", StringComparison.Ordinal)) return GoalKind.FreeKick;
+        if (info == "from corner" || words.Contains("following a corner", StringComparison.Ordinal) || words.Contains("from a corner", StringComparison.Ordinal)) return GoalKind.Corner;
+        if (info.StartsWith("throw-in", StringComparison.Ordinal) || words.Contains("following a throw-in", StringComparison.Ordinal)) return GoalKind.ThrowIn;
+        if (info == "fast break" || words.Contains("following a fast break", StringComparison.Ordinal)) return GoalKind.Counter;
+        if (info == "set piece" || words.Contains("set piece", StringComparison.Ordinal))
+            return origin switch { "free-kick" => GoalKind.FreeKick, "throw-in" => GoalKind.ThrowIn, "corner" => GoalKind.Corner, _ => GoalKind.SetPiece };
+        if (info.Length > 0) return GoalKind.Open;                                      // the feed says: regular play
+        return origin switch { "free-kick" => GoalKind.FreeKick, "throw-in" => GoalKind.ThrowIn, "corner" => GoalKind.Corner, _ => GoalKind.Open };
+    }
+
+    /// <summary>The kind of a move: the one it was read with, or what its flags say (moves made by hand carry only the flags).</summary>
+    public static GoalKind KindOf(GoalMove m) => m.Kind != GoalKind.Open ? m.Kind : m.Penalty ? GoalKind.Penalty : m.OwnGoal ? GoalKind.OwnGoal : GoalKind.Open;
+
+    /// <summary>The short tag the replay carries for a kind ("" for open play).</summary>
+    public static string KindLabel(GoalKind k) => k switch
+    {
+        GoalKind.Penalty => "PENALTY", GoalKind.FreeKick => "FREE KICK", GoalKind.Corner => "CORNER", GoalKind.ThrowIn => "THROW-IN",
+        GoalKind.Counter => "COUNTER-ATTACK", GoalKind.SetPiece => "SET PIECE", GoalKind.OwnGoal => "OWN GOAL", _ => "",
+    };
+
+    private static string ShotInfo(JsonElement p) => p.TryGetProperty("shotInfo", out var si) && si.ValueKind == JsonValueKind.Object ? Str(si, "text") : "";
 
     // ------------------------------------------------------------------ the net and the keeper
     /// <summary>How far across the goal the ball went, seen from behind the shooter: 0 at the left post, 1 at the right.</summary>
@@ -177,7 +220,7 @@ public static class GoalMoves
     {
         double across = Across(m.GoalY);
         int side = across < 1.0 / 3 ? -1 : across > 2.0 / 3 ? 1 : 0;                   // the goal in thirds, as the commentary divides it
-        if (side == 0 && m.Penalty) side = (m.Scorer.Sum(c => (int)c) & 1) == 0 ? -1 : 1;
+        if (side == 0 && KindOf(m) == GoalKind.Penalty) side = (m.Scorer.Sum(c => (int)c) & 1) == 0 ? -1 : 1;
         return new KeeperDive(side, NetFractionOf(m));
     }
 
@@ -189,7 +232,7 @@ public static class GoalMoves
     public static double? Chance(GoalMove m)
     {
         if (m.OwnGoal) return null;
-        if (m.Penalty) return 0.76;
+        if (KindOf(m) == GoalKind.Penalty) return 0.76;
         var s = m.Steps[^1];
         double dx = Math.Max(0.5, (100 - s.X1) * 1.05), dz = (50 - s.Y1) * 0.68, d = Math.Sqrt(dx * dx + dz * dz);
         double angle = Math.Atan2(7.32 * dx, dx * dx + dz * dz - 3.66 * 3.66);
@@ -252,10 +295,16 @@ public static class GoalMoves
     /// <summary>"9 passes · assist Muniz", "From a corner · assist Charles", "Penalty".</summary>
     public static string Caption(GoalMove m)
     {
-        if (m.Penalty) return "Penalty";
+        var kind = KindOf(m);
+        if (kind == GoalKind.Penalty) return "Penalty";
         var parts = new List<string>();
         var first = m.Steps.Count > 0 ? m.Steps[0] : null;
-        if (first is { Kind: MoveKind.Cross } && first.X1 > 95 && (first.Y1 > 95 || first.Y1 < 5)) parts.Add("From a corner");
+        bool cornerShape = first is { Kind: MoveKind.Cross } && first.X1 > 95 && (first.Y1 > 95 || first.Y1 < 5);
+        if (kind == GoalKind.Corner || (kind == GoalKind.Open && cornerShape)) parts.Add("From a corner");
+        else if (kind == GoalKind.FreeKick) parts.Add(m.Steps.Count == 1 && first != null ? $"Free kick · {Math.Round(Math.Sqrt(Math.Pow((100 - first.X1) * 1.05, 2) + Math.Pow((first.Y1 - 50) * 0.68, 2)))} m" : "From a free kick");
+        else if (kind == GoalKind.ThrowIn) parts.Add("From a throw-in");
+        else if (kind == GoalKind.SetPiece) parts.Add("From a set piece");
+        else if (kind == GoalKind.Counter) parts.Add(m.Passes > 1 ? $"Counter-attack · {m.Passes} passes" : "Counter-attack");
         else if (m.Passes > 1) parts.Add($"{m.Passes} passes");
         if (m.OwnGoal) parts.Add("own goal");
         if (m.Assist.Length > 0) parts.Add("assist " + Lineup.ShortName(m.Assist));

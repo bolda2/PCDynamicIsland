@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
@@ -8,9 +9,10 @@ using PCDynamicIsland.Core;
 namespace PCDynamicIsland.Modules;
 
 /// <summary>
-/// Network status (event driven: NetworkChange, debounced) and live up/down speed. Speed is sampled once per second
-/// ONLY while the Network widget is on screen (the island publishes WidgetVisibility), so it costs nothing otherwise.
-/// Uses System.Net.NetworkInformation byte counters; no packets are inspected.
+/// Network status (event driven: NetworkChange, debounced) and live up/down speed. The speed is read four times a second while the
+/// Network card is on screen and twice a second for the live chip (the island publishes WidgetVisibility), and not at all otherwise.
+/// It comes from the 64-bit interface counters of the real, internet-facing adapters (the ones the task manager shows), averaged over a
+/// short window by <see cref="LiveSpeedMeter"/>; no packets are inspected.
 /// </summary>
 public sealed class NetworkModule : IIslandModule
 {
@@ -18,12 +20,15 @@ public sealed class NetworkModule : IIslandModule
     private IslandContext _ctx = null!;
     private IDisposable? _sub;
     private Timer? _speedTimer, _debounce;
-    private readonly NetworkSpeedCalculator _calc = new();
-    private readonly SpeedSmoother _smooth = new(0.5);
+    private readonly LiveSpeedMeter _meter = new();
     private bool _visible;
     private readonly object _gate = new();
     private bool _enabled, _disposed;
     private bool? _online;
+    private int _sampling;                       // 1 while a sample is being taken: a slow one never overlaps the next
+    private int _periodMs;
+    private volatile NetworkInterface[] _adapters = Array.Empty<NetworkInterface>();
+    private long _adaptersAt;
 
     public bool Online => _online ?? false;
     public string NetworkName { get; private set; } = "";
@@ -59,7 +64,7 @@ public sealed class NetworkModule : IIslandModule
         Resample();
     }
 
-    /// <summary>Sample once per second only while the network card is on screen or the live chip is enabled; otherwise no timer at all.</summary>
+    /// <summary>Sample only while the network card is on screen or the live chip is enabled; otherwise no timer at all.</summary>
     private void Resample() { if (_ctx != null) SetSampling(_visible || _ctx.Settings.NetworkLiveChip); }
 
     private void OnNet(object? s, NetworkAvailabilityEventArgs e) => _debounce?.Change(1500, Timeout.Infinite);
@@ -69,13 +74,45 @@ public sealed class NetworkModule : IIslandModule
         ni.OperationalStatus == OperationalStatus.Up
         && ni.NetworkInterfaceType != NetworkInterfaceType.Loopback && ni.NetworkInterfaceType != NetworkInterfaceType.Tunnel;
 
-    private static (bool Online, string Name, string Kind) Probe()
+    /// <summary>Adapters that only carry other adapters' traffic or a software network: counting them as well would count the same bytes twice.</summary>
+    private static readonly string[] VirtualWords =
     {
-        foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+        "virtual", "vmware", "virtualbox", "hyper-v", "vethernet", "vmnet", "wsl", "tap-windows", "tap-", "wintun", "wireguard", "openvpn", "tailscale",
+        "zerotier", "nordlynx", "npcap", "loopback", "bluetooth", "pseudo", "teredo", "6to4", "isatap", "multiplexor", "mac bridge", "docker", "sandbox",
+        "anyconnect", "forticlient", "fortinet", "hamachi", "radmin", "globalprotect", "pangp", "vpn",
+    };
+
+    /// <summary>True for a software adapter (a virtual switch, a VPN, a tunnel, Bluetooth), judged by its name and description.</summary>
+    public static bool LooksVirtual(string name, string description)
+    {
+        string d = (name + " " + description).ToLowerInvariant();
+        return VirtualWords.Any(w => d.Contains(w, StringComparison.Ordinal));
+    }
+
+    private static bool HasGateway(NetworkInterface ni)
+    {
+        try { return ni.GetIPProperties().GatewayAddresses.Any(g => !g.Address.Equals(IPAddress.Any) && !g.Address.Equals(IPAddress.IPv6Any)); }
+        catch { return false; }
+    }
+
+    /// <summary>The adapters whose traffic is the internet's: up, real (not a virtual switch or a VPN, whose bytes also cross the real one) and
+    /// with a gateway; when nothing passes the stricter tests, the looser ones.</summary>
+    private static NetworkInterface[] PickAdapters()
+    {
+        var up = NetworkInterface.GetAllNetworkInterfaces().Where(IsCounted).ToList();
+        var real = up.Where(ni => !LooksVirtual(ni.Name, ni.Description)).ToList();
+        var pool = real.Count > 0 ? real : up;
+        var routed = pool.Where(HasGateway).ToList();
+        return (routed.Count > 0 ? routed : pool).ToArray();
+    }
+
+    private (bool Online, string Name, string Kind) Probe()
+    {
+        var picked = PickAdapters();
+        _adapters = picked; _adaptersAt = Stopwatch.GetTimestamp();
+        foreach (var ni in picked)
         {
-            if (!IsCounted(ni)) continue;
-            var gws = ni.GetIPProperties().GatewayAddresses;
-            if (!gws.Any(g => !g.Address.Equals(IPAddress.Any) && !g.Address.Equals(IPAddress.IPv6Any))) continue;
+            if (!HasGateway(ni)) continue;
             string kind = ni.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ? "Wi-Fi"
                 : ni.NetworkInterfaceType is NetworkInterfaceType.Ethernet or NetworkInterfaceType.GigabitEthernet or NetworkInterfaceType.FastEthernetT or NetworkInterfaceType.FastEthernetFx ? "Ethernet"
                 : "Network";
@@ -102,31 +139,38 @@ public sealed class NetworkModule : IIslandModule
     {
         lock (_gate)
         {
+            int period = _visible ? 250 : 500;
             if (on && _enabled && _speedTimer == null)
             {
-                _calc.Reset(); _smooth.Reset();
-                _speedTimer = new Timer(_ => Sample(), null, 0, 1000);
+                _meter.Reset(); _periodMs = period;
+                _speedTimer = new Timer(_ => Sample(), null, 0, period);
             }
+            else if (on && _enabled && _speedTimer != null && period != _periodMs) { _periodMs = period; _speedTimer.Change(0, period); }
             else if ((!on || !_enabled) && _speedTimer != null) { _speedTimer.Dispose(); _speedTimer = null; }
         }
     }
 
     private void Sample()
     {
+        if (Interlocked.Exchange(ref _sampling, 1) == 1) return;
         try
         {
-            long rx = 0, tx = 0;
-            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            if (_disposed) return;
+            double now = (double)Stopwatch.GetTimestamp() / Stopwatch.Frequency;
+            // the adapters are looked up again every few seconds (they come and go), not on every sample
+            if (_adapters.Length == 0 || (Stopwatch.GetTimestamp() - _adaptersAt) / (double)Stopwatch.Frequency > 8) _adapters = PickAdapters();
+            _adaptersAt = _adaptersAt == 0 ? Stopwatch.GetTimestamp() : _adaptersAt;
+            var counters = new System.Collections.Generic.List<(string, long, long)>(_adapters.Length);
+            foreach (var ni in _adapters)
             {
-                if (!IsCounted(ni)) continue;
-                try { var st = ni.GetIPv4Statistics(); rx += st.BytesReceived; tx += st.BytesSent; }
-                catch { /* adapter without IPv4 statistics */ }
+                try { var st = ni.GetIPStatistics(); counters.Add((ni.Id, st.BytesReceived, st.BytesSent)); }     // 64-bit, every protocol
+                catch { /* an adapter that went away since the list was made */ }
             }
-            var (rd, ru) = _calc.Update(rx, tx, DateTime.UtcNow);
-            var (d, u) = _smooth.Next(rd, ru);
-            _ctx.Bus.Publish(new NetworkSpeed(d, u, Online, NetworkName, NetworkKind));
+            var (down, up) = _meter.Update(counters, now);
+            _ctx.Bus.Publish(new NetworkSpeed(down, up, Online, NetworkName, NetworkKind));
         }
         catch (Exception ex) { Logger.Error("Network sample failed", ex); }
+        finally { Volatile.Write(ref _sampling, 0); }
     }
 
     public void Dispose()

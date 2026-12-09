@@ -90,7 +90,7 @@ public class GoalMoveTests
         var m = GoalMoves.Parse(plays, Match, new GoalInfo("Cc Three", "22'", false, false, true))!;
         Assert.True(m.Penalty);
         Assert.Single(m.Steps);
-        Assert.Equal(88.5, m.Steps[0].X1);
+        Assert.Equal(GoalMoves.PenaltySpotX, m.Steps[0].X1);
         Assert.Null(GoalMoves.Parse(plays, Match, new GoalInfo("Cc Three", "70'", false, false, false)));   // another minute: not there yet
         Assert.Null(GoalMoves.Parse(plays, Match, new GoalInfo("Cc Three", "22'", true, false, false)));    // the home side didn't score here
     }

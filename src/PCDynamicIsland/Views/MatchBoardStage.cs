@@ -87,21 +87,26 @@ public sealed partial class MatchBoard
         for (int i = 0; i < 16; i += 2)
             dc.DrawGeometry(B(0x12FFFFFF), null, Quad(lens, -52.5 + i * 6.5625, -34, -52.5 + (i + 1) * 6.5625, 34));
         PitchLines(dc, lens);
+        DrawLeadInGround(dc, lens, mv, t);
 
         var ball = GoalStage.BallAt(mv, t);
         int now = t < GoalStage.Intro ? -1 : ball.Step;
+        double strike = GoalStage.StrikeAt(mv);
+        // a throw-in: the ball is over the thrower's head until it is let go
+        if (GoalMoves.KindOf(mv) == GoalKind.ThrowIn && t < strike && GoalStage.Prelude(mv) > 0) ball = ball with { H = 2.15 + 0.12 * Math.Sin(t * 6) };
         GoalFrame(dc, lens, mv, t - hit, front: false);
 
         // the move on the grass, as far as it has got; the pass that set it up in blue
         int setUp = GoalMoves.AssistStep(mv);
         for (int i = 0; i <= now; i++) MoveLine(dc, lens, mv, i, i < now ? 1 : ball.K, i == setUp);
 
-        // the players who touched it, far ones first
+        // the players who touched it, far ones first (a dead ball's taker is drawn by the lead-in until he strikes it)
         var discs = new List<(int Step, double X, double Z, string Name, bool Scorer)>();
         for (int i = 0; i <= now; i++)
         {
             var s = mv.Steps[i];
             if (s.Kind == MoveKind.Carry) continue;
+            if (i == 0 && t < strike) continue;
             discs.Add((i, GoalStage.WorldX(s.X1), GoalStage.WorldZ(s.Y1), s.Player, s.Kind == MoveKind.Goal));
         }
         if (now >= 0 && mv.Steps[now].Kind == MoveKind.Carry && t < hit)
@@ -127,6 +132,7 @@ public sealed partial class MatchBoard
             spots.Add((Pt(up), rad, d.Name, d.Scorer, d.Step));
         }
 
+        DrawLeadInPlayers(dc, lens, r, mv, t, team, other, setUp);
         DrawKeeperDisc(dc, lens, mv, t, hit);
         DrawBall(dc, lens, mv, t, ball, hit);
         GoalFrame(dc, lens, mv, t - hit, front: true);
@@ -142,8 +148,8 @@ public sealed partial class MatchBoard
             dc.DrawEllipse(null, new Pen(B(Alpha(0xFFF2CE6B, 1 - k)), 2.4 * (1 - k) + 0.4), Pt(at), 6 + 46 * OutCubic(k), 6 + 46 * OutCubic(k));
         }
 
-        if (t < GoalStage.OverviewAt(mv)) ReplayTag(dc, r, t);
-        if (t < hit + 0.1) LiveCaption(dc, r, mv, now, ball.K, team);
+        if (t < GoalStage.OverviewAt(mv)) { ReplayTag(dc, r, t); KindTag(dc, r, mv); }
+        if (t < hit + 0.1) LiveCaption(dc, r, mv, now, ball.K, team, LeadInCaption(mv, t));
         else StatsBand(dc, r, mv, C01((t - hit - 0.1) / 0.35));
     }
 
@@ -242,7 +248,8 @@ public sealed partial class MatchBoard
         var shadow = lens.Project(x, 0, z);
         dc.DrawEllipse(B(Alpha(0xFF000000, Math.Max(0.18, 0.55 - h * 0.08))), null, Pt(shadow), rad * Math.Max(0.55, 1 - h * 0.06), rad * 0.42);
         bool final = mv.Steps[ball.Step].Kind == MoveKind.Goal;
-        if (t > GoalStage.Intro && t < hit + 0.05)
+        double strike = GoalStage.StrikeAt(mv);                     // the ball is still until a dead ball is struck: no trail or glow before
+        if (t > strike && t < hit + 0.05)
             for (int j = 9; j >= 1; j--)
             {
                 var past = GoalStage.BallAt(mv, t - j * (final ? 0.034 : 0.022));
@@ -250,7 +257,7 @@ public sealed partial class MatchBoard
                 double k = 1 - j / 10.0;
                 dc.DrawEllipse(B(Alpha(final ? 0xFFFFC86B : White, 0.55 * k)), null, Pt(q), rad * (0.35 + 0.6 * k), rad * (0.35 + 0.6 * k));
             }
-        if (final && t < hit) dc.DrawEllipse(Glow(0xFFFFD27A, 0.75), null, Pt(p), rad * 3, rad * 3);
+        if (final && t < hit && t >= strike) dc.DrawEllipse(Glow(0xFFFFD27A, 0.75), null, Pt(p), rad * 3, rad * 3);
         DrawFootball(dc, Pt(p), rad, t * (t < hit ? 13 : 2));
     }
 
@@ -309,15 +316,15 @@ public sealed partial class MatchBoard
     }
 
     /// <summary>The lower third while it happens: who has it and who it goes to.</summary>
-    private void LiveCaption(DrawingContext dc, Rect r, GoalMove mv, int step, double k, uint team)
+    private void LiveCaption(DrawingContext dc, Rect r, GoalMove mv, int step, double k, uint team, string? lead = null)
     {
-        if (step < 0) return;
-        var s = mv.Steps[step];
+        if (step < 0 && lead == null) return;
+        var s = mv.Steps[Math.Max(0, step)];
         string from = Lineup.ShortName(s.Player);
         string to = s.Kind is MoveKind.Pass or MoveKind.Cross ? mv.Steps.Skip(step + 1).FirstOrDefault(x => x.Kind != MoveKind.Carry && x.Player != s.Player)?.Player ?? "" : "";
-        string text = s.Kind switch
+        string text = lead ?? s.Kind switch
         {
-            MoveKind.Goal => mv.Header ? $"{from} heads it" : mv.Penalty ? $"{from} from the spot" : $"{from} shoots",
+            MoveKind.Goal => mv.Header ? $"{from} heads it" : GoalMoves.KindOf(mv) == GoalKind.Penalty ? $"{from} from the spot" : GoalMoves.KindOf(mv) == GoalKind.FreeKick ? $"{from} strikes it" : $"{from} shoots",
             MoveKind.Carry => $"{from} runs with it",
             MoveKind.Shot => $"{from} tries",
             MoveKind.Cross => to.Length > 0 ? $"{from} crosses to {Lineup.ShortName(to)}" : $"{from} crosses",
@@ -338,7 +345,7 @@ public sealed partial class MatchBoard
         dc.DrawRectangle(Frozen(new LinearGradientBrush(Color.FromArgb(0, 0, 0, 0), Color.FromArgb(0xE6, 0, 0, 0), 90)), null, new Rect(band.Left, band.Top - 12, band.Width, band.Height + 12));
         var parts = new List<string>();
         if (GoalMoves.Caption(mv) is { Length: > 0 } c) parts.Add(c);
-        if (mv.Duration >= 2 && !mv.Penalty) parts.Add($"{mv.Duration:0} s");
+        if (mv.Duration >= 2 && GoalMoves.KindOf(mv) != GoalKind.Penalty) parts.Add($"{mv.Duration:0} s");
         if (mv.Passes > 1) parts.Add($"{GoalMoves.Meters(mv):0} m");
         var left = Txt(string.Join(" · ", parts), 10.5, 650, 0xF2FFFFFF, r.Width - 110, false, stat: true);
         dc.DrawText(left, new Point(band.Left + 10, band.Top + (band.Height - left.Height) / 2 + 2));
@@ -482,6 +489,7 @@ public sealed partial class MatchBoard
             if (GoalMoves.Chance(mv) is { } chance) TextAt(dc, $"{chance * 100:0}% chance", 13.5, r.Right - 12, r.Bottom - 29, 800, 0xFFF2CE6B, 0, 1, stat: true);
             dc.Pop();
         }
-        TextAt(dc, "FROM THE SHOOTER'S SIDE", 9, r.Left + 10, r.Top + 9, 800, 0x99FFFFFF);
+        string kindLabel = GoalMoves.KindLabel(GoalMoves.KindOf(mv));
+        TextAt(dc, (kindLabel.Length > 0 ? kindLabel + " · " : "") + "FROM THE SHOOTER'S SIDE", 9, r.Left + 10, r.Top + 9, 800, 0x99FFFFFF);
     }
 }

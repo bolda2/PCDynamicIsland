@@ -196,7 +196,9 @@ public sealed partial class MatchBoard
     {
         var dive = GoalMoves.Keeper(mv);
         double k = C01((t - (hit - 0.7)) / 0.8), e = k * k * (3 - 2 * k);
-        double z = dive.Side * 2.7 * e, x = 51.6;
+        // before a dead ball is struck he shifts a little on his line, waiting
+        double wait = GoalStage.Prelude(mv) > 0 && t < hit - 0.7 ? 0.45 * Math.Sin(t * 3.4) * (1 - e) : 0;
+        double z = dive.Side * 2.7 * e + wait, x = 51.6;
         var ground = lens.Project(x, 0, z);
         var up = lens.Project(x, 0.95, z);
         double rad = Math.Clamp(lens.Scale(up.Depth) * 1.2, 4.2, 11.5);

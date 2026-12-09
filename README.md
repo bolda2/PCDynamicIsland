@@ -255,6 +255,22 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.30 — every kind of goal gets its own replay, and a network meter that tells the truth
+
+- **Goals from a dead ball open with the ball being set up.** ESPN files every goal with the situation it came from; the replay now
+  reads it and plays a lead-in before the move: a **penalty** (the area lit, the spot ringed, the taker steps back, waits while the keeper
+  shifts on his line, runs up; the referee's whistle), a **free kick** (the wall forms nine metres from the ball on the line to goal, the
+  taker runs up, the ball goes over the wall; the whistle), a **corner** (the flag waves, the taker swings it in), a **throw-in** (the ball
+  over his head). A **counter-attack**, a goal from another **set piece** and an **own goal** carry their tag and caption. Every replay has
+  a tag next to REPLAY (PENALTY, FREE KICK, CORNER...), and the stats line after it says how the goal came about ("Free kick · 25 m").
+  What is placed is only what the feed knows: the ball, the taker (the player of the move's first action) and the keeper's line; the wall
+  is an illustration of the rule, not a record of who stood there, and the keeper's dive stays an estimate.
+- **The network meter** reads the interface's 64-bit counters (the old 32-bit ones wrapped every 4 GB and showed a dip to zero in the middle
+  of a big download) of the real adapters that reach the internet, not of virtual switches, VPNs and Bluetooth, whose bytes cross the real
+  adapter too and were counted twice. The speed is the average of the last second over the real time between readings, read four times a
+  second while the card is open (twice for the live chip) instead of once a second through a smoothing that lagged two seconds. It is
+  shown to three digits (12.3 MB/s, 3.45 KB/s) with the line speed your provider quotes next to it (98 Mbps).
+
 ## v1.29 — goals while they happen, and the keeper in the replay
 
 - **Faster goals**: a goal used to wait for ESPN's scoreboard. ESPN's play-by-play has it several seconds sooner (8 to 24 s on live

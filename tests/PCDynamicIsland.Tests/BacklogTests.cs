@@ -975,7 +975,7 @@ public class AdaptiveIslandTests
     public void NetworkCardCarriesSeparateDownAndUpReadouts()
     {
         var c = WidgetCards.NetSpeed(new NetworkSpeed(2048, 512, true, "Home", "Wi-Fi"));
-        Assert.Equal("2.0", c.Speeds!.DownValue); Assert.Equal("KB/s", c.Speeds.DownUnit);
+        Assert.Equal("2.00", c.Speeds!.DownValue); Assert.Equal("KB/s", c.Speeds.DownUnit);              // three digits: the meter is exact to the hundredth
         Assert.Equal("512", c.Speeds.UpValue); Assert.Equal("B/s", c.Speeds.UpUnit);
         Assert.Null(WidgetCards.NetSpeed(new NetworkSpeed(0, 0, false, "", "")).Speeds);
     }

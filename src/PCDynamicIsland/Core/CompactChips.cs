@@ -35,8 +35,8 @@ public static class CompactChips
         if (!n.Online) return new NetChip("", "", true);
         double d = n.DownBytesPerSec, u = n.UpBytesPerSec, total = d + u;
         if (smart && total < (wasVisible ? HideUnder : ShowAt)) return null;
-        if (!smart) return new NetChip(Formatters.SpeedShort(d), Formatters.SpeedShort(u), false);
+        if (!smart) return new NetChip(Formatters.SpeedShortExact(d), Formatters.SpeedShortExact(u), false);
         double top = Math.Max(d, u);
-        return new NetChip(d >= top * 0.1 ? Formatters.SpeedShort(d) : "", u >= top * 0.1 ? Formatters.SpeedShort(u) : "", false);
+        return new NetChip(d >= top * 0.1 ? Formatters.SpeedShortExact(d) : "", u >= top * 0.1 ? Formatters.SpeedShortExact(u) : "", false);
     }
 }

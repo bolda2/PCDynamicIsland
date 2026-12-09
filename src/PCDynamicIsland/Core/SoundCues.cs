@@ -79,6 +79,16 @@ public static class SoundCues
                 return level * Math.Min(1, t / 0.025) * Math.Exp(-t * 7.5) * low * 2.2;
             });
         }
+        // a penalty or a free kick: the referee's whistle as the taker steps back, before the run-up
+        if (GoalStage.Prelude(m) > 0 && GoalMoves.KindOf(m) is GoalKind.Penalty or GoalKind.FreeKick)
+        {
+            double at = GoalStage.StrikeAt(m) - GoalStage.RunUp(m) - 0.2;
+            Add(at, 0.42, t =>
+            {
+                double env = Math.Min(1, t / 0.012) * Math.Exp(-Math.Max(0, t - 0.26) * 16);
+                return 0.3 * env * (Math.Sin(2 * Math.PI * 2850 * t + 4.2 * Math.Sin(2 * Math.PI * 38 * t)) + 0.25 * Math.Sin(2 * Math.PI * 5700 * t) + 0.06 * (rnd.NextDouble() * 2 - 1));
+            });
+        }
         for (int i = 0; i < m.Steps.Count; i++)
         {
             var kind = m.Steps[i].Kind;

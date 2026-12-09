@@ -26,6 +26,45 @@ public static class Formatters
         return num + " " + unit[i];
     }
 
+    /// <summary>The same with a decimal more where it matters, for the network meter: "512 B/s", "3.45 KB/s", "12.3 MB/s", "123 MB/s".</summary>
+    public static string SpeedExact(double bytesPerSecond)
+    {
+        var (v, u) = SpeedPartsExact(bytesPerSecond);
+        return v + " " + u;
+    }
+
+    /// <summary>Value and unit of <see cref="SpeedExact"/>: three digits of precision (two decimals below 10, one below 100).</summary>
+    public static (string Value, string Unit) SpeedPartsExact(double bytesPerSecond)
+    {
+        double b = double.IsNaN(bytesPerSecond) || bytesPerSecond < 0 ? 0 : bytesPerSecond;
+        string[] unit = { "B/s", "KB/s", "MB/s", "GB/s" };
+        int i = 0;
+        while (b >= 1024 && i < unit.Length - 1) { b /= 1024; i++; }
+        string num = i == 0 || b >= 100 ? Math.Round(b).ToString("0", CultureInfo.InvariantCulture)
+            : b >= 10 ? b.ToString("0.0", CultureInfo.InvariantCulture) : b.ToString("0.00", CultureInfo.InvariantCulture);
+        if (num == "1024" && i < unit.Length - 1) { num = "1.00"; i++; }                  // 1023.7 KB/s is 1.00 MB/s, not "1024 KB/s"
+        return (num, unit[i]);
+    }
+
+    /// <summary>The compact island's form of <see cref="SpeedExact"/>: "0", "340K", "1.23M", "12.3M", "123M".</summary>
+    public static string SpeedShortExact(double bytesPerSecond)
+    {
+        var (v, u) = SpeedPartsExact(bytesPerSecond);
+        if (v.Contains('.')) v = v.TrimEnd('0').TrimEnd('.');                    // the chip has no room for "1.50M": "1.5M"
+        if (u == "B/s") return v == "0" ? "0" : v + "B";
+        return v + u[0];
+    }
+
+    /// <summary>The line speed as an internet provider quotes it, in bits and powers of ten: "640 kbps", "98.4 Mbps", "1.02 Gbps".</summary>
+    public static string LineSpeed(double bytesPerSecond)
+    {
+        double bits = (double.IsNaN(bytesPerSecond) || bytesPerSecond < 0 ? 0 : bytesPerSecond) * 8;
+        if (bits >= 1e9) return (bits / 1e9).ToString(bits >= 1e10 ? "0.0" : "0.00", CultureInfo.InvariantCulture) + " Gbps";
+        if (bits >= 1e6) return (bits / 1e6).ToString(bits >= 1e8 ? "0" : bits >= 1e7 ? "0.0" : "0.00", CultureInfo.InvariantCulture) + " Mbps";
+        if (bits >= 1e3) return (bits / 1e3).ToString("0", CultureInfo.InvariantCulture) + " kbps";
+        return bits.ToString("0", CultureInfo.InvariantCulture) + " bps";
+    }
+
     /// <summary>Value and unit separately ("1.2", "MB/s") for layouts that style them differently. Same rounding as <see cref="Speed"/>.</summary>
     public static (string Value, string Unit) SpeedParts(double bytesPerSecond)
     {

@@ -562,6 +562,11 @@ public sealed partial class App : Application
             case "goal-draw": DemoGoalDraw(); break;
             case "goal-draw-top": DemoGoalDraw("top"); break;
             case "goal-draw-mid": DemoGoalDraw("mid"); break;
+            case "goal-draw-pen": DemoGoalDraw("pen"); break;
+            case "goal-draw-fk": DemoGoalDraw("fk"); break;
+            case "goal-draw-corner": DemoGoalDraw("corner"); break;
+            case "goal-draw-throw": DemoGoalDraw("throw"); break;
+            case "goal-draw-counter": DemoGoalDraw("counter"); break;
             case "replay": _island.ReplayDrawing(); break;
             case "screen-veins": case "dust": DemoScreenFx(cmd); break;
             case "galaxy": _island.PreviewGalaxy(); break;
