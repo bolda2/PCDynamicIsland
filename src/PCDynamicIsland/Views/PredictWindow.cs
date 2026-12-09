@@ -27,7 +27,7 @@ public sealed class PredictWindow : Window
     private static readonly FontFamily Display = new("Segoe UI Variable Display, Segoe UI");
     private static readonly FontFamily Icons = new("Segoe Fluent Icons, Segoe MDL2 Assets");
 
-    public PredictWindow(FootballMatch m, Prediction? current, Rect islandScreenDips, bool islandAtBottom)
+    public PredictWindow(FootballMatch m, Prediction? current, Rect islandScreenDips, bool islandAtBottom, Rect workDips = default, int horizontal = 0)
     {
         WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent;
         ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; Topmost = true; SizeToContent = SizeToContent.WidthAndHeight;
@@ -69,7 +69,7 @@ public sealed class PredictWindow : Window
             Background = new LinearGradientBrush(Color.FromArgb(0xF7, 0x22, 0x22, 0x29), Color.FromArgb(0xF7, 0x0C, 0x0C, 0x10), 90),
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1),
             Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 22, ShadowDepth = 0, Opacity = 0.6, Color = Colors.Black },
-            RenderTransformOrigin = new Point(0.5, islandAtBottom ? 1 : 0), RenderTransform = new ScaleTransform(0.9, 0.9), Opacity = 0
+            RenderTransformOrigin = new Point(horizontal < 0 ? 0.15 : horizontal > 0 ? 0.85 : 0.5, islandAtBottom ? 1 : 0), RenderTransform = new ScaleTransform(0.9, 0.9), Opacity = 0
         };
         Content = pill;
 
@@ -77,8 +77,9 @@ public sealed class PredictWindow : Window
         Deactivated += (_, _) => Dismiss();
         Loaded += (_, _) =>
         {
-            Left = islandScreenDips.X + islandScreenDips.Width / 2 - ActualWidth / 2;
-            Top = islandAtBottom ? islandScreenDips.Top - ActualHeight - 4 : islandScreenDips.Bottom + 4;
+            var r = islandScreenDips;
+            (Left, Top) = Core.IslandPlacement.Popup(r.Left, r.Top, r.Right, r.Bottom, ActualWidth, ActualHeight, workDips.Left, workDips.Top, workDips.Right, workDips.Bottom,
+                islandAtBottom, horizontal == 0 ? 0 : horizontal, 4, horizontal == 0 ? 0 : 10);
             var ease = new BackEase { Amplitude = 0.3, EasingMode = EasingMode.EaseOut };
             pill.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(160)));
             var st = (ScaleTransform)pill.RenderTransform;

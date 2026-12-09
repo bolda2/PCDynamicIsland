@@ -863,7 +863,7 @@ public sealed partial class App : Application
     {
         if (!_s.QuickInput) return;
         if (_quick != null) { _quick.Activate(); return; }
-        _quick = new QuickInputWindow(_island.PillScreenRect(), IslandPlacement.IsBottom(_s.Position));
+        _quick = new QuickInputWindow(_island.PillScreenRect(), IslandPlacement.IsBottom(_s.Position), _island.WorkAreaDips(), IslandPlacement.Horizontal(_s.Position));
         _quick.Submitted += text =>
         {
             if (ReminderParser.TryParse(text, DateTime.Now, out _)) { _reminders.Add(text); return; }
@@ -1228,7 +1228,7 @@ public sealed partial class App : Application
     {
         if (!PredictionStore.IsOpen(m, DateTime.UtcNow)) { _mgr.Submit(MoreCards.Info("predict:closed", "Guessing closed at kick-off", $"{m.Home} v {m.Away}")); return; }
         _predictWin?.Close();
-        _predictWin = new PredictWindow(m, _predictions.For(m.Id), _island.PillScreenRect(), IslandPlacement.IsBottom(_s.Position));
+        _predictWin = new PredictWindow(m, _predictions.For(m.Id), _island.PillScreenRect(), IslandPlacement.IsBottom(_s.Position), _island.WorkAreaDips(), IslandPlacement.Horizontal(_s.Position));
         _predictWin.Saved += (h, a) =>
         {
             if (!_predictions.Guess(m, h, a, DateTime.UtcNow)) return;

@@ -270,6 +270,10 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
   adapter too and were counted twice. The speed is the average of the last second over the real time between readings, read four times a
   second while the card is open (twice for the live chip) instead of once a second through a smoothing that lagged two seconds. It is
   shown to three digits (12.3 MB/s, 3.45 KB/s) with the line speed your provider quotes next to it (98 Mbps).
+- **Right in every corner**: I checked the island in all six places (bottom and top, left, middle and right) and on the second monitor: it
+  grows away from its edge everywhere. What still assumed the bottom right was the small windows that open next to it: the quick note
+  box lined itself up with the island's right edge and the prediction picker could spill off the screen. They now sit on the island's
+  open side (above a bottom island, below a top one), lined up with its edge or its middle, and are kept inside the screen.
 - **Removed: dimming the second screen.** The veil that fell over a second screen nobody used (it was on by default) is gone, with its two
   settings. Your screens are left exactly as they are; *Keep the mouse on the game's screen* stays.
 

@@ -19,6 +19,25 @@ public static class IslandPlacement
         _ => 0
     };
 
+    /// <summary>Where a small window that belongs to the island (the quick note box, the prediction picker) goes, in the same units as the
+    /// island's own rectangle: on the island's open side (above a bottom island, below a top one; the other side when there is no room),
+    /// lined up with the island's near edge (right island: right edges, left island: left edges) or its middle, and inside the work area.
+    /// <paramref name="gap"/> is the space between them (negative: they overlap, for a window that carries its own shadow margin).</summary>
+    public static (double Left, double Top) Popup(double pillL, double pillT, double pillR, double pillB, double w, double h,
+        double workL, double workT, double workR, double workB, bool bottom, int hz, double gap, double outset = 0)
+    {
+        double left = hz < 0 ? pillL - outset : hz > 0 ? pillR - w + outset : (pillL + pillR) / 2 - w / 2;
+        double top = bottom ? pillT - h - gap : pillB + gap;
+        if (bottom && top < workT) top = pillB + gap;                       // no room above: open below
+        else if (!bottom && top + h > workB) top = pillT - h - gap;         // no room below: open above
+        if (workR > workL && workB > workT)
+        {
+            left = Math.Clamp(left, workL + 4, Math.Max(workL + 4, workR - w - 4));
+            top = Math.Clamp(top, workT + 4, Math.Max(workT + 4, workB - h - 4));
+        }
+        return (left, top);
+    }
+
     /// <summary>Top-left pixel of a <paramref name="w"/> x <paramref name="h"/> window for the position (offsets in DIPs, scaled by <paramref name="ms"/>).</summary>
     public static (int X, int Y) Place(IslandPosition p, int bL, int bT, int bR, int bB, int wL, int wT, int wR, int wB,
         int w, int h, double ms, bool dockTop, double offX, double offY)

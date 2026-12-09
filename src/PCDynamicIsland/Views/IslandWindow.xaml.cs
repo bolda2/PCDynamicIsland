@@ -2483,6 +2483,16 @@ public partial class IslandWindow : Window, IIslandPresenter
         return new Rect(a, b);
     }
 
+    /// <summary>The work area of the screen the island is on, in device-independent units (for the windows that open next to it).</summary>
+    public Rect WorkAreaDips()
+    {
+        var wa = System.Windows.Forms.Screen.FromHandle(_hwnd).WorkingArea;
+        var src = PresentationSource.FromVisual(Pill);
+        if (src?.CompositionTarget == null) return new Rect(wa.Left, wa.Top, wa.Width, wa.Height);
+        var m = src.CompositionTarget.TransformFromDevice;
+        return new Rect(m.Transform(new Point(wa.Left, wa.Top)), m.Transform(new Point(wa.Right, wa.Bottom)));
+    }
+
     /// <summary>The window keeps one fixed canvas size (see <see cref="CanvasW"/>); only the pill inside it changes shape.</summary>
     private void ApplyWindow(double w, double h) { if (_winW == CanvasW && _winH == CanvasH) return; _winW = CanvasW; _winH = CanvasH; Reposition(); }
 

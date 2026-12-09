@@ -20,7 +20,7 @@ public sealed class QuickInputWindow : Window
     /// <summary>The text typed (trimmed, never empty) when Enter is pressed.</summary>
     public event Action<string>? Submitted;
 
-    public QuickInputWindow(Rect islandScreenDips, bool islandAtBottom)
+    public QuickInputWindow(Rect islandScreenDips, bool islandAtBottom, Rect workDips = default, int horizontal = 1)
     {
         WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent;
         ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; Topmost = true; SizeToContent = SizeToContent.WidthAndHeight;
@@ -47,7 +47,7 @@ public sealed class QuickInputWindow : Window
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 0x5A, 0xC8, 0xFA)), BorderThickness = new Thickness(1),
             Padding = new Thickness(16, 10, 16, 10), Margin = new Thickness(10),
             Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 18, ShadowDepth = 0, Opacity = 0.55, Color = Colors.Black },
-            RenderTransformOrigin = new Point(0.5, islandAtBottom ? 1 : 0), RenderTransform = new ScaleTransform(0.92, 0.92), Opacity = 0
+            RenderTransformOrigin = new Point(horizontal < 0 ? 0.1 : horizontal > 0 ? 0.9 : 0.5, islandAtBottom ? 1 : 0), RenderTransform = new ScaleTransform(0.92, 0.92), Opacity = 0
         };
         Content = pill;
 
@@ -66,9 +66,10 @@ public sealed class QuickInputWindow : Window
         Deactivated += (_, _) => Dismiss();
         Loaded += (_, _) =>
         {
-            // right-align with the island and sit just above it (or below it when the island is at the top of the screen)
-            Left = Math.Max(0, islandScreenDips.Right - ActualWidth + 10);
-            Top = islandAtBottom ? islandScreenDips.Top - ActualHeight + 6 : islandScreenDips.Bottom - 6;
+            // line up with the island's own edge (or its middle) and sit on its open side: above a bottom island, below a top one
+            var r = islandScreenDips;
+            (Left, Top) = Core.IslandPlacement.Popup(r.Left, r.Top, r.Right, r.Bottom, ActualWidth, ActualHeight, workDips.Left, workDips.Top, workDips.Right, workDips.Bottom,
+                islandAtBottom, horizontal, -6, 10);
             var ease = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.35 };
             var st = (ScaleTransform)pill.RenderTransform;
             st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(260)) { EasingFunction = ease });
