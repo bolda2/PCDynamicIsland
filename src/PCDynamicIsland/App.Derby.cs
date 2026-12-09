@@ -70,6 +70,9 @@ public sealed partial class App
     /// <summary>My team's live matches (two at most): the newest plays, every 12 seconds.</summary>
     private async void CheckDanger()
     {
+        // with the fast goals on, the plays are already being read every 2 s for the goals: the danger watch looks at them every 3 s for nothing
+        double every = _s.FootballFastGoals ? 3 : 12;
+        if (_dangerTimer != null && Math.Abs(_dangerTimer.Interval.TotalSeconds - every) > 0.1) _dangerTimer.Interval = TimeSpan.FromSeconds(every);
         if (!_s.FootballEnabled || !_s.DangerAlerts || _dangerBusy || _studio) return;
         var mine = AllMatches().Where(m => m.Live && !m.HalfTime && Football.IsFollowed(m, _s.FootballTeams)).Take(2).ToList();
         if (mine.Count == 0) return;
@@ -78,7 +81,7 @@ public sealed partial class App
         {
             foreach (var m in mine)
             {
-                var plays = await _football.LatestPlaysAsync(m.LeagueId, m.Id);
+                var plays = _football.CachedPlays(m.Id) ?? await _football.LatestPlaysAsync(m.LeagueId, m.Id);
                 if (plays == null) continue;
                 bool first = !_dangerSeen.TryGetValue(m.Id, out var seen);
                 if (seen == null) seen = _dangerSeen[m.Id] = new HashSet<string>();

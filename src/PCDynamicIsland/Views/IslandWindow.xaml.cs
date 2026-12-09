@@ -1106,6 +1106,9 @@ public partial class IslandWindow : Window, IIslandPresenter
         return path;
     }
 
+    /// <summary>Presses the card's "Expand" / "Line-ups" button (the video tour opens a card the way a click would).</summary>
+    public void PressExpand() => Action2Click();
+
     /// <summary>While a video is recorded the island is drawn for the recorder only: the window itself is invisible on the screen.</summary>
     public void SetStealth(bool on) => Opacity = on ? 0 : 1;
 

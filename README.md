@@ -270,7 +270,12 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
   ESPN's own number (its goal-mouth position and height, in its words); which way the keeper went is **an estimate** (the free feed doesn't
   record it): he goes toward the side the ball went and is beaten, a ball down the middle finds him on his feet, and from the spot he picks
   a side. On the 3D pitch he is the lime disc on the goal line. The view from behind the shooter now lasts 3 seconds.
-- Previews from a terminal: `--widget goal-draw`, `goal-draw-top`, `goal-draw-mid`.
+- **Danger alerts** (a corner, a free kick in range, a penalty) reuse the plays that are already being read for the goals: they pulse the
+  island within about 3 s instead of 12.
+- **Promo tour** (for making videos): `--widget tour` plays about 60 scenes with made-up data on a copy of the island and records the
+  island itself; `tools/tour` turns the frames into a landscape video with Arabic captions and a calm soundtrack (see its README).
+  An instance started with its own `PCDI_DATA_DIR` now has its own lock and pipe, so tests and recordings run beside the installed island.
+- Previews from a terminal: `--widget goal-draw`, `goal-draw-top`, `goal-draw-mid`, `tour-test`.
 
 ## v1.28 — your games, safe links, two screens and a palm
 

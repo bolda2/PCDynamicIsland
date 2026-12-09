@@ -36,11 +36,14 @@ public sealed partial class App
     private static TeamLineup TourXI(string formation, params string[] names) =>
         new(formation, names.Select((n, i) => new LineupPlayer(n, (i == 0 ? 1 : i + 1).ToString(), i == 0 ? "GK" : i < 5 ? "D" : i < 8 ? "M" : "F")).ToList());
 
+    private static TableRow TRow(int rank, string tag, string team, int played, int pts, int gd, string id, int move = 0, bool live = false) =>
+        new(rank, tag, team, played, pts, gd, id, move, live);
+
     private async void StudioTour(string which)
     {
         if (_studio) return;
         _studio = true;
-        bool test = which == "tour-test";
+        bool test = which == "tour-test", looksOnly = which == "tour-looks", skip = false;
         string dir = Path.Combine(Path.GetTempPath(), "PCDynamicIsland-tour");
         var oldPos = _s.Position; bool oldDock = _s.DockToTop; double oldScale = _s.IslandScale;
         var oldBands = _island.BandsProvider; var oldPeak = _island.PeakProvider;
@@ -48,7 +51,11 @@ public sealed partial class App
         double t0 = 0;
         double Now() => clock.Elapsed.TotalSeconds - t0;
         async Task At(double sec) { double w = sec - Now(); if (w > 0) await Task.Delay(TimeSpan.FromSeconds(w)); }
-        void Card(IslandRequest r, bool expanded = false, double seconds = 30) => _mgr.Show(r with { Seconds = seconds }, expanded);
+        void Card(IslandRequest r, double expandAfter = -1, double seconds = 40)
+        {
+            _mgr.Show(r with { Seconds = seconds }, false);
+            if (expandAfter >= 0) After(expandAfter, () => _island.PressExpand());
+        }
         void Rest() { _mgr.Show(null, false); _island.Collapse(); }
         var marks = new List<(string Name, double At)>();
         void Mark(string name) => marks.Add((name, Now()));
@@ -68,12 +75,13 @@ public sealed partial class App
             _island.PeakProvider = () => CalmBands(Now(), 4)[0];
             var art = ReelArt();
             MediaInfo Song() => new() { HasSession = true, IsPlaying = true, Title = "Neon Nights", Artist = "Studio Session", Status = "Playing",
-                Duration = TimeSpan.FromSeconds(214), BasePosition = TimeSpan.FromSeconds(71 + Now()), SnapshotUtc = DateTime.UtcNow, Art = art, CanPlayPause = true, Key = "tour" };
+                Duration = TimeSpan.FromSeconds(214), BasePosition = TimeSpan.FromSeconds(31 + Now()), SnapshotUtc = DateTime.UtcNow, Art = art, CanPlayPause = true, Key = "tour" };
             _island.UpdateMedia(Song(), force: true);
             _island.PreviewSkin(6);
 
-            // made-up football
+            // ---- made-up football: El Clasico, late, my team scores
             var (live, fin) = ReelMatch();
+            var pre = live with { State = "pre", StatusName = "STATUS_SCHEDULED", Clock = "", HomeScore = 0, AwayScore = 0, Goals = Array.Empty<GoalInfo>(), StartUtc = DateTime.UtcNow.AddMinutes(14) };
             var goalCard = ReelGoal();
             var xiHome = TourXI("4-3-3", "Courtois", "Carvajal", "Rudiger", "Militao", "Mendy", "Valverde", "Tchouameni", "Bellingham", "Rodrygo", "Mbappe", "Vinicius");
             var xiAway = TourXI("4-2-3-1", "Ter Stegen", "Kounde", "Cubarsi", "Martinez", "Balde", "Pedri", "De Jong", "Yamal", "Olmo", "Raphinha", "Lewandowski");
@@ -84,16 +92,37 @@ public sealed partial class App
                 new MoveStep(MoveKind.Goal, 91, 53, 100, 46.2, "Kylian Mbappe"),
             };
             var move = new GoalMove(steps, 46.2, NetHeight.High, 6, "Kylian Mbappe", "Rodrygo", false, false, 24, false, 0.80, "top right corner");
+            var steps2 = new[]
+            {
+                TPass(42, 70, 58, 62, "Valverde"), TPass(58, 62, 74, 70, "Bellingham"), TPass(74, 70, 86, 58, "Rodrygo"),
+                new MoveStep(MoveKind.Goal, 86, 58, 100, 53.4, "Vinicius Junior"),
+            };
+            var move2 = new GoalMove(steps2, 53.4, NetHeight.Low, 3, "Vinicius Junior", "Rodrygo", false, false, 11, false, 0.14, "bottom left corner");
+            var kicks = new[]
+            {
+                new Kick(true, true, "Vinicius"), new Kick(false, true, "Lewandowski"), new Kick(true, true, "Bellingham"), new Kick(false, false, "Yamal"),
+                new Kick(true, true, "Rodrygo"), new Kick(false, true, "Pedri"), new Kick(true, true, "Mbappe"),
+            };
+            var pens = live with { State = "in", HomePens = 4, AwayPens = 2, Clock = "120'", Goals = Array.Empty<GoalInfo>() };
+            var table = new[]
+            {
+                TRow(1, "BAR", "Barcelona", 18, 43, 24, "83"), TRow(2, "RMA", "Real Madrid", 18, 40, 20, "86", 1, true), TRow(3, "ATM", "Atletico", 18, 38, 15, "1068"),
+                TRow(4, "ATH", "Athletic", 18, 33, 11, "93"), TRow(5, "VIL", "Villarreal", 18, 31, 9, "102"), TRow(6, "BET", "Betis", 18, 29, 4, "244"),
+                TRow(7, "RSO", "R. Sociedad", 18, 27, 3, "89"), TRow(8, "SEV", "Sevilla", 18, 25, 1, "243"),
+            };
+            var laliga = Leagues.Find("esp.1");
 
-            // the crests download once: show a card with them before the camera rolls
+            // crests download once: show cards that carry them before the camera rolls
             _mgr.Show(goalCard, false);
             await Task.Delay(2400);
+            _mgr.Show(MoreCards.Table(laliga, table, () => { }, 1), false);
+            await Task.Delay(2600);
             Rest();
-            await Task.Delay(1600);
+            await Task.Delay(1200);
 
             t0 = clock.Elapsed.TotalSeconds;
             _island.UpdateMedia(Song(), force: true);
-            var rec = new IslandRecorder((System.Windows.FrameworkElement)_island.Content, dir, test ? 40 : 260, 2.2, () => _island.PillBounds(), null,
+            var rec = new IslandRecorder((System.Windows.FrameworkElement)_island.Content, dir, test || looksOnly ? 40 : 380, 2.2, () => _island.PillBounds(), null,
                 () => { _island.RefreshProgress(); }, 30);
             var done = rec.Start();
             Logger.Info("Tour: recording");
@@ -101,26 +130,176 @@ public sealed partial class App
             double T = 0;
             async Task Scene(string name, double bars, Action show)
             {
+                if (skip) return;
                 await At(T); Mark(name); show(); T += bars * TourBar;
             }
+            string K() => ":" + DateTime.Now.Ticks;
 
+            // ---------------------------------------------------------------- the island and its music
             await Scene("rest", 1.5, Rest);
             await Scene("track", 2, () => Card(new IslandRequest(IslandKind.Track, 1, "track:tour", 12, "Neon Nights", "Studio Session")));
             await Scene("player", 3, () => _mgr.Show(null, true));
             if (!test)
             {
-                await Scene("skins", 0, () => { _mgr.Show(null, false); _island.Collapse(); });
+                if (looksOnly) skip = true;
+                await Scene("volume", 1.2, () => { for (int i = 0; i < 8; i++) { int n = i; After(0.14 * n, () => _island.Present(new IslandRequest(IslandKind.Volume, 3, "tour:vol" + n + K(), 3, "Speakers", "", 0.55 + n * 0.04))); } });
+                await Scene("split", 2.0, () =>
+                {
+                    Rest();
+                    var bug = new ScoreBugData("tour", "RMA", "BAR", "86", "83", 0xFFF5F5F5, 0xFFA50044, "2 \u2013 1", "88'", 2, 1);
+                    After(0.5, () => _island.SetScoreBug(bug, null));
+                    After(5, () => _island.SetScoreBug(bug with { Middle = "3 \u2013 1", HomeScore = 3, Status = "90'+3'", Scorer = "Kylian Mbappe 88'", ScorerHome = true }, null));
+                });
+                await Scene("split-end", 0.2, () => { _island.SetScoreBug(null, null); });
             }
-            await Scene("goal", 1.2, () => { goalCard = goalCard with { Key = "goal:tour:" + DateTime.Now.Ticks }; ForgetGoal(goalCard.Key); Card(goalCard, false, 30); });
-            await Scene("replay", 5, () => { if (_island.ShowingKey == goalCard.Key) AttachDrawing(goalCard, move); });
-            await Scene("full-time", 2, () => Card(MoreCards.WithSummary(MoreCards.WithStats(MoreCards.MatchUpdate(new MatchChange(fin, "fulltime")),
-                new[] { new MatchStat("Possession", 56, 44, true), new MatchStat("Shots", 17, 9, false), new MatchStat("On target", 8, 3, false), new MatchStat("Corners", 7, 4, false) }),
-                new StarPlayer("Kylian Mbappe", true, "2 goals, 1 assist"), null)));
+
+            // ---------------------------------------------------------------- football
+            await Scene("prematch", 2.6, () => Card(MoreCards.WithGuess(MoreCards.Prematch(pre, xiHome, xiAway), null, () => { },
+                new[] { 'W', 'W', 'D', 'W', 'W' }, new[] { 'W', 'L', 'W', 'W', 'D' }), 2.6));
+            if (!test) await Scene("kickoff", 1.4, () => Card(MoreCards.MatchUpdate(new MatchChange(live with { Clock = "1'", HomeScore = 0, AwayScore = 0, Goals = Array.Empty<GoalInfo>() }, "kickoff"))));
+            if (!test) await Scene("danger", 1.2, () =>
+            {
+                var d = new Danger("tour" + K(), DangerKind.Corner, true, "86'", 0);
+                var colour = Argb(VeinGlowPlan.GoalArgb(live.HomeArgb));
+                Card(new IslandRequest(IslandKind.Football, 2, "danger:tour" + K(), 4, DangerWatch.Title(d, live), $"{d.Minute} \u00B7 {live.ScoreLine}", Glyph: "\uE7BA", Tint: colour, Shape: IslandShape.Mini));
+                _island.PulseVeins(colour, VeinPulse.Danger, _island.ReducedOnlyForIdle);
+            });
+            await Scene("goal", 1.3, () => { goalCard = goalCard with { Key = "goal:tour" + K() }; ForgetGoal(goalCard.Key); Card(goalCard); });
+            await Scene("replay", 3.1, () => { if (_island.ShowingKey == goalCard.Key) AttachDrawing(goalCard, move); });
+            if (!test)
+            {
+                await Scene("yellow", 1.2, () => Card(MoreCards.MatchUpdate(new MatchChange(live with { Clock = "89'" }, "yellow", Card: new CardInfo("Gavi", "89'", false)))));
+                await Scene("red", 1.2, () => Card(MoreCards.MatchUpdate(new MatchChange(live with { Clock = "90'+1'" }, "red", Card: new CardInfo("Araujo", "90'+1'", false)))));
+                await Scene("var", 1.6, () => Card(MoreCards.MatchUpdate(new MatchChange(live with { Clock = "90'+2'", HomeScore = 2 }, "var", new GoalInfo("Kylian Mbappe", "90'+2'", true, false, false)))));
+                await Scene("penalty", 1.6, () => { var pen = MoreCards.Goal(live with { HomeScore = 3, Clock = "90'+3'" }, new GoalInfo("Kylian Mbappe", "90'+3'", true, false, true)); Card(pen with { Match = pen.Match! with { Tag = "mine" } }); });
+                await Scene("replay2", 2.4, () => { var c = MoreCards.Goal(live with { HomeScore = 3, AwayScore = 1, Clock = "73'" }, new GoalInfo("Vinicius Junior", "73'", true, false, false)); c = c with { Key = "goal:tour2" + K() }; Card(MoreCards.GoalReplay(c, move2)); });
+                await Scene("shootout", 2.0, () => Card(MoreCards.Shootout(pens, kicks)));
+                await Scene("shotmap", 2.2, () =>
+                {
+                    var rnd = new Random(7);
+                    var shots = new List<ShotDot>
+                    {
+                        new(true, ShotOutcome.Goal, 97.3, 49, 23, "Vinicius"), new(false, ShotOutcome.Goal, 94.6, 51, 51, "Lewandowski"),
+                        new(true, ShotOutcome.Goal, 95.9, 50.7, 88, "Mbappe"), new(true, ShotOutcome.Goal, 88.5, 50, 93, "Mbappe"),
+                    };
+                    for (int i = 0; i < 24; i++)
+                        shots.Add(new ShotDot(i % 7 < 4, i == 11 ? ShotOutcome.Woodwork : (i % 5) switch { 0 => ShotOutcome.Saved, 1 => ShotOutcome.Missed, 2 => ShotOutcome.Blocked, 3 => ShotOutcome.Missed, _ => ShotOutcome.Saved },
+                            70 + rnd.NextDouble() * 25, 22 + rnd.NextDouble() * 56, 3 + i * 3.6, ""));
+                    Card(MoreCards.ShotMap(fin, shots));
+                });
+                await Scene("table", 2.2, () => Card(MoreCards.Table(laliga, table, () => { }, 1), 1.1));
+                await Scene("derby", 1.8, () => DemoDerby());
+                await Scene("fulltime", 2.8, () => Card(MoreCards.WithSummary(MoreCards.WithStats(MoreCards.MatchUpdate(new MatchChange(fin, "fulltime")),
+                    new[] { new MatchStat("Possession", 56, 44, true), new MatchStat("Shots", 17, 9, false), new MatchStat("On target", 8, 3, false), new MatchStat("Corners", 7, 4, false) }),
+                    new StarPlayer("Kylian Mbappe", true, "2 goals, 1 assist"), null)));
+                await Scene("football-end", 0.4, Rest);
+            }
+
+            if (!test)
+            {
+                // ------------------------------------------------------------ the PC
+                await Scene("battery", 1.5, () => Card(WidgetCards.Battery(new BatterySnapshot(true, 64, true, true, null), "plugged")));
+                await Scene("battery-low", 1.1, () => Card(WidgetCards.Battery(new BatterySnapshot(true, 9, false, false, TimeSpan.FromMinutes(14)), "critical")));
+                await Scene("network", 1.6, () => Card(WidgetCards.NetSpeed(new NetworkSpeed(24.5 * 1024 * 1024, 3.2 * 1024 * 1024, true, "Home Wi-Fi", "Wi-Fi"))));
+                await Scene("hog", 2.0, () =>
+                {
+                    var hog = new HogVerdict(HogKind.App, "steam", "Steam", 8.4 * 1024 * 1024, true, "", Array.Empty<int>(), Ping: 142, Usual: 38);
+                    Card(HogCard(hog, true, false) with { OnAction1 = null });
+                });
+                await Scene("hog-paused", 1.4, () => Card(new IslandRequest(IslandKind.Summary, 3, "hogpaused:tour", 4, "Steam paused", "It carries on by itself when you quit the game", Glyph: "\uE769", Action1: "Resume", Motion: "check")));
+                await Scene("system", 1.1, () => Card(WidgetCards.SystemStats(new SystemStatsChanged(37, 61, 9UL * 1024 * 1024 * 1024 + 800_000_000, 16UL * 1024 * 1024 * 1024))));
+                await Scene("gpu", 1.1, () => Card(WidgetCards.Gpu(new GpuStatsChanged("Radeon RX 7800 XT", 58, 6UL * 1024 * 1024 * 1024, 16UL * 1024 * 1024 * 1024))));
+                await Scene("thermal", 1.6, () => Card(MoreCards.Thermal(new ThermalReading(68, 74, 41, 63, 1))));
+                await Scene("privacy", 1.3, () => Card(WidgetCards.Privacy(new PrivacyChanged(true, false, "Discord", ""))));
+                await Scene("headset", 1.6, () => Card(DeviceCards.Connected("Wireless Headset", 82, true)));
+                await Scene("brightness", 1.3, () => Card(WidgetCards.Brightness(70, "Monitor 1", false, () => { }, () => { })));
+                await Scene("control", 2.2, () =>
+                {
+                    var cs = new ControlState(0.35, false, "Speakers", 70, true, "Home", true, false, "", false);
+                    Card(new IslandRequest(IslandKind.Control, 3, "control:tour", 4, Control: cs));
+                    for (int i = 1; i <= 10; i++) { int n = i; After(0.7 + n * 0.17, () => _island.RefreshControl(cs with { Volume = 0.35 + n * 0.05 })); }
+                });
+                await Scene("pc-end", 0.3, Rest);
+
+                // ------------------------------------------------------------ your day
+                await Scene("message", 1.6, () => Card(new IslandRequest(IslandKind.Notification, 2, "n:WhatsApp|Omar|tour", 4, "Omar", "\u062C\u0627\u064A \u0627\u0644\u0645\u0627\u062A\u0634 \u0627\u0644\u0646\u0647\u0627\u0631\u062F\u0647",
+                    Glyph: "", Tint: Color.FromRgb(0x30, 0xD1, 0x58), Motion: "slide")));
+                await Scene("clipboard", 1.6, () => Card(WidgetCards.Clipboard("https://github.com/bolda2/PCDynamicIsland", () => { })));
+                await Scene("calendar", 2.2, () =>
+                {
+                    var n = DateTime.Now;
+                    Card(MoreCards.Calendar(new[]
+                    {
+                        new CalOccurrence("Design review", "Room 4", n.AddMinutes(12), n.AddMinutes(57), "https://meet.example.com/abc"),
+                        new CalOccurrence("Lunch with Sara", "Cafe", n.AddHours(3), n.AddHours(4), ""),
+                        new CalOccurrence("Football with the guys", "Pitch 2", n.AddHours(7), n.AddHours(8.5), ""),
+                    }, n, true, true, "", () => { }, () => { }), 1.4);
+                });
+                await Scene("focus", 1.6, () => Card(FocusCard(new FocusSnapshot(FocusPhase.Work, FocusRun.Running, TimeSpan.FromMinutes(17) + TimeSpan.FromSeconds(42), TimeSpan.FromMinutes(25), 2))));
+                await Scene("garden", 2.2, () => DemoGarden());
+                await Scene("timer", 1.4, () =>
+                {
+                    var tm = new QuickTimerState(); tm.Start(TimeSpan.FromMinutes(10), DateTime.UtcNow);
+                    Card(MoreCards.Timer(tm, DateTime.UtcNow, () => { }, () => { }, () => { }, () => { }));
+                });
+                await Scene("shelf", 1.6, () => Card(MoreCards.Shelf(new[] { @"C:\Work\Proposal.pdf", @"C:\Work\Logo.png", @"C:\Work\Notes.txt" }, false, () => { }, () => { })));
+                await Scene("history", 1.8, () =>
+                {
+                    var n = DateTime.Now;
+                    Card(WidgetCards.History(new[]
+                    {
+                        new HistoryItem(n.AddMinutes(-3), "Omar", "\u062C\u0627\u064A \u0627\u0644\u0645\u0627\u062A\u0634 \u0627\u0644\u0646\u0647\u0627\u0631\u062F\u0647", "WhatsApp"),
+                        new HistoryItem(n.AddMinutes(-18), "Meeting soon", "Design review in 12 min", "calendar"),
+                        new HistoryItem(n.AddMinutes(-42), "Download finished", "Setup.exe", "downloads"),
+                        new HistoryItem(n.AddHours(-2), "Battery low", "9% - plug in your charger", "battery"),
+                    }, 12, () => { }), 1.2);
+                });
+                await Scene("weather", 2.0, () => Card(WidgetCards.Weather(new WeatherSnapshot(24, "Clear", "\u2600", "Cairo", DateTime.UtcNow, true, 0), "", false, true)));
+                await Scene("weather-rain", 2.0, () => Card(WidgetCards.Weather(new WeatherSnapshot(17, "Light rain", "\uD83C\uDF27", "Cairo", DateTime.UtcNow.AddMinutes(1), true, 61), "", false, true)));
+                await Scene("day-end", 0.3, Rest);
+
+                // ------------------------------------------------------------ smart and safe
+                await Scene("link", 2.4, () => DemoLink("link-demo"));
+                await Scene("link-ok", 1.4, () => { if (LinkCheck.Check("https://github.com/bolda2/PCDynamicIsland") is { } fine) Card(LinkCard(fine, "Discord")); });
+                await Scene("claude", 1.6, () => DemoClaude(false));
+                await Scene("claude-wait", 1.4, () => DemoClaude(true));
+                await Scene("summary", 2.2, () =>
+                {
+                    var d = new DaySummary(DateTime.Today, new[] { new AppUsage("code", "Visual Studio Code", 142, 0xFF4FA8FF), new AppUsage("chrome", "Chrome", 96, 0xFFF5C451), new AppUsage("discord", "Discord", 38, 0xFF7A83FF) },
+                        312, 4, 100, "A long coding day, with four focus sessions");
+                    Card(SummaryCard(d));
+                });
+                await Scene("cannon", 2.8, () =>
+                {
+                    var (fajr, maghrib) = PrayerTimes.For(DateTime.Today, 30.0444, 31.2357);          // Cairo's public coordinates
+                    FireCannon(fajr.ToLocalTime(), maghrib.ToLocalTime(), "\u0627\u0644\u0642\u0627\u0647\u0631\u0629");
+                });
+                await Scene("smart-end", 0.4, Rest);
+
+                // ------------------------------------------------------------ small things
+                await Scene("compact", 2.0, () =>
+                {
+                    Rest();
+                    _island.SetScoreBug(ScoreBugData.ForScore(live with { Clock = "67'" }, TimeSpan.Zero), null);
+                    SetBubble(new LiveActivity("tour-match", "RMA 2-1 BAR", -1, 0xFFF5F5F5, FootballMatch.LogoUrl("86"), true, IslandKind.Football, "\u26BD"));
+                    _island.SetPrivacy(true, true, "Discord", "Camera");
+                });
+                await Scene("compact-end", 0.1, () => { _island.SetScoreBug(null, null); SetBubble(null); _island.SetPrivacy(false, false, "", ""); Rest(); });
+                await Scene("jelly", 1.2, () => _island.PlayJelly());
+                await Scene("rainbow", 1.2, () => _island.PlayRainbow());
+                await Scene("galaxy", 1.4, () => _island.PreviewGalaxy());
+                await Scene("ball", 1.2, () => _island.PreviewMorph(MorphShape.Ball));
+                await Scene("bell", 1.2, () => _island.PreviewMorph(MorphShape.Bell));
+                await Scene("discord", 1.2, () => Card(DemoVoice(2)));
+                await Scene("crash", 1.2, () => DemoCrash());
+                await Scene("update", 1.0, () => Card(WidgetCards.Update("1.7.48", new UpdateStatusChanged(true, "v1.7.49", "Faster goals and the keeper in the replay", "", ""), "", () => { }, () => { }, () => { })));
+                await Scene("details-end", 0.3, Rest);
+            }
             await Scene("end", 2, Rest);
             await At(T);
             int frames = await done;
             await File.WriteAllLinesAsync(Path.Combine(dir, "scenes.csv"), marks.Select(m => FormattableString.Invariant($"{m.Name},{m.At:0.000}")));
-            Logger.Info($"Tour: done, {frames} frames, {marks.Count} scenes");
+            Logger.Info($"Tour: done, {frames} frames, {marks.Count} scenes, {T:0.0} s");
         }
         catch (Exception ex) { Logger.Error("Tour failed", ex); }
         finally
