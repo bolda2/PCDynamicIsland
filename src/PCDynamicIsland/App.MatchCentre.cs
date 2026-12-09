@@ -22,6 +22,7 @@ public sealed partial class App
     private void OpenActivity(LiveActivity a)
     {
         if (a.Id == "download") { OpenDownloadsFolder(); return; }
+        if (a.Id == "iftar") { ShowIftar(false); return; }
         FootballMatch? m = a.Id == "match" ? _tickerMatch
             : a.Id.StartsWith("match:", StringComparison.Ordinal) ? AllMatches().FirstOrDefault(x => x.Id == a.Id[6..]) : null;
         if (m is { Live: true } && _s.FootballEnabled) { ShowMatchCentre(m); return; }

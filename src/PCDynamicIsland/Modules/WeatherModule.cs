@@ -185,6 +185,14 @@ public sealed class WeatherModule : IIslandModule
         }
     }
 
+    /// <summary>The place the weather uses; null while the weather is off (nothing is looked up then) or when it can't be found.</summary>
+    public async Task<(double Lat, double Lon, string Place)?> PlaceAsync()
+    {
+        if (!_ctx.Settings.WeatherWidget) return null;
+        try { return await ResolveAsync(_ctx.Settings.WeatherLocation.Trim()); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException) { return null; }
+    }
+
     private async Task<(double Lat, double Lon, string Place)?> ResolveAsync(string city)
     {
         string key = city.Length > 0 ? city : "@auto";

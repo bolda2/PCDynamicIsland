@@ -134,6 +134,11 @@ public partial class IslandWindow : Window, IIslandPresenter
     public event Action? FileDragEnter;
     /// <summary>Files were dropped on the island.</summary>
     public event Action<string[]>? FilesDropped;
+    /// <summary>A web link is being dragged over the island, or was dropped on it.</summary>
+    public event Action? LinkDragEnter;
+    public event Action<string>? LinkDropped;
+    /// <summary>A right click anywhere on the island.</summary>
+    public event Action? RightClicked;
     /// <summary>Data to drag out of the widget tile (shelf card); null = nothing to drag.</summary>
     public Func<IslandKind, DataObject?>? DragOutProvider { get; set; }
     /// <summary>Raised when the widget card on screen changes (null = no widget). Modules sample on demand from this.</summary>
@@ -150,6 +155,10 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// <summary>Ctrl+Alt+Q: ask your PC. Ctrl+Alt+S: sum up the article.</summary>
     public event Action? AskHotkey;
     public event Action? SummarizeHotkey;
+    public event Action? MouseLockHotkey;
+    public event Action? GameWheelHotkey;
+    public event Action? MemoryHotkey;
+    public event Action? LinkBoxHotkey;
 
     public Func<float>? PeakProvider { get; set; }
     /// <summary>Real frequency bands of the sound playing (bass .. treble), or null when not available.</summary>
@@ -266,9 +275,11 @@ public partial class IslandWindow : Window, IIslandPresenter
         Pill.Drop += (_, e) =>
         {
             e.Handled = true;
-            if (_dragOut || !_s.ShelfEnabled) return;
-            if (e.Data.GetData(DataFormats.FileDrop) is string[] f && f.Length > 0) FilesDropped?.Invoke(f);
+            if (_dragOut) return;
+            if (e.Data.GetData(DataFormats.FileDrop) is string[] f && f.Length > 0) { if (_s.ShelfEnabled) FilesDropped?.Invoke(f); }
+            else if (_s.LinkCheck && DraggedLink(e.Data) is { } link) LinkDropped?.Invoke(link);
         };
+        Pill.MouseRightButtonUp += (_, e) => { e.Handled = true; RightClicked?.Invoke(); };
         WidgetTile.PreviewMouseLeftButtonDown += (_, e) => { _tileDown = e.GetPosition(this); _tileArmed = true; };
         WidgetTile.PreviewMouseMove += (_, e) =>
         {
@@ -517,10 +528,21 @@ public partial class IslandWindow : Window, IIslandPresenter
 
     private void OnDragOverPill(object sender, DragEventArgs e)
     {
-        bool ok = !_dragOut && _s.ShelfEnabled && e.Data.GetDataPresent(DataFormats.FileDrop);
-        e.Effects = ok ? DragDropEffects.Copy : DragDropEffects.None;
+        bool files = !_dragOut && _s.ShelfEnabled && e.Data.GetDataPresent(DataFormats.FileDrop);
+        bool link = !_dragOut && !files && _s.LinkCheck && !e.Data.GetDataPresent(DataFormats.FileDrop) && DraggedLink(e.Data) != null;
+        // browsers offer a dragged link as "link" only: answer with something they allow, or the cursor says no
+        e.Effects = !files && !link ? DragDropEffects.None
+            : (e.AllowedEffects & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy : (e.AllowedEffects & DragDropEffects.Link) != 0 ? DragDropEffects.Link : e.AllowedEffects;
         e.Handled = true;
-        if (ok && e.RoutedEvent == DragEnterEvent) FileDragEnter?.Invoke();
+        if (e.RoutedEvent != DragEnterEvent) return;
+        if (files) FileDragEnter?.Invoke();
+        else if (link) LinkDragEnter?.Invoke();
+    }
+
+    private static string? DraggedLink(IDataObject data)
+    {
+        try { return data.GetData(DataFormats.UnicodeText) is string { Length: < 2000 } text ? LinkCheck.FirstLink(text) : null; }
+        catch (Exception ex) { Logger.Info("Dragged text: " + ex.GetType().Name); return null; }
     }
 
     // ------------------------------------------------------------------ looks
@@ -648,6 +670,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         NativeMethods.SetClickThrough(_hwnd, _s.ClickThrough);
         HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc);
         RegisterHotkeys();
+        SetUpPeek();
         Reposition();
     }
 
@@ -667,6 +690,10 @@ public partial class IslandWindow : Window, IIslandPresenter
                 case 7: LayoutFixHotkey?.Invoke(); break;
                 case 8: AskHotkey?.Invoke(); break;
                 case 9: SummarizeHotkey?.Invoke(); break;
+                case 10: MouseLockHotkey?.Invoke(); break;
+                case 11: GameWheelHotkey?.Invoke(); break;
+                case 12: MemoryHotkey?.Invoke(); break;
+                case 13: LinkBoxHotkey?.Invoke(); break;
             }
         }
         return IntPtr.Zero;
@@ -675,7 +702,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void RegisterHotkeys()
     {
         if (_hwnd == IntPtr.Zero) return;
-        for (int i = 1; i <= 9; i++) NativeMethods.UnregisterHotKey(_hwnd, i);
+        for (int i = 1; i <= 13; i++) NativeMethods.UnregisterHotKey(_hwnd, i);
         uint mods = NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT | NativeMethods.MOD_NOREPEAT;
         if (_s.MediaHotkeys)
         {
@@ -694,11 +721,15 @@ public partial class IslandWindow : Window, IIslandPresenter
         if (_s.LayoutFixHotkey && !NativeMethods.RegisterHotKey(_hwnd, 7, mods, 0x4B)) Logger.Info("Hotkey Ctrl+Alt+K unavailable");
         if (_s.AskHotkey && !NativeMethods.RegisterHotKey(_hwnd, 8, mods, 0x51)) Logger.Info("Hotkey Ctrl+Alt+Q unavailable");
         if (_s.SummarizeHotkey && !NativeMethods.RegisterHotKey(_hwnd, 9, mods, 0x53)) Logger.Info("Hotkey Ctrl+Alt+S unavailable");
+        if (_s.MouseLock && !NativeMethods.RegisterHotKey(_hwnd, 10, mods, 0x4C)) Logger.Info("Hotkey Ctrl+Alt+L unavailable");
+        if (_s.GameWheelHotkey && !NativeMethods.RegisterHotKey(_hwnd, 11, mods, 0x47)) Logger.Info("Hotkey Ctrl+Alt+G unavailable");
+        if (_s.DeviceMemory && !NativeMethods.RegisterHotKey(_hwnd, 12, mods, 0x4D)) Logger.Info("Hotkey Ctrl+Alt+M unavailable");
+        if (_s.LinkCheck && !NativeMethods.RegisterHotKey(_hwnd, 13, mods, 0x55)) Logger.Info("Hotkey Ctrl+Alt+U unavailable");
     }
 
     protected override void OnClosed(EventArgs e)
     {
-        if (_hwnd != IntPtr.Zero) for (int i = 1; i <= 9; i++) NativeMethods.UnregisterHotKey(_hwnd, i);
+        if (_hwnd != IntPtr.Zero) for (int i = 1; i <= 13; i++) NativeMethods.UnregisterHotKey(_hwnd, i);
         _progressTimer.Stop(); _vizTimer.Stop(); _styleTimer.Stop();
         if (_vizOnFrame) { _vizOnFrame = false; CompositionTarget.Rendering -= VizFrame; }
         StopSpring(); _wayTimer.Stop();
@@ -788,10 +819,12 @@ public partial class IslandWindow : Window, IIslandPresenter
     public void ApplySettings()
     {
         string look = LookKey();
-        string keys = string.Join("|", _s.MediaHotkeys, _s.FocusTimer, _s.FocusHotkey, _s.QuickInput, _s.GameCenter, _s.NetHogAlerts, _s.LayoutFixHotkey, _s.AskHotkey, _s.SummarizeHotkey);
+        string keys = string.Join("|", _s.MediaHotkeys, _s.FocusTimer, _s.FocusHotkey, _s.QuickInput, _s.GameCenter, _s.NetHogAlerts, _s.LayoutFixHotkey, _s.AskHotkey, _s.SummarizeHotkey, _s.MouseLock, _s.GameWheelHotkey, _s.DeviceMemory, _s.LinkCheck);
         string place = string.Join("|", _s.MonitorIndex, _s.OffsetX, _s.OffsetY, _s.AlwaysOnTop, _s.IslandScale, _s.Position, _s.DockToTop);
         string media = string.Join("|", _s.ShowArtwork, _s.ShowVisualizer, _s.LyricsEnabled, _s.SpectrumVisualizer, _s.CalmLook, _s.IslandSkinMode, _s.SettingsTheme, _s.CoverLook, _s.WarmLook);
         if (keys != _appliedHotkeys) { _appliedHotkeys = keys; RegisterHotkeys(); }
+        if ((GamesRow.Visibility == Visibility.Visible) != GamesStripOn) BuildGamesRow();
+        SetUpPeek();
         if (place != _appliedPlace) { _appliedPlace = place; Reposition(); }
         if (look == _appliedLook && media == _appliedMedia) return;
         bool mediaChanged = media != _appliedMedia;
@@ -819,7 +852,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         ApplySkin();
         CheckGalaxy();
         _idleOpacityKey = double.NaN;
-        NativeMethods.SetClickThrough(_hwnd, _s.ClickThrough);
+        NativeMethods.SetClickThrough(_hwnd, _s.ClickThrough && !_peek.Open);
         ApplyAccent();
         if (mediaChanged) UpdateMedia(_info, force: true); else UpdateIdleVisibility();
     }
@@ -1648,7 +1681,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void SetMakeWay(bool on)
     {
         _makingWay = on;
-        NativeMethods.SetClickThrough(_hwnd, on || _s.ClickThrough);
+        NativeMethods.SetClickThrough(_hwnd, on || (_s.ClickThrough && !_peek.Open));
         if (on) Pill.BeginAnimation(OpacityProperty, new DoubleAnimation(0.12, TimeSpan.FromMilliseconds(160)));
         else { _idleOpacityKey = double.NaN; UpdateIdleVisibility(); }
         // the second island and the match clock step aside and come back with the pill
@@ -1971,7 +2004,7 @@ public partial class IslandWindow : Window, IIslandPresenter
 
     private Size BasePillSize(IslandMode m) => m switch
     {
-        IslandMode.Media => new Size(420, 148),
+        IslandMode.Media => new Size(420, OpenMediaHeight),
         IslandMode.Volume => new Size(300, 76),
         IslandMode.Notice => new Size(360, 76),
         IslandMode.Widget => new Size(_widgetW, _widgetH),
@@ -2044,6 +2077,8 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void UpdateWidget(IslandRequest r)
     {
         _widgetReq = r; _widgetKind = r.Kind;
+        if (r.Garden != null || r.Link != null) { UpdateArt(r); return; }
+        ArtHost.Visibility = Visibility.Collapsed; ArtHost.Content = null;
         if (r.Check != null) { UpdateCheck(r); return; }
         CheckHost.Visibility = Visibility.Collapsed; CheckHost.Content = null;
         if (r.Voice != null || r.Summary != null) { UpdateActivity(r); return; }
@@ -2109,7 +2144,11 @@ public partial class IslandWindow : Window, IIslandPresenter
         RainMapView.Map = r.Rain;
         RainMapView.Visibility = r.Rain != null ? Visibility.Visible : Visibility.Collapsed;
         if (r.Rain != null) { h += 160; _widgetW = Math.Max(_widgetW, 420); WidgetPanel.Width = _widgetW; }
-        _widgetH = Math.Min(h, r.Rain != null ? 420 : r.Tall ? 340 : 250);
+        // the iftar cannon sits under the text the same way
+        CannonArt.Show = r.Cannon;
+        CannonArt.Visibility = r.Cannon != null ? Visibility.Visible : Visibility.Collapsed;
+        if (r.Cannon != null) { h += 114; _widgetW = Math.Max(_widgetW, 380); WidgetPanel.Width = _widgetW; }
+        _widgetH = Math.Min(h, r.Rain != null || r.Cannon != null ? 420 : r.Tall ? 340 : 250);
         WidgetPanel.Height = _widgetH;
     }
 
@@ -2166,12 +2205,32 @@ public partial class IslandWindow : Window, IIslandPresenter
         Board.Set(null, false, true); Board.Visibility = Visibility.Collapsed; MatchBtns.Visibility = Visibility.Collapsed; WidgetContent.Visibility = Visibility.Collapsed;
         CardFxBack.Set(null, true); TileFx.Set(null, true); CardGlow.Fill = null;
         RainMapView.Map = null; RainMapView.Visibility = Visibility.Collapsed;
+        CannonArt.Show = null;
         var view = new CheckupView(r.Check!, OpenFix, r.Action1, r.OnAction1 == null ? null : Action1Click, entrance: !_effectsReduced);
         CheckHost.Content = view;
         CheckHost.Visibility = Visibility.Visible;
         _widgetW = 470; WidgetPanel.Width = _widgetW;
         view.Measure(new Size(_widgetW - 28, double.PositiveInfinity));
         _widgetH = Math.Min(360, Math.Ceiling(view.DesiredSize.Height) + 24); WidgetPanel.Height = _widgetH;
+    }
+
+    /// <summary>A card drawn whole by its own view (the focus garden, the link check), with its own buttons.</summary>
+    private void UpdateArt(IslandRequest r)
+    {
+        ActBoard.SetVoice(null, true); ActBoard.Visibility = Visibility.Collapsed;
+        Board.Set(null, false, true); Board.Visibility = Visibility.Collapsed; MatchBtns.Visibility = Visibility.Collapsed; WidgetContent.Visibility = Visibility.Collapsed;
+        CheckHost.Visibility = Visibility.Collapsed; CheckHost.Content = null;
+        CardFxBack.Set(null, true); TileFx.Set(null, true); CardGlow.Fill = null;
+        RainMapView.Map = null; RainMapView.Visibility = Visibility.Collapsed; CannonArt.Show = null;
+        if (r.Tint is { } tint) { _topColor = tint; UpdateTopBar(); }        // an answer can change the card's colour while it is up
+        FrameworkElement view = r.Garden != null
+            ? new GardenCardView(r.Garden, r.Title, r.Action1, Action1Click, animate: !_effectsReduced)
+            : new LinkCardView(r.Link!, r.Action1, r.OnAction1 == null ? null : Action1Click, r.Action2, Action2Click);
+        ArtHost.Content = view;
+        ArtHost.Visibility = Visibility.Visible;
+        _widgetW = 440; WidgetPanel.Width = _widgetW;
+        view.Measure(new Size(_widgetW, double.PositiveInfinity));
+        _widgetH = Math.Ceiling(view.DesiredSize.Height); WidgetPanel.Height = _widgetH;
     }
 
     private static void OpenFix(string what)

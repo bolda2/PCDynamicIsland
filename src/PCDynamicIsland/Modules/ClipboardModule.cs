@@ -41,7 +41,7 @@ public sealed class ClipboardModule : IIslandModule
 
     private void Apply()
     {
-        bool want = _ctx.Settings.ClipboardPreview || _ctx.Settings.SmartClipboard;
+        bool want = _ctx.Settings.ClipboardPreview || _ctx.Settings.SmartClipboard || _ctx.Settings.LinkCheck;
         if (want && _src == null) Attach();
         else if (!want && _src != null) Detach();
     }
@@ -92,7 +92,7 @@ public sealed class ClipboardModule : IIslandModule
 
     private void Read()
     {
-        if (DateTime.UtcNow < _ignoreUntil || !(_ctx.Settings.ClipboardPreview || _ctx.Settings.SmartClipboard)) return;   // our own "copy again" write
+        if (DateTime.UtcNow < _ignoreUntil || !(_ctx.Settings.ClipboardPreview || _ctx.Settings.SmartClipboard || _ctx.Settings.LinkCheck)) return;   // our own "copy again" write
         try
         {
             if (Clipboard.ContainsData("ExcludeClipboardContentFromMonitorProcessing") || FlagIsZero("CanIncludeInClipboardHistory")) return;

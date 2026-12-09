@@ -59,6 +59,10 @@ public sealed class SettingsWindow : Window
     public static Func<string>? SpotifyStatus;
     public static Action? SpotifyDisconnect;
     public static Action? TestLights;
+    public static Func<string>? ClaudeStatus;
+    public static Func<string>? ClaudeConnect;
+    public static Func<string>? ClaudeDisconnect;
+    public static Action? ForgetMemory;
 
     public SettingsWindow(AppSettings s, EventBus bus)
     {
@@ -619,7 +623,7 @@ public sealed class SettingsWindow : Window
         Group("Mouse");
         Toggle("Expand when hovering", () => _s.HoverExpand, v => _s.HoverExpand = v);
         Slider("Hover delay before expanding", 0, 1000, 50, () => _s.HoverDelayMs, v => _s.HoverDelayMs = (int)Math.Round(v), "{0:0} ms");
-        Toggle("Click-through (the island ignores the mouse; hotkeys and the command line still work)", () => _s.ClickThrough, v => _s.ClickThrough = v);
+        Toggle("Click-through (the mouse goes through the island; rest it there for a moment to open the island and click it)", () => _s.ClickThrough, v => _s.ClickThrough = v);
         Group("Visibility");
         Toggle("Always on top", () => _s.AlwaysOnTop, v => _s.AlwaysOnTop = v);
         Toggle("Hide while nothing is playing (notifications still appear)", () => _s.HideWhenIdle, v => _s.HideWhenIdle = v);
@@ -839,6 +843,29 @@ public sealed class SettingsWindow : Window
         Toggle("Quick note / reminder box (Ctrl+Alt+N: \"10m stretch\", \"18:30 call mum\" or just a note)", () => _s.QuickInput, v => _s.QuickInput = v);
         Toggle("Fix the keyboard language (select text typed on the wrong layout, press Ctrl+Alt+K: \"hgsghl\" becomes \"السلام\" and the other way round; Arabic digits become 0-9)", () => _s.LayoutFixHotkey, v => _s.LayoutFixHotkey = v);
         Toggle("Free games on Epic (a card when the week's free games change)", () => _s.EpicFreeGames, v => _s.EpicFreeGames = v);
+        Group("Two screens and games");
+        Toggle("Keep the mouse on the game's screen (a game that fills its screen holds the mouse there; Ctrl+Alt+L lets go and takes it back)", () => _s.MouseLock, v => _s.MouseLock = v);
+        Toggle("Dim the second screen nobody uses (no mouse, no typing and nothing moving on it; it wakes as soon as the mouse arrives)", () => _s.ScreenSleep, v => _s.ScreenSleep = v);
+        Slider("Dim it after", 1, 30, 1, () => _s.ScreenSleepMinutes, v => _s.ScreenSleepMinutes = (int)Math.Round(v), "{0:0} min");
+        Toggle("My games in the island (open it and your installed games are in a row under the player; one click starts one)", () => _s.GamesInIsland, v => _s.GamesInIsland = v);
+        Toggle("Game wheel on Ctrl+Alt+G (your Steam, Epic, Riot, EA and Ubisoft games on a wheel; a click starts one)", () => _s.GameWheelHotkey, v => _s.GameWheelHotkey = v);
+        Group("Safety and memory");
+        Toggle("Warn about fake links (a copied or received link that imitates a known site, hides its address or is shortened; right-click the island, drag a link onto it or press Ctrl+Alt+U to check any link; with clipboard preview on, a copied link is answered by itself)", () => _s.LinkCheck, v => _s.LinkCheck = v);
+        Toggle("Also ask Cloudflare (its free security DNS knows phishing and virus sites; only the site's name is sent, never the full link; no account needed)", () => _s.LinkCheckCloudflare, v => _s.LinkCheckCloudflare = v);
+        Toggle("Your PC's memory (messages the island showed, links you copied and downloads, for 30 days, encrypted on this PC; ask with Ctrl+Alt+M)", () => _s.DeviceMemory, v => _s.DeviceMemory = v);
+        Button("Forget everything in the memory", () => ForgetMemory?.Invoke(), false);
+        Group("Claude Code");
+        var claude = new TextBlock { Text = ClaudeStatus?.Invoke() ?? "", Foreground = Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap, FlowDirection = FlowDirection.RightToLeft, HorizontalAlignment = HorizontalAlignment.Left };
+        Note("Get a card when Claude Code finishes or waits for you while you're doing something else. Connect adds two hooks (Stop and Notification) to your Claude Code settings file; they only tell the island, and a copy of the file as it was is kept beside it.");
+        Raw(claude, "claude code status");
+        Button("Connect Claude Code", () => claude.Text = ClaudeConnect?.Invoke() ?? "", false);
+        Button("Disconnect Claude Code", () => claude.Text = ClaudeDisconnect?.Invoke() ?? "", false);
+        Group("More");
+        Toggle("Tell me when someone downloads this app (checks the GitHub release counts every 3 hours; for whoever publishes it)", () => _s.DownloadCounter, v => _s.DownloadCounter = v);
+        Toggle("Iftar cannon in Ramadan (countdown in the island, the cannon at maghrib, a suhoor reminder; times for your weather city, else Cairo)", () => _s.RamadanCannon, v => _s.RamadanCannon = v);
+        Slider("Ramadan starts, against the calculated calendar", -1, 1, 1, () => _s.RamadanDayShift, v => _s.RamadanDayShift = (int)Math.Round(v), "{0:+0;-0;0} day");
+        Toggle("Focus garden (a palm grows with every finished focus session)", () => _s.FocusGarden, v => _s.FocusGarden = v);
+        Toggle("Open the match room by itself (two or more live matches and a free second screen)", () => _s.MatchRoomAuto, v => _s.MatchRoomAuto = v);
         Toggle("Focus guard (one gentle nudge when a chat or game app opens during a focus session)", () => _s.FocusGuardEnabled, v => _s.FocusGuardEnabled = v);
         Toggle("Evening recap (time per app and focus sessions; counted only on this PC)", () => _s.UsageSummary, v => _s.UsageSummary = v);
         Slider("Recap time", 17, 23, 1, () => _s.SummaryHour, v => _s.SummaryHour = (int)Math.Round(v), "{0:00}:00");

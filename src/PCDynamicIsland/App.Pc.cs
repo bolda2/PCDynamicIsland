@@ -45,6 +45,8 @@ public sealed partial class App
     private async Task<PcAnswer> AnswerAsync(string question)
     {
         var q = AskPc.Understand(question);
+        // "where's the link from yesterday" is about the memory, whatever other words it has in it
+        if (MemorySearch.IsMemoryQuestion(question) && q is not (PcQuestion.Summarize or PcQuestion.Report) && MemoryAnswer(question, false) is { } remembered) return remembered;
         switch (q)
         {
             case PcQuestion.Crash: return await CrashAnswerAsync();
@@ -55,6 +57,7 @@ public sealed partial class App
         }
         var snap = await PcProbe.ReadAsync(_thermal.Latest);
         if (q != PcQuestion.Unknown) return AskPc.Answer(q, snap);
+        if (MemoryAnswer(question, true) is { } found) return found;
         // not one of the questions it knows: the model on this PC answers from the same readings (never while a game runs)
         if (_s.LocalAiAnswers && LocalAi.Available && _games.Current == null)
         {

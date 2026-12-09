@@ -21,7 +21,9 @@ public sealed record IslandRequest(
     bool EmojiGlyph = false, Color? Tint = null, string IconKey = "", SpeedPair? Speeds = null, FxSpec? Fx = null, MatchView? Match = null, VoiceRoom? Voice = null, DaySummary? Summary = null,
     IslandShape Shape = IslandShape.Auto, string Motion = "", ControlState? Control = null, RainMap? Rain = null,
     bool Tall = false, bool Rtl = false,           // Tall: the whole body shows (a summary); Rtl: it reads right to left
-    CheckCard? Check = null);                        // a card of check-up rows (the weekly doctor, why a game crashed)
+    CheckCard? Check = null,                         // a card of check-up rows (the weekly doctor, why a game crashed)
+    Views.CannonShow? Cannon = null,                 // the iftar cannon, drawn under the text
+    GardenData? Garden = null, LinkShow? Link = null);   // the focus garden and the link check: cards drawn whole
 
 /// <summary>Morphing UI: a card (default), a circle (a level with a ring: volume, brightness) or a small card (a short glance).</summary>
 public enum IslandShape { Auto, Circle, Mini }

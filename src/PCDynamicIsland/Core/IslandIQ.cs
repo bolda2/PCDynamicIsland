@@ -19,7 +19,7 @@ public static class Awareness
         "valorant-win64-shipping", "valorant", "cs2", "csgo", "dota2", "leagueoflegends", "league of legends", "fortnitec lient-win64-shipping",
         "fortniteclient-win64-shipping", "r5apex", "r5apex_dx12", "eldenring", "gta5", "gtav", "rdr2", "minecraft", "javaw", "overwatch",
         "rocketleague", "fc25", "fc26", "fifa23", "efootball", "cod", "modernwarfare", "blackops6", "destiny2", "pubg", "tslgame", "rainbowsix",
-        "eafc25", "eafc26", "marvelrivals", "thefinals", "deadlock", "cyberpunk2077", "witcher3", "baldursgate3", "bg3", "palworld-win64-shipping",
+        "eafc25", "eafc26", "fc27", "eafc27", "marvelrivals", "thefinals", "deadlock", "cyberpunk2077", "witcher3", "baldursgate3", "bg3", "palworld-win64-shipping",
     };
     private static readonly HashSet<string> Watch = new(StringComparer.OrdinalIgnoreCase)
     {

@@ -53,7 +53,7 @@ public static class GameCenter
     {
         "valorant-win64-shipping" or "valorant" => "VALORANT",
         "cs2" => "Counter-Strike 2",
-        "fc25" or "fc26" or "eafc25" or "eafc26" => "EA SPORTS FC",
+        "fc25" or "fc26" or "fc27" or "eafc25" or "eafc26" or "eafc27" => "EA SPORTS FC",
         "r5apex" or "r5apex_dx12" => "Apex Legends",
         "fortniteclient-win64-shipping" => "Fortnite",
         "leagueoflegends" or "league of legends" => "League of Legends",

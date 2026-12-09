@@ -9,6 +9,13 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        // Claude Code hooks (Stop / Notification): tell the running island. Prints nothing and always succeeds, whatever happens,
+        // so Claude Code is never slowed or changed by it.
+        if (args.Length >= 1 && args[0].Equals(ClaudeHooks.Argument, StringComparison.OrdinalIgnoreCase))
+        {
+            try { ForwardClaudeHook(); } catch { }
+            return 0;
+        }
         // CLI: PCDynamicIsland.exe --notify "Title" "Message"  (posts to the running instance)
         // CLI: PCDynamicIsland.exe --remind 10m "stretch"  /  --remind 14:30 stand-up
         if (args.Length >= 2 && args[0].Equals("--remind", StringComparison.OrdinalIgnoreCase))
@@ -38,5 +45,21 @@ internal static class Program
         var app = new App();
         app.Run();
         return 0;
+    }
+
+    private static void ForwardClaudeHook()
+    {
+        string json;
+        using (var input = new System.IO.StreamReader(Console.OpenStandardInput(), System.Text.Encoding.UTF8))
+        {
+            var read = input.ReadToEndAsync();
+            if (!read.Wait(3000)) return;
+            json = read.Result;
+        }
+        if (ClaudeHooks.Parse(json) is { } n && Mutex.TryOpenExisting(@"Local\PCDynamicIsland.Singleton", out var running))
+        {
+            running.Dispose();
+            ControlPipe.Send("CLAUDE", n.Event, n.Kind, n.Project, n.Session, n.Message);
+        }
     }
 }

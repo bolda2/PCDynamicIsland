@@ -22,7 +22,10 @@ public sealed record PcSnapshot(
 }
 
 /// <summary>An answer: a headline, lines under it, and buttons that open the right Windows page (label, what to open).</summary>
-public sealed record PcAnswer(string Title, IReadOnlyList<string> Lines, IReadOnlyList<(string Label, string Open)> Actions, CheckCard? Card = null);
+public sealed record PcAnswer(string Title, IReadOnlyList<string> Lines, IReadOnlyList<(string Label, string Open)> Actions, CheckCard? Card = null, IReadOnlyList<MemoryHit>? Hits = null);
+
+/// <summary>One thing found in the memory: a title, when and from where, what Open opens (a link or a file, "" = nothing) and what Copy copies.</summary>
+public sealed record MemoryHit(string Title, string Detail, string Open, string Copy);
 
 public static class PcText
 {

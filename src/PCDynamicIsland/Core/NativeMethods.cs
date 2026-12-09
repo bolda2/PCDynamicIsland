@@ -87,6 +87,8 @@ internal static class NativeMethods
         if (next != cur) SetWindowLongPtr(h, GWL_EXSTYLE, new IntPtr(next));
     }
 
+    public static bool IsClickThrough(IntPtr h) => (GetWindowLongPtr(h, GWL_EXSTYLE).ToInt64() & WS_EX_TRANSPARENT) != 0;
+
     public static void AddExStyle(IntPtr h, long add)
     {
         long cur = GetWindowLongPtr(h, GWL_EXSTYLE).ToInt64();
@@ -139,6 +141,11 @@ internal static class NativeMethods
 
     public static (int X, int Y) CursorPos() => GetCursorPos(out var p) ? (p.X, p.Y) : (int.MinValue, int.MinValue);
     public static bool KeyDown(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
+
+    // ---- keeping the mouse on one screen
+    [DllImport("user32.dll")] public static extern bool ClipCursor(ref RECT r);
+    [DllImport("user32.dll", EntryPoint = "ClipCursor")] public static extern bool FreeCursor(IntPtr none);
+    [DllImport("user32.dll")] public static extern bool GetClipCursor(out RECT r);
 
     /// <summary>Windows restarts the app after a crash / hang (Windows Error Reporting), with these arguments.</summary>
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern int RegisterApplicationRestart(string? commandLine, int flags);

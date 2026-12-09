@@ -20,7 +20,7 @@ public sealed class AskWindow : Window
     private readonly TextBox _input;
 
     private static readonly string[] Ready =
-        { "ليه الجهاز بطيء؟", "إيه اللي واكل الرام؟", "الحرارة عاملة إيه؟", "المساحة", "النت", "بيفتح مع ويندوز", "ليه اللعبة قفلت؟", "التقرير الأسبوعي", "لخّص المقال" };
+        { "ليه الجهاز بطيء؟", "إيه اللي واكل الرام؟", "الحرارة عاملة إيه؟", "المساحة", "النت", "بيفتح مع ويندوز", "ليه اللعبة قفلت؟", "التقرير الأسبوعي", "لخّص المقال", "لينكات النهارده", "فين الملف اللي نزلته امبارح؟" };
 
     public AskWindow(Func<string, Task<PcAnswer>> answer)
     {
@@ -114,6 +114,7 @@ public sealed class AskWindow : Window
             };
             body.Children.Add(t);
         }
+        foreach (var hit in a.Hits ?? Array.Empty<MemoryHit>()) body.Children.Add(HitRow(hit));
         if (a.Actions.Count > 0)
         {
             var row = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
@@ -128,6 +129,43 @@ public sealed class AskWindow : Window
         var card = new Border { Background = DarkUi.Card, CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 11, 14, 12), Margin = new Thickness(0, 8, 0, 0), Child = body };
         _thread.Children.Add(card);
         Dispatcher.BeginInvoke(new Action(() => card.BringIntoView()), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    /// <summary>Something found in the memory: what it is, when and from where, and buttons to open or copy it.</summary>
+    private static UIElement HitRow(MemoryHit hit)
+    {
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var title = DarkUi.T(hit.Title, 13, DarkUi.Ink, FontWeights.SemiBold);
+        title.TextWrapping = TextWrapping.Wrap; title.MaxHeight = 38;
+        title.FlowDirection = Summarizer.IsArabic(hit.Title) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        title.HorizontalAlignment = HorizontalAlignment.Left;      // the window is mirrored: this lines every title up on the right
+        words.Children.Add(title);
+        var detail = DarkUi.T(hit.Detail, 11.5, DarkUi.Faint);
+        detail.Margin = new Thickness(0, 2, 0, 0);
+        words.Children.Add(detail);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+        if (hit.Open.Length > 0) buttons.Children.Add(DarkUi.Button("افتح", () => OpenFound(hit.Open), true, 48));
+        var copy = DarkUi.Button("انسخ", () => { try { Clipboard.SetText(hit.Copy); } catch (Exception ex) { Logger.Info("Copy: " + ex.GetType().Name); } }, false, 48);
+        copy.Margin = new Thickness(6, 0, 0, 0);
+        buttons.Children.Add(copy);
+        var row = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
+        DockPanel.SetDock(buttons, Dock.Right);          // the far side: the left edge in this right-to-left window
+        row.Children.Add(buttons);
+        row.Children.Add(words);
+        return row;
+    }
+
+    /// <summary>A remembered web link opens in the browser; a file is shown selected in its folder (never run from here).</summary>
+    private static void OpenFound(string what)
+    {
+        try
+        {
+            if (Uri.TryCreate(what, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps))
+                Process.Start(new ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true });
+            else if (System.IO.File.Exists(what))
+                Process.Start("explorer.exe", $"/select,\"{what}\"");
+        }
+        catch (Exception ex) { Logger.Info("Open from memory: " + ex.GetType().Name); }
     }
 
     private static void Open(string what)

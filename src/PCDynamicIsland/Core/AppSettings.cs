@@ -278,6 +278,21 @@ public sealed class AppSettings
     public List<string> FavoriteColors { get; set; } = new();   // "#RRGGBB", max 12
     // Gaming
     public bool HideInFullscreen { get; set; } = true;
+    // Second batch of everyday helpers
+    public bool MouseLock { get; set; } = true;           // two screens: a fullscreen game keeps the mouse on its screen (Ctrl+Alt+L lets go)
+    public bool MouseLockTold { get; set; }               // the "Ctrl+Alt+L lets go" hint was shown
+    public bool ScreenSleep { get; set; } = true;         // a second screen nobody uses goes dark by itself
+    public int ScreenSleepMinutes { get; set; } = 5;
+    public bool GameWheelHotkey { get; set; } = true;     // Ctrl+Alt+G: all the installed games on a wheel
+    public bool GamesInIsland { get; set; } = true;       // the installed games in a row in the open island; a click starts one
+    public bool MatchRoomAuto { get; set; }               // open the match room on the second screen when two or more matches are live
+    public bool DeviceMemory { get; set; } = true;        // what the island showed (30 days, encrypted on this PC) can be searched: Ctrl+Alt+M
+    public bool LinkCheck { get; set; } = true;           // a copied or received link that imitates a known site gets a warning
+    public bool LinkCheckCloudflare { get; set; } = true; // and Cloudflare's security DNS is asked about the site (only its name is sent)
+    public bool RamadanCannon { get; set; } = true;       // in Ramadan: countdown to iftar, the cannon at maghrib, a suhoor reminder
+    public int RamadanDayShift { get; set; }              // -1, 0 or +1 days against the calculated Hijri calendar (moon sighting)
+    public bool DownloadCounter { get; set; }             // check this app's GitHub download counts and tell the new ones
+    public bool FocusGarden { get; set; } = true;         // a palm grows with every finished focus session
 
     public event Action? Changed;
 

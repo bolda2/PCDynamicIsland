@@ -5,7 +5,7 @@ using System.Text;
 
 namespace PCDynamicIsland.Core;
 
-public enum Cue { Goal, Whistle, Reminder, Timer, Pop, Welcome, Break, Connect }
+public enum Cue { Goal, Whistle, Reminder, Timer, Pop, Welcome, Break, Connect, Cannon }
 
 /// <summary>
 /// The island's own sounds, synthesized (no audio files): short, soft, each with its own character. And the rules that keep them
@@ -23,7 +23,7 @@ public static class SoundCues
     public static (bool Play, double Gain) Decide(Cue c, bool enabled, bool onCall, bool focusRunning, bool away, int hour, int quietStart, int quietEnd)
     {
         if (!enabled || away) return (false, 0);
-        bool asked = c is Cue.Timer or Cue.Reminder;          // things the user set up themselves
+        bool asked = c is Cue.Timer or Cue.Reminder or Cue.Cannon;          // things the user set up themselves
         if (onCall) return asked ? (true, 0.45) : (false, 0);
         if (focusRunning && !asked && c != Cue.Break) return (false, 0);
         if (IsQuietHour(hour, quietStart, quietEnd)) return asked ? (true, 0.55) : (false, 0);
@@ -97,6 +97,7 @@ public static class SoundCues
     /// <summary>16-bit mono PCM WAV: bell-like notes (fundamental + soft overtones, quick attack, exponential decay).</summary>
     public static byte[] Wav(Cue c, double volume)
     {
+        if (c == Cue.Cannon) return Boom(volume);
         var notes = Notes(c);
         double total = 0;
         foreach (var n in notes) total = Math.Max(total, n.At + n.Len);
@@ -114,6 +115,29 @@ public static class SoundCues
                 buf[s0 + i] += w * env * level;
             }
         }
+        return Pcm(buf, volume);
+    }
+
+    /// <summary>The iftar cannon: a deep thud with its crack, and one echo coming back off the buildings.</summary>
+    private static byte[] Boom(double volume)
+    {
+        var buf = new double[(int)(Rate * 1.18)];
+        var rnd = new Random(7);
+        void Shot(double at, double level)
+        {
+            double low = 0;
+            int from = (int)(at * Rate);
+            for (int i = 0; from + i < buf.Length; i++)
+            {
+                double t = (double)i / Rate, noise = rnd.NextDouble() * 2 - 1;
+                low += 0.045 * (noise - low);                                    // the rumble: noise with the highs taken off
+                double thud = Math.Sin(2 * Math.PI * (62 - 18 * Math.Min(1, t)) * t) * Math.Exp(-t * 4.2);
+                buf[from + i] += level * Math.Min(1, t / 0.004) * (thud + 3.2 * low * Math.Exp(-t * 4.6) + 0.6 * noise * Math.Exp(-t * 55));
+            }
+        }
+        Shot(0, 1);
+        Shot(0.42, 0.28);
+        for (int i = 0, n = Rate / 8; i < n; i++) buf[buf.Length - n + i] *= 1 - i / (double)n;      // no click at the end
         return Pcm(buf, volume);
     }
 

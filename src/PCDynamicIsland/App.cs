@@ -169,6 +169,12 @@ public sealed partial class App : Application
 
         WireEvents();
         InitPc();
+        InitScreens();
+        InitDaily();
+        InitClaude();
+        InitGames();
+        InitRoom();
+        InitMemory();
 
         _island.Show();
         _fs = new FullscreenDetector();
@@ -399,6 +405,8 @@ public sealed partial class App : Application
         SettingsWindow.SpotifyDisconnect = () => _spotifyQ.Disconnect();
         _bus.Subscribe<ClipboardCopied>(c => UI(() =>
         {
+            if (AnswerCopiedLink(c.Text)) return;
+            if (CheckLinkIn(c.Text, "")) return;
             if (_s.SmartClipboard && SmartClipCard(c.Text)) return;
             if (_s.ClipboardPreview) _mgr.Submit(WidgetCards.Clipboard(c.Text, () => _clip.CopyAgain(c.Text)));
         }));
@@ -575,6 +583,25 @@ public sealed partial class App : Application
                 if (QuickTimerState.TryParse(c.Substring(6), out var len)) StartTimer(len);
                 break;
             case "focus-toggle": _focus.Toggle(); break;
+            case "wheel": OpenGameWheel(); break;
+            case "player": _mgr.Show(null, true); break;
+            case "where": _island.LogWhere(); break;
+            case "sleep-demo": DemoSleep(); break;
+            case "wheel-demo": DemoWheel(); break;
+            case "room": ToggleRoom(); break;
+            case "room-demo": DemoRoom(); break;
+            case "memory": OpenMemory(); break;
+            case "memory-demo": DemoMemory(); break;
+            case "linkcheck": OpenLinkBox(); break;
+            case var lb when lb.StartsWith("linkbox:", StringComparison.Ordinal): OpenLinkBox(lb[8..]); break;
+            case var lk when lk.StartsWith("link-demo", StringComparison.Ordinal): DemoLink(lk); break;
+            case "claude-demo": DemoClaude(false); break;
+            case "claude-wait-demo": DemoClaude(true); break;
+            case "downloads": ShowDownloads(); break;
+            case "iftar": ShowIftar(false); break;
+            case "iftar-demo": ShowIftar(true); break;
+            case "garden": _mgr.Show(GardenCard(false), false); break;
+            case "garden-demo": DemoGarden(); break;
             case "focus-reset": _focus.Reset(); break;
         }
     }
@@ -626,6 +653,7 @@ public sealed partial class App : Application
             case "UPDATE": _ = _update.CheckAsync(true); break;
             case "PERF": RunPerf(); break;
             case "PROFILE": if (p.Length > 1) SwitchProfile(p[1]); break;
+            case "CLAUDE": OnClaude(p); break;
         }
     }
 
@@ -719,6 +747,7 @@ public sealed partial class App : Application
             acts.Add(new LiveActivity("call", $"{label} {Formatters.Clock(DateTime.UtcNow - cs)}", -1, 0xFFFF453A, Glyph: "🎙", Pulse: true, Opens: IslandKind.Discord));
         }
         if (_focusBadge != null) acts.Add(new LiveActivity("focus", _focusBadge, -1, 0xFF5AC8FA, Glyph: "🎯", Opens: IslandKind.Focus));
+        if (_iftarChip != null) acts.Add(_iftarChip);
         if (_downloads.Count > 0 && _s.DownloadCards)
             acts.Add(new LiveActivity("download", LiveDownloads.Chip(_downloads), -1, 0xFF4C9DFF, Glyph: "⬇", Opens: IslandKind.Shelf));
         if (_timer.Running) acts.Add(new LiveActivity("timer", Formatters.Clock(_timer.Remaining(now)), 1 - _timer.Fraction(now), 0xFFFF9F0A, Glyph: "⏱", Opens: IslandKind.Timer));
@@ -2216,7 +2245,7 @@ public sealed partial class App : Application
         });
     }
 
-    private void OnDisplayChanged(object? s, EventArgs e) => UI(() => { _island.Reposition(); _tray?.Motion.Resize(); });
+    private void OnDisplayChanged(object? s, EventArgs e) => UI(() => { _island.Reposition(); _tray?.Motion.Resize(); WakeScreens(); });
     private void OnPowerChanged(object? s, PowerModeChangedEventArgs e) { if (e.Mode == PowerModes.Resume) UI(() => _island.Reposition()); }
     private void OnSessionSwitch(object? s, SessionSwitchEventArgs e) { if (e.Reason == SessionSwitchReason.SessionUnlock) UI(() => _island.Reposition()); }
 
@@ -2226,6 +2255,9 @@ public sealed partial class App : Application
         SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
         SystemEvents.PowerModeChanged -= OnPowerChanged;
         SystemEvents.SessionSwitch -= OnSessionSwitch;
+        _screenTick.Stop(); FreeMouse(); WakeScreens();
+        if (_memorySave.IsEnabled) SaveMemory();
+        _wheelWin?.Close(); _room?.Close(); _linkBox?.Close();
         _pipe.Dispose(); _fs.Dispose(); _tray.Dispose(); _arbiter.Dispose(); _fpsMeter.Dispose(); _bar?.Close();
         foreach (var m in _modules) { try { m.Dispose(); } catch (Exception ex) { Logger.Error("Dispose failed", ex); } }
         _ai.Dispose();                                 // the local model server, if the island started it

@@ -255,6 +255,27 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.28 — your games, safe links, two screens and a palm
+
+- **My games in the island**: the installed games (Steam, Epic, Riot, EA, Ubisoft...) in a row in the open island; one click starts one.
+  With click-through on, rest the mouse on the island for a moment: it opens, takes your clicks, and goes back when you move away.
+- **Game wheel** (Ctrl+Alt+G): a full-screen shelf of your games, each cover washing the screen in its colours.
+- **Safe or not?** (Ctrl+Alt+U, right-click the island, or the tray): paste a link and get the answer, with the real address taken
+  apart (swapped letters boxed, decoy names crossed out), the site it imitates, and where it redirects. Copy a link and the island
+  answers by itself; drag one onto the island. Cloudflare's free security DNS is asked about the site: only its name is sent.
+- **Match room**: every match of the moment on the second screen; a goal lights its tile.
+- **Your PC's memory** (Ctrl+Alt+M): "فين اللينك اللي وصلني امبارح؟" searches the messages the island showed, links you copied,
+  downloads and notes, for 30 days, encrypted on this PC. Codes and passwords never go in.
+- **Mouse on the game's screen**: with two screens, a fullscreen game holds the mouse (Ctrl+Alt+L lets go).
+- **Sleeping second screen**: it dims after 5 minutes without the mouse, typing or movement on it, and wakes at once.
+- **Claude Code watcher**: Settings > Smart features > Claude Code > *Connect*, and the island says when it finishes or waits for you.
+- **Iftar cannon** (Ramadan): countdown to maghrib, the cannon, a suhoor reminder. Times are worked out on this PC for your city.
+- **Focus garden**: a palm that grows with every finished focus session, an oasis of your week.
+- **Downloads of this app** (tray > Widgets): the GitHub release counts, and a note when they grow if you ask for it.
+- Fixed: EA SPORTS FC 27 wasn't recognised as a game.
+- Previews from a terminal: `--widget wheel`, `room-demo`, `link-demo`, `linkcheck`, `memory-demo`, `claude-demo`, `iftar-demo`,
+  `garden-demo`.
+
 ## v1.27 — calm warm islands
 
 - The resting islands in a warm marble: quieter veins, cream text and soft gold, no night stars or shine; the team colours softened.
