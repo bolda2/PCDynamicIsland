@@ -59,10 +59,11 @@ public partial class IslandWindow
         if (open) _dockDwell?.Stop();
         if (open == _dockOut && (DockSlide.HasAnimatedProperties || DockSlide.X == (open ? 0 : DockHidden))) return;
         _dockOut = open;
-        double to = open ? 0 : DockHidden, from = DockSlide.X;
+        double to = open ? 0 : DockHidden, from = DockSlide.X, tab = DockHandle.Opacity;
         DockStage.Visibility = Visibility.Visible;
-        DockSlide.BeginAnimation(TranslateTransform.XProperty, null);
-        DockHandle.BeginAnimation(OpacityProperty, null);
+        // the new motion starts from where the old one is, not from the value under it
+        DockSlide.BeginAnimation(TranslateTransform.XProperty, null); DockSlide.X = from;
+        DockHandle.BeginAnimation(OpacityProperty, null); DockHandle.Opacity = tab;
         UpdateTimers();
         if (!animate || _effectsReduced || !IsVisible)
         {
@@ -72,6 +73,7 @@ public partial class IslandWindow
         }
         double sp = Speed;
         var a = new DoubleAnimationUsingKeyFrames();
+        a.KeyFrames.Add(new DiscreteDoubleKeyFrame(from, KeyTime.FromTimeSpan(TimeSpan.Zero)));
         if (open)
         {
             // it arrives a few units past its place and settles back: a small overshoot, however far it travels
@@ -93,7 +95,7 @@ public partial class IslandWindow
         }
         DockSlide.BeginAnimation(TranslateTransform.XProperty, a);
         // the tab gives way while the island is in view and comes back as it leaves
-        DockHandle.BeginAnimation(OpacityProperty, new DoubleAnimation(open ? 0 : 1, TimeSpan.FromMilliseconds(open ? 160 : 320))
+        DockHandle.BeginAnimation(OpacityProperty, new DoubleAnimation(tab, open ? 0 : 1, TimeSpan.FromMilliseconds(open ? 160 : 320))
         { BeginTime = TimeSpan.FromMilliseconds(open ? 0 : 260 / sp), EasingFunction = new SineEase() });
     }
 
