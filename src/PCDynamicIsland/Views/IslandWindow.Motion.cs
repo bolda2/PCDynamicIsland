@@ -68,6 +68,8 @@ public partial class IslandWindow
 
     private string _noticeKey = "";
 
+    private static bool HasArabic(string s) { foreach (char c in s) if (c is >= '\u0600' and <= '\u06FF') return true; return false; }
+
     /// <summary>A notification that has no hand-made arrival: the app's own choreography (the same app always arrives the same way), or one drawn
     /// for the moment when it has no app.</summary>
     private bool NoticeChoreo()
@@ -181,7 +183,7 @@ public partial class IslandWindow
     /// Never twice the same, never while something is on, never while it is away or the mouse is on it.</summary>
     private void PlayAmbient()
     {
-        if (!MotionOn || !IsVisible || _mode != IslandMode.Compact || _hovering || _morphing || _pulling || _dragging || (DockOn && !_dockOut)) return;
+        if (!MotionOn || !IsVisible || _mode != IslandMode.Compact || _hovering || _morphing || _pulling || _dragging || DockRetracted) return;
         var options = WarmOn ? new[] { "breath", "nod" } : new[] { "breath", "nod", "glint" };
         string pick = _dir.Pick("ambient", options, o => o, 1);
         _lastAmbient = pick;

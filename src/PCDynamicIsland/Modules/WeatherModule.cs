@@ -246,6 +246,12 @@ public sealed class WeatherModule : IIslandModule
         _ctx.Bus.Publish(new WeatherUpdated(Latest, message));
     }
 
+    private static double? Num(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
+
+    private static double? Nth(JsonElement e, string name, int i) =>
+        e.TryGetProperty(name, out var a) && a.ValueKind == JsonValueKind.Array && a.GetArrayLength() > i && a[i].ValueKind == JsonValueKind.Number ? a[i].GetDouble() : null;
+
     private async Task FetchAsync()
     {
         if (_disposed || Interlocked.Exchange(ref _busy, 1) == 1) return;
@@ -254,14 +260,21 @@ public sealed class WeatherModule : IIslandModule
             var loc = await ResolveAsync(_ctx.Settings.WeatherLocation.Trim());
             if (loc == null) return;
             var url = FormattableString.Invariant(
-                $"https://api.open-meteo.com/v1/forecast?latitude={loc.Value.Lat:F4}&longitude={loc.Value.Lon:F4}&current=temperature_2m,weather_code,is_day&timezone=auto");
+                $"https://api.open-meteo.com/v1/forecast?latitude={loc.Value.Lat:F4}&longitude={loc.Value.Lon:F4}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&forecast_days=2&timezone=auto");
             using var doc = JsonDocument.Parse(await Http.GetStringAsync(url));
             var cur = doc.RootElement.GetProperty("current");
             double t = cur.GetProperty("temperature_2m").GetDouble();
             int code = cur.GetProperty("weather_code").GetInt32();
             bool day = !cur.TryGetProperty("is_day", out var d) || d.GetInt32() == 1;
             var (text, icon) = WeatherCodes.Describe(code, day);
-            Latest = new WeatherSnapshot(t, text, icon, loc.Value.Place, DateTime.UtcNow, day, code);
+            double? feels = Num(cur, "apparent_temperature"), wind = Num(cur, "wind_speed_10m"), hum = Num(cur, "relative_humidity_2m");
+            double? dayMax = null, tonight = null;
+            if (doc.RootElement.TryGetProperty("daily", out var dly))
+            {
+                dayMax = Nth(dly, "temperature_2m_max", 0);
+                tonight = Nth(dly, "temperature_2m_min", 1);                  // tomorrow's low: how cold the coming night gets
+            }
+            Latest = new WeatherSnapshot(t, text, icon, loc.Value.Place, DateTime.UtcNow, day, code, feels, hum is { } hh ? (int)Math.Round(hh) : null, wind, tonight, dayMax);
             LastError = "";
             _ctx.Bus.Publish(new WeatherUpdated(Latest, ""));
         }

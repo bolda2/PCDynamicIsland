@@ -178,9 +178,10 @@ public sealed partial class App : Application
 
         _island.Show();
         _fs = new FullscreenDetector();
-        _fs.Changed += _ => { UpdateVisibility(); UpdateAutoProfile(); UpdateGameBar(); };
+        _fs.Changed += _ => { UpdateVisibility(); UpdateAutoProfile(); UpdateGameBar(); UpdateTicker(); };
         InitGameBar();
         InitHealth();
+        InitMood();
         UpdateVisibility();
 
         var ctx = new IslandContext(_bus, _s, Dispatcher);
@@ -293,6 +294,7 @@ public sealed partial class App : Application
             RefreshCentre();
             FollowShootout();
             UpdateBadge();
+            UpdateTicker();
         }));
         _bus.Subscribe<ThermalChanged>(t => UI(() => { if (_island.IsShowingWidget(IslandKind.Thermal)) _island.RefreshWidget(MoreCards.Thermal(t.Reading)); }));
         _bus.Subscribe<ThermalAlert>(t => UI(() =>
@@ -397,7 +399,7 @@ public sealed partial class App : Application
         }));
         _bus.Subscribe<NetworkStatusChanged>(n => UI(() => { if (_s.NetworkNotifications) _mgr.Submit(WidgetCards.NetworkStatus(n)); }));
         _bus.Subscribe<NetworkSpeed>(n => UI(() => { _speed = n; _island.RefreshWidget(WidgetCards.NetSpeed(n)); SetNetChip(n); }));
-        _bus.Subscribe<WeatherUpdated>(w => UI(() => _island.RefreshWidget(WidgetCards.Weather(w.Snapshot, w.Error, _s.WeatherFahrenheit, _s.ColoredWeatherIcons))));
+        _bus.Subscribe<WeatherUpdated>(w => UI(() => { _island.RefreshWidget(WeatherCard(w.Snapshot, w.Error)); MaybeMorningTip(w.Snapshot); }));
         _bus.Subscribe<SkyChanged>(c => UI(() => OnSky(c)));
         _bus.Subscribe<TempAlertDue>(t => UI(() => OnTempAlert(t)));
         _bus.Subscribe<EpicFreeChanged>(e => UI(() => OnEpicFree(e)));
@@ -470,7 +472,7 @@ public sealed partial class App : Application
                 return _speed != null ? WidgetCards.NetSpeed(_speed) : WidgetCards.NetworkMeasuring(_network.Online, _network.NetworkKind, _network.NetworkName);
             case IslandKind.Weather:
                 if (!_s.WeatherWidget) return WidgetCards.Disabled(k, "Weather widget");
-                var wc = WidgetCards.Weather(_weather.Latest, _weather.LastError, _s.WeatherFahrenheit, _s.ColoredWeatherIcons);
+                var wc = WeatherCard(_weather.Latest, _weather.LastError);
                 return _weather.Latest != null && wc.Action1.Length == 0 ? wc with { Action1 = "Rain map", OnAction1 = () => ShowRainMap(false) } : wc;
             case IslandKind.Clipboard:
                 if (!_s.ClipboardPreview) return WidgetCards.Disabled(k, "Clipboard preview");
@@ -518,6 +520,10 @@ public sealed partial class App : Application
             case "battery": _mgr.Show(BuildCard(IslandKind.Battery), false); break;
             case "network": _mgr.Show(BuildCard(IslandKind.Network), false); break;
             case "weather": _mgr.Show(BuildCard(IslandKind.Weather), false); break;
+            case "weather-hot": case "weather-cold": case "weather-rain": case "weather-mild": DemoWeather(cmd); break;
+            case "tuck": _island.PreviewTuck(); break;
+            case "ticker-edge": DemoTicker(); break;
+            case "mood-ok": case "mood-busy": case "mood-hot": case "mood-ram": case "mood-tired": DemoMood(cmd); break;
             case "clipboard": _mgr.Show(BuildCard(IslandKind.Clipboard), false); break;
             case "focus": _mgr.Show(BuildCard(IslandKind.Focus), false); break;
             case "system": _mgr.Show(BuildCard(IslandKind.SystemStats), false); break;
@@ -1250,6 +1256,7 @@ public sealed partial class App : Application
 
     private async void OnFootballAlert(MatchChange c)
     {
+        if (c.Kind is "goal" or "red") _ticker?.Flash(c.Match.Id, c.Kind == "goal" ? "GOAL" : "RED CARD");
         bool mine = Football.IsFollowed(c.Match, _s.FootballTeams);
         if (c.Kind == "scorer")
         {
@@ -2128,6 +2135,7 @@ public sealed partial class App : Application
         bool alert = DateTime.UtcNow < _alertUntil;
         bool hide = _userHidden || (_s.HideInFullscreen && _fs.IsFullscreen && !alert);
         _island.SetShown(_studio || !hide);
+        UpdateTicker();
     }
 
     /// <summary>Render tier check (software rendering -> reduced effects) and the optional animation frame-rate cap. Must run before any animation exists.</summary>
@@ -2256,7 +2264,7 @@ public sealed partial class App : Application
         });
     }
 
-    private void OnDisplayChanged(object? s, EventArgs e) => UI(() => { _island.Reposition(); _tray?.Motion.Resize(); });
+    private void OnDisplayChanged(object? s, EventArgs e) => UI(() => { _island.Reposition(); _tray?.Motion.Resize(); UpdateTicker(); });
     private void OnPowerChanged(object? s, PowerModeChangedEventArgs e) { if (e.Mode == PowerModes.Resume) UI(() => _island.Reposition()); }
     private void OnSessionSwitch(object? s, SessionSwitchEventArgs e) { if (e.Reason == SessionSwitchReason.SessionUnlock) UI(() => _island.Reposition()); }
 
@@ -2269,7 +2277,7 @@ public sealed partial class App : Application
         _screenTick.Stop(); FreeMouse();
         if (_memorySave.IsEnabled) SaveMemory();
         _wheelWin?.Close(); _room?.Close(); _linkBox?.Close();
-        _pipe.Dispose(); _fs.Dispose(); _tray.Dispose(); _arbiter.Dispose(); _fpsMeter.Dispose(); _bar?.Close();
+        _pipe.Dispose(); _fs.Dispose(); _tray.Dispose(); _arbiter.Dispose(); _fpsMeter.Dispose(); _bar?.Close(); _ticker?.Close();
         foreach (var m in _modules) { try { m.Dispose(); } catch (Exception ex) { Logger.Error("Dispose failed", ex); } }
         _ai.Dispose();                                 // the local model server, if the island started it
         _settingsWin?.Close();

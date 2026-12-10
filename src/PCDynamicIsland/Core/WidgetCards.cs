@@ -67,14 +67,16 @@ public static class WidgetCards
         ? new IslandRequest(IslandKind.Network, 2, $"net:up:{n.Name}", 4, "Connected", $"{n.Kind} \u00B7 {n.Name}", Glyph: n.Kind == "Ethernet" ? "\uE839" : "\uE701")
         : new IslandRequest(IslandKind.Network, 2, "net:down", 4, "Disconnected", "No network connection", Glyph: "\uE7BA");
 
-    public static IslandRequest Weather(WeatherSnapshot? w, string error, bool fahrenheit, bool colored = false)
+    public static IslandRequest Weather(WeatherSnapshot? w, string error, bool fahrenheit, bool colored = false, WeatherAdviceResult? advice = null)
     {
         if (w == null)
             return new IslandRequest(IslandKind.Weather, 2, "wx:none", 6, "Weather unavailable",
                 string.IsNullOrEmpty(error) ? "Fetching\u2026" : error, Glyph: "\uE753");
         double t = fahrenheit ? w.TempC * 9 / 5 + 32 : w.TempC;
-        return new IslandRequest(IslandKind.Weather, 2, "wx:" + w.FetchedUtc.Ticks, 8,
-            $"{Math.Round(t):0}\u00B0{(fahrenheit ? "F" : "C")}  {w.Condition}", w.Place, Glyph: w.Icon, EmojiGlyph: true,
+        // the felt temperature, a line on what to wear and a bar that sits where the heat is (the card stays as it was without them)
+        return new IslandRequest(IslandKind.Weather, 2, "wx:" + w.FetchedUtc.Ticks, advice != null ? 10 : 8,
+            $"{Math.Round(t):0}\u00B0{(fahrenheit ? "F" : "C")}  {w.Condition}", advice?.Subtitle ?? w.Place, Glyph: w.Icon, EmojiGlyph: true,
+            Body: advice?.Tip ?? "", Progress: advice?.Bar ?? -1, Tint: advice is { } a ? Color.FromRgb((byte)(a.Argb >> 16), (byte)(a.Argb >> 8), (byte)a.Argb) : null,
             IconKey: colored && w.Code >= 0 ? WeatherCodes.IconKey(w.Code, w.IsDay) : "", Fx: WeatherFx(w));
     }
 

@@ -41,6 +41,13 @@ public sealed class AppSettings
     public IslandPosition Position { get; set; } = IslandPosition.BottomRight;   // quiet corner above the taskbar clock by default
     public bool DockToTop { get; set; }                   // attach the island to the top edge of the screen (notch style)
     public int MotionLevel { get; set; } = 1;             // 0 plain motion, 1 comfortable (default), 2 expressive
+    public bool TickerEnabled { get; set; }               // the edge ticker: a slim strip on the screen's edge with the live matches, one page at a time
+    public bool TickerTop { get; set; }                   // on the top edge (default: the bottom one)
+    public bool TickerHalf { get; set; } = true;          // half the width, on the island's side (off: the whole edge)
+    public bool TickerAlways { get; set; }                // also when no match is live: today's kick-offs and what just finished
+    public int TickerSeconds { get; set; } = 4;           // how long each match stays
+    public bool Sidestep { get; set; } = true;            // click-through: a click under the resting island makes it step aside to the edge
+    public bool CornerL { get; set; }                     // corner positions: a thin L of light hugging the screen's corner; the island unfolds from it
     public bool EdgeDock { get; set; }                    // stuck to the right screen edge as a slim tab; slides out for goals and cards
     /// <summary>Where the island sits for layout purposes: the right edge dock behaves like a top-right island (cards open away from the edge).</summary>
     [JsonIgnore] public IslandPosition EffectivePosition => EdgeDock ? IslandPosition.TopRight : Position;
@@ -208,6 +215,11 @@ public sealed class AppSettings
     public string WeatherLocation { get; set; } = "";    // empty = use Windows location (if permitted)
     public bool WeatherFahrenheit { get; set; }
     public int WeatherIntervalMinutes { get; set; } = 30;
+    public bool DeviceMood { get; set; } = true;          // how the PC feels, in one word, in the resting island
+    public bool WeatherAdvice { get; set; } = true;       // the felt temperature and a line on what to wear in the weather card
+    public bool WeatherTipArabic { get; set; } = true;    // the line in Egyptian Arabic (off: English)
+    public bool WeatherMorningTip { get; set; } = true;   // once a morning: how hot the day will feel and what to wear
+    public string WeatherTipShown { get; set; } = "";     // the day the morning line was last shown (yyyy-MM-dd)
     public bool ClipboardPreview { get; set; }           // opt-in: reads copied text; memory only, never persisted
     public bool SystemWidget { get; set; } = true;        // CPU / RAM card; sampled once per second only while shown
     public bool NotificationHistoryEnabled { get; set; } = true; // last 20 notifications, memory only

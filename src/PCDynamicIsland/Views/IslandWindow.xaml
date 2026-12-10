@@ -65,7 +65,7 @@
         </Grid.LayoutTransform>
         <!-- everything of the island sits on one stage; the right-edge dock slides the stage out of the window and back -->
         <Grid x:Name="DockStage">
-        <Grid.RenderTransform><TranslateTransform x:Name="DockSlide"/></Grid.RenderTransform>
+        <Grid.RenderTransform><TransformGroup><ScaleTransform x:Name="DockScale"/><TranslateTransform x:Name="DockSlide"/></TransformGroup></Grid.RenderTransform>
 
         <!-- opening effect: a ring that leaves the island like a sound wave (music) or a double burst (goal) -->
         <Border x:Name="Ripple" BorderThickness="2" IsHitTestVisible="False" Opacity="0" RenderTransformOrigin="0.5,0.5">
@@ -205,6 +205,13 @@
                         </Border>
                         <!-- a match with no music: the TV score bug inside the island -->
                         <v:ScoreBugView x:Name="PillBug" Height="26" Margin="1,0" VerticalAlignment="Center" Visibility="Collapsed"/>
+                        <!-- how the PC feels, in one word (a dot only while music plays); a click opens the card that says why -->
+                        <Border x:Name="MoodCap" CornerRadius="9" Padding="4,0" Margin="1,0" VerticalAlignment="Center" Visibility="Collapsed" Cursor="Hand" Background="Transparent">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Ellipse x:Name="MoodDot" Width="7" Height="7" Fill="#30D158" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="MoodWord" FontSize="11.5" FontWeight="SemiBold" Margin="5,0,0,0" VerticalAlignment="Center" FlowDirection="RightToLeft" Foreground="White" Visibility="Collapsed"/>
+                            </StackPanel>
+                        </Border>
                         <Border x:Name="BatCap" CornerRadius="9" Padding="4,0" Margin="1,0" VerticalAlignment="Center" Visibility="Collapsed">
                             <StackPanel x:Name="BatteryChipPanel" Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock x:Name="BatteryChipIcon" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12.5" Foreground="White" VerticalAlignment="Center"/>
@@ -537,5 +544,17 @@
             </Border.Background>
         </Border>
         <Border x:Name="DockZone" Width="6" Height="72" HorizontalAlignment="Right" VerticalAlignment="Center" Background="#01000000" Visibility="Collapsed"/>
+        <Border x:Name="DockZone2" Width="8" Height="150" HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="#01000000" Visibility="Collapsed"/>
+        <!-- corner L: a thin L of light hugging the screen's corner, fading along both edges (mirrored in code for the other corners) -->
+        <Grid x:Name="CornerLight" Width="150" Height="150" HorizontalAlignment="Right" VerticalAlignment="Bottom" IsHitTestVisible="False" Visibility="Collapsed" Opacity="0.6" RenderTransformOrigin="0.5,0.5">
+            <Grid.OpacityMask>
+                <RadialGradientBrush Center="1,1" GradientOrigin="1,1" RadiusX="1" RadiusY="1">
+                    <GradientStop Color="#FF000000" Offset="0"/>
+                    <GradientStop Color="#FF000000" Offset="0.45"/>
+                    <GradientStop Color="#00000000" Offset="1"/>
+                </RadialGradientBrush>
+            </Grid.OpacityMask>
+            <Path x:Name="CornerPath" Data="M 0,147.5 L 132,147.5 Q 147.5,147.5 147.5,132 L 147.5,0" Stroke="#C9A45C" StrokeThickness="5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+        </Grid>
     </Grid>
 </Window>

@@ -38,6 +38,12 @@ public static class IslandPlacement
         return (left, top);
     }
 
+    public static bool IsCorner(IslandPosition p) => p is IslandPosition.BottomRight or IslandPosition.BottomLeft or IslandPosition.TopRight or IslandPosition.TopLeft;
+
+    /// <summary>The corner light: the window sits flush in the work area's corner (no margin), so the L of light hugs the screen's corner.</summary>
+    public static (int X, int Y) PlaceCorner(IslandPosition p, int wL, int wT, int wR, int wB, int w, int h) =>
+        (Horizontal(p) < 0 ? wL : wR - w, IsBottom(p) ? wB - h : wT);
+
     /// <summary>Where the island's middle sits on the right-edge dock, as a share of the work area's height.</summary>
     public const double DockFrac = 0.38;
 

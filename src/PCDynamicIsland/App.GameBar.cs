@@ -153,6 +153,7 @@ public sealed partial class App
             Eco(p.Handle, on);
             if (_football != null) _football.Quiet = on;
             Logger.Info(on ? "Game mode on: effects off, efficiency mode, scores read less often" : "Game mode off");
+            UpdateTicker();
             if (on)
             {
                 GC.Collect(2, GCCollectionMode.Optimized, blocking: false, compacting: true);

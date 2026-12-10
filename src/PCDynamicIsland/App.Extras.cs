@@ -69,6 +69,26 @@ public sealed partial class App
     }
 
     /// <summary>A heat wave or a cold night ahead.</summary>
+    /// <summary>The weather card: the reading, how it feels and what to wear (when the setting is on).</summary>
+    private IslandRequest WeatherCard(WeatherSnapshot? w, string error) =>
+        WidgetCards.Weather(w, error, _s.WeatherFahrenheit, _s.ColoredWeatherIcons,
+            _s.WeatherAdvice ? WeatherAdvice.For(w, _weather.SkyState, _s.WeatherFahrenheit, _s.WeatherTipArabic) : null);
+
+    /// <summary>Once a morning (07:00 to 12:00, the first reading of the day): how hot the day will feel and what to wear for it.</summary>
+    private void MaybeMorningTip(WeatherSnapshot? w)
+    {
+        if (!_s.WeatherAdvice || !_s.WeatherMorningTip || w == null || _studio) return;
+        var now = DateTime.Now;
+        string today = now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        if (now.Hour < 7 || now.Hour >= 12 || _s.WeatherTipShown == today || _games.Current != null) return;
+        if (WeatherAdvice.Morning(w, _weather.SkyState, _s.WeatherFahrenheit, _s.WeatherTipArabic) is not { } m) return;
+        _s.WeatherTipShown = today; _s.Commit();
+        _mgr.Submit(new IslandRequest(IslandKind.Weather, 1, "morning-tip:" + today, 12, m.Title, m.Subtitle, Glyph: w.Icon, EmojiGlyph: true,
+            IconKey: _s.ColoredWeatherIcons && w.Code >= 0 ? WeatherCodes.IconKey(w.Code, w.IsDay) : "", Fx: WidgetCards.WeatherFx(w),
+            Tint: Color.FromRgb((byte)(m.Argb >> 16), (byte)(m.Argb >> 8), (byte)m.Argb), Rtl: _s.WeatherTipArabic));
+        Logger.Info("Morning weather tip shown");
+    }
+
     private void OnTempAlert(TempAlertDue t)
     {
         if (!_s.SkyWatch) return;

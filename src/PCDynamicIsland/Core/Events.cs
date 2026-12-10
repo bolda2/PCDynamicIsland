@@ -59,7 +59,8 @@ public sealed record BatterySnapshot(bool HasBattery, int Percent, bool PluggedI
 public sealed record BatteryChanged(BatterySnapshot Snapshot, string Reason);
 public sealed record NetworkStatusChanged(bool Online, string Name, string Kind);
 public sealed record NetworkSpeed(double DownBytesPerSec, double UpBytesPerSec, bool Online, string Name, string Kind);
-public sealed record WeatherSnapshot(double TempC, string Condition, string Icon, string Place, DateTime FetchedUtc, bool IsDay, int Code = -1);
+public sealed record WeatherSnapshot(double TempC, string Condition, string Icon, string Place, DateTime FetchedUtc, bool IsDay, int Code = -1,
+    double? FeelsC = null, int? Humidity = null, double? WindKmh = null, double? TonightMinC = null, double? DayMaxC = null);
 public sealed record WeatherUpdated(WeatherSnapshot? Snapshot, string Error);
 /// <summary>The sky changed (rain, a storm or dust started or ended, or rain is coming).</summary>
 public sealed record SkyChanged(SkyNow? Before, SkyNow Now);

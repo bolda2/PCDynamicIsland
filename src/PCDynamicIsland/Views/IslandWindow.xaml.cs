@@ -98,7 +98,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     private IslandRequest? _widgetReq;
     private bool _widgetExpanded;
     private double _widgetH = 68, _widgetW = 380;
-    private BatteryChip? _batChip; private NetChip? _netChip;
+    private BatteryChip? _batChip; private NetChip? _netChip; private MoodChip? _moodChip;
     private bool _chipsVisible; private double _chipsW;
     private uint _batArgb; private static readonly System.Collections.Generic.Dictionary<uint, SolidColorBrush> ChipBrushes = new();
     private IslandKind? _reportedWidget;
@@ -230,6 +230,8 @@ public partial class IslandWindow : Window, IIslandPresenter
         _progressTimer.Tick += (_, _) => UpdateProgress();
         _vizTimer.Tick += VizTick;
 
+        MoodCap.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        MoodCap.MouseLeftButtonUp += (_, e) => { e.Handled = true; MoodRequested?.Invoke(); };
         Pill.MouseEnter += (_, _) => { _hovering = true; HoverLift(true); UpdateIdleVisibility(); Manager?.HoverEnter(); _eyesTimer.Stop(); _eyesTimer.Start(); RefreshUpNext(); };
         Pill.MouseLeave += (_, _) => { _hovering = false; HoverLift(false); UpdateIdleVisibility(); Manager?.HoverLeave(); _eyesTimer.Stop(); ShowEyes(false); ParallaxReset(); RefreshUpNext(); };
         StatusText.MouseLeftButtonUp += (_, e) => { if (!_upNextShown) return; e.Handled = true; _trackDir = 1; Fire(_media.NextAsync); };
@@ -762,6 +764,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         double us = _s.IslandScale;
         w = (int)Math.Round(_winW * us * ms); h = (int)Math.Round(_winH * us * ms);
         if (_s.EdgeDock) (x, y) = IslandPlacement.PlaceDock(wa.Left, wa.Top, wa.Right, wa.Bottom, w, h, _winH / 2 * us * ms, IslandPlacement.DockFrac, offY * ms);
+        else if (CornerOn) (x, y) = IslandPlacement.PlaceCorner(_s.Position, wa.Left, wa.Top, wa.Right, wa.Bottom, w, h);
         else (x, y) = IslandPlacement.Place(_s.Position, b.Left, b.Top, b.Right, b.Bottom, wa.Left, wa.Top, wa.Right, wa.Bottom,
             w, h, ms, Docked, offX, offY);
     }
@@ -817,7 +820,7 @@ public partial class IslandWindow : Window, IIslandPresenter
 
     /// <summary>What the island looks like / where it sits / which hotkeys it holds, as text: a save that didn't change any of
     /// these (update check, profile memory, ...) re-applies nothing, so the island never jolts for a background save.</summary>
-    private string LookKey() => string.Join("|", _s.GalaxyNights, _s.MarbleFinish, _s.VeinDance, _s.IslandScale, _s.Position, _s.EdgeDock, _s.DockToTop, _s.Ambience, _s.CompactStyleMode, _s.AppAwareLook, _s.CalmLook,
+    private string LookKey() => string.Join("|", _s.GalaxyNights, _s.MarbleFinish, _s.VeinDance, _s.IslandScale, _s.Position, _s.EdgeDock, _s.CornerL, _s.DockToTop, _s.Ambience, _s.CompactStyleMode, _s.AppAwareLook, _s.CalmLook,
         _s.DepthEffects, _s.IslandSkinMode, _s.SettingsTheme, _s.ThemeName, _s.CustomAccentHex, _s.DynamicThemes, _s.ClickThrough, _s.SmartGlowEnabled,
         _s.AnimationSpeed, _s.LiveBubble, _s.HideWhenIdle, _s.SmartAwareness, _s.CardSize, _s.LiquidGlass, _s.CardTopBar, _s.MarbleFinish, _s.HighlightText, _s.GoldNumbers, _s.VeinGlow, _s.TvScore, _s.CoverLook, _s.WarmLook);
 
@@ -825,7 +828,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     {
         string look = LookKey();
         string keys = string.Join("|", _s.MediaHotkeys, _s.FocusTimer, _s.FocusHotkey, _s.QuickInput, _s.GameCenter, _s.NetHogAlerts, _s.LayoutFixHotkey, _s.AskHotkey, _s.SummarizeHotkey, _s.MouseLock, _s.GameWheelHotkey, _s.DeviceMemory, _s.LinkCheck);
-        string place = string.Join("|", _s.MonitorIndex, _s.OffsetX, _s.OffsetY, _s.AlwaysOnTop, _s.IslandScale, _s.Position, _s.EdgeDock, _s.DockToTop);
+        string place = string.Join("|", _s.MonitorIndex, _s.OffsetX, _s.OffsetY, _s.AlwaysOnTop, _s.IslandScale, _s.Position, _s.EdgeDock, _s.CornerL, _s.DockToTop);
         string media = string.Join("|", _s.ShowArtwork, _s.ShowVisualizer, _s.LyricsEnabled, _s.SpectrumVisualizer, _s.CalmLook, _s.IslandSkinMode, _s.SettingsTheme, _s.CoverLook, _s.WarmLook);
         if (keys != _appliedHotkeys) { _appliedHotkeys = keys; RegisterHotkeys(); }
         if ((GamesRow.Visibility == Visibility.Visible) != GamesStripOn) BuildGamesRow();
@@ -843,7 +846,9 @@ public partial class IslandWindow : Window, IIslandPresenter
         Pill.HorizontalAlignment = hz < 0 ? HorizontalAlignment.Left : hz > 0 ? HorizontalAlignment.Right : HorizontalAlignment.Center;
         // the dock's island grows from its middle (up and down), the others from the edge they hug
         Pill.VerticalAlignment = dock ? VerticalAlignment.Center : bottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
-        Pill.Margin = dock ? new Thickness(0, 0, 10, 0) : new Thickness(hz < 0 ? 4 : 0, bottom ? 0 : Docked ? 0 : 4, hz > 0 ? 4 : 0, bottom ? 4 : 0);
+        Pill.Margin = dock ? new Thickness(0, 0, 10, 0)
+            : CornerOn ? new Thickness(hz < 0 ? 12 : 0, bottom ? 0 : 12, hz > 0 ? 12 : 0, bottom ? 12 : 0)         // the card floats a little off the corner the light hugs
+            : new Thickness(hz < 0 ? 4 : 0, bottom ? 0 : Docked ? 0 : 4, hz > 0 ? 4 : 0, bottom ? 4 : 0);
         foreach (var fe in new FrameworkElement[] { Ripple, Bubble, MatchIsland })
         {
             fe.HorizontalAlignment = Pill.HorizontalAlignment; fe.VerticalAlignment = Pill.VerticalAlignment; fe.Margin = Pill.Margin;
@@ -869,11 +874,11 @@ public partial class IslandWindow : Window, IIslandPresenter
     public void Present(IslandRequest r)
     {
         int token = ++_dropToken;
-        if (DockOn) SetDock(true);
+        if (AwayMode) SetDock(true);
         EndMorph();
         if (ShapeFor(r) is { } shape) { MorphThenShow(shape, r, token); return; }
         // a notification while resting: its icon drops into the island first, the island catches it, then opens
-        if (r.Kind == IslandKind.Notification && r.Shape == IslandShape.Auto && r.Motion is "" or "drop" or "fade" && _mode == IslandMode.Compact && !_effectsReduced && IsVisible && _s.DropIn && !DockOn)
+        if (r.Kind == IslandKind.Notification && r.Shape == IslandShape.Auto && r.Motion is "" or "drop" or "fade" && _mode == IslandMode.Compact && !_effectsReduced && IsVisible && _s.DropIn && !AwayMode)
         {
             DropInto(string.IsNullOrEmpty(r.Glyph) ? "\uE8BD" : r.Glyph);
             var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(430 / Speed) };
@@ -2136,7 +2141,8 @@ public partial class IslandWindow : Window, IIslandPresenter
         WidgetBody.MaxHeight = r.Tall ? 228 : _widgetExpanded ? 150 : 34;
         // Arabic reads from the right: the words, not the whole card
         var flow = r.Rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
-        WidgetBody.FlowDirection = WidgetTitle.FlowDirection = WidgetSub.FlowDirection = flow;
+        WidgetTitle.FlowDirection = WidgetSub.FlowDirection = flow;
+        WidgetBody.FlowDirection = r.Rtl || HasArabic(r.Body) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;      // an Arabic line reads from the right even in a card that isn't
         if (r.Tall) { _widgetW = Math.Max(_widgetW, 460); WidgetPanel.Width = _widgetW; }
 
         bool hasBar = r.Progress >= 0;
@@ -2397,6 +2403,40 @@ public partial class IslandWindow : Window, IIslandPresenter
         RefreshChips();
     }
 
+    /// <summary>The PC's mood in the resting island: a coloured dot and its word; with music playing only the dot (the word shows for a few
+    /// seconds when the mood changes: <paramref name="flash"/>). Null removes it. A click on it asks for the card that says why.</summary>
+    public void SetCompactMood(MoodChip? chip, bool flash = false)
+    {
+        if (flash && chip != null) { _moodFlashUntil = DateTime.UtcNow.AddSeconds(3.2); StartMoodFlashTimer(); }
+        if (Equals(chip, _moodChip) && !flash) return;
+        _moodChip = chip;
+        RefreshChips();
+        UpdateCornerLight();
+    }
+
+    public event Action? MoodRequested;
+    private DateTime _moodFlashUntil;
+    private DispatcherTimer? _moodFlash;
+    private bool _moodSession;
+
+    private void ShowMood()
+    {
+        var c = _moodChip!;
+        var brush = ChipBrush(c.Argb);
+        MoodDot.Fill = brush; MoodWord.Foreground = brush; MoodWord.Text = c.Word;
+        MoodWord.Visibility = !_info.HasSession || DateTime.UtcNow < _moodFlashUntil ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void StartMoodFlashTimer()
+    {
+        _moodFlash ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(3300) };
+        _moodFlash.Stop();
+        _moodFlash.Tick -= MoodFlashEnd; _moodFlash.Tick += MoodFlashEnd;
+        _moodFlash.Start();
+    }
+
+    private void MoodFlashEnd(object? s, EventArgs e) { _moodFlash?.Stop(); if (_moodChip != null) RefreshChips(); }
+
     /// <summary>Live download / upload chip; null removes it.</summary>
     public void SetCompactNetwork(NetChip? chip)
     {
@@ -2428,7 +2468,9 @@ public partial class IslandWindow : Window, IIslandPresenter
     {
         bool priv = _privMic || _privCam;
         bool tv = TvOn, bugHere = tv && !SplitWanted;             // no music: the bug sits in the island itself
-        bool b = _badge != null && !tv, bat = _batChip != null, net = _netChip != null, any = b || bat || net || priv || bugHere;
+        bool b = _badge != null && !tv, bat = _batChip != null, net = _netChip != null, mood = _moodChip != null, any = b || bat || net || priv || bugHere || mood;
+        MoodCap.Visibility = mood ? Visibility.Visible : Visibility.Collapsed;
+        if (mood) ShowMood();
         PillBug.Visibility = bugHere ? Visibility.Visible : Visibility.Collapsed;
         PrivCap.Visibility = priv ? Visibility.Visible : Visibility.Collapsed;
         BadgeCap.Visibility = b ? Visibility.Visible : Visibility.Collapsed;
@@ -2529,6 +2571,14 @@ public partial class IslandWindow : Window, IIslandPresenter
     }
 
     /// <summary>The work area of the screen the island is on, in device-independent units (for the windows that open next to it).</summary>
+    /// <summary>The work area of the island's screen in pixels, with that screen's scale (the edge ticker sits on it).</summary>
+    public (int L, int T, int R, int B, double Scale) ScreenWorkPx()
+    {
+        var scr = PickScreen();
+        var wa = scr.WorkingArea; var b = scr.Bounds;
+        return (wa.Left, wa.Top, wa.Right, wa.Bottom, NativeMethods.MonitorScaleAt(b.Left + b.Width / 2, b.Top + 10));
+    }
+
     public Rect WorkAreaDips()
     {
         var wa = System.Windows.Forms.Screen.FromHandle(_hwnd).WorkingArea;
@@ -2639,6 +2689,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     public void UpdateMedia(MediaInfo info, bool force = false)
     {
         _info = info;
+        if (info.HasSession != _moodSession) { _moodSession = info.HasSession; if (_moodChip != null) Dispatcher.BeginInvoke(new Action(RefreshChips), DispatcherPriority.Background); }
         bool hasTitle = info.HasSession && !string.IsNullOrEmpty(info.Title);
         string src = string.IsNullOrEmpty(info.SourceName) ? "Media" : info.SourceName;
         string newTitle = hasTitle ? info.Title : info.HasSession ? src : "Nothing playing";
@@ -2775,6 +2826,7 @@ public partial class IslandWindow : Window, IIslandPresenter
 
     private void ApplyAccent()
     {
+        UpdateCornerLight();
         var c = ThemeService.Resolve(_s, _dynamicAccent, _wallAccent);
         var dur = TimeSpan.FromMilliseconds(600 / Speed);
         _accent.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(c, dur));
@@ -2794,7 +2846,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         bool viz = show && _info.HasSession && (_s.ShowVisualizer || (_s.MarbleFinish && _s.VeinDance)) && !_effectsReduced && (_mode == IslandMode.Compact || _mode == IslandMode.Media);
         // playing: in step with the screen's render clock, capped at 60 fps (smooth, and no extra cost on 144-260 Hz monitors);
         // paused / stopped: a slow timer lets the bars settle
-        bool covered = _mode == IslandMode.Compact && (CoverOn || DockRetracted);     // nothing there moves: only the beat is listened for (RGB, tray)
+        bool covered = _mode == IslandMode.Compact && (CoverOn || (DockRetracted && !CornerOn));       // the corner light pulses with the bass: it needs the frames     // nothing there moves: only the beat is listened for (RGB, tray)
         bool onFrame = viz && _info.IsPlaying && !covered;
         if (onFrame != _vizOnFrame)
         {
@@ -2826,6 +2878,14 @@ public partial class IslandWindow : Window, IIslandPresenter
         var viz = _mode == IslandMode.Media ? MediaViz : CompactViz;
         float[]? bands = null;
         if (_info.IsPlaying && _s.SpectrumVisualizer) { try { bands = BandsProvider?.Invoke(4); } catch { } }
+        if (DockRetracted)
+        {
+            // the island is away: nothing of it is drawn, only the bass is kept (RGB, tray) and the corner light follows it
+            if (_info.IsPlaying && (bands != null || peak >= 0)) { _bass = bands != null ? bands[0] : Math.Min(1, peak * 1.4f); System.Threading.Interlocked.Exchange(ref _bassTick, Environment.TickCount64); }
+            if (_s.BeatGlow && _info.IsPlaying) { double tg = bands != null ? Math.Pow(bands[0], 1.6) : Math.Max(0, peak); _beat += (tg - _beat) * (tg > _beat ? 0.6 : 0.12); }
+            PulseCorner();
+            return;
+        }
         if (bands != null && bands.Any(b => b > 0.01f)) viz.StepBands(bands, st, dt); else viz.Step(peak, st, dt);
         var ac = _accent.Color; _accentArgb = 0xFF000000u | ((uint)ac.R << 16) | ((uint)ac.G << 8) | ac.B;
         if (_info.IsPlaying && (bands != null || peak >= 0)) { _bass = bands != null ? bands[0] : Math.Min(1, peak * 1.4f); System.Threading.Interlocked.Exchange(ref _bassTick, Environment.TickCount64); }

@@ -49,6 +49,24 @@ public class EdgeDockTests
         Assert.Equal(0, Dock(frac: -1).Y);
     }
 
+    [Theory]
+    [InlineData(IslandPosition.BottomRight, 2560 - 528, 1380 - 451)]
+    [InlineData(IslandPosition.BottomLeft, 0, 1380 - 451)]
+    [InlineData(IslandPosition.TopRight, 2560 - 528, 0)]
+    [InlineData(IslandPosition.TopLeft, 0, 0)]
+    public void TheCornerLightWindowIsFlushInTheCorner(IslandPosition p, int x, int y)
+    {
+        Assert.True(IslandPlacement.IsCorner(p));
+        Assert.Equal((x, y), IslandPlacement.PlaceCorner(p, 0, 0, 2560, 1380, 528, 451));
+    }
+
+    [Fact]
+    public void OnlyTheFourCornersCount()
+    {
+        Assert.False(IslandPlacement.IsCorner(IslandPosition.BottomCenter));
+        Assert.False(IslandPlacement.IsCorner(IslandPosition.TopCenter));
+    }
+
     [Fact]
     public void TheDockBehavesLikeATopRightIslandForTheWindowsThatOpenBesideIt()
     {

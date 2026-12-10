@@ -622,6 +622,8 @@ public sealed class SettingsWindow : Window
         Toggle("Notch style (top centre only: attach the island to the top edge of the screen)", () => _s.DockToTop, v => _s.DockToTop = v);
         Toggle("Stick to the right screen edge (a slim tab; the island slides out for goals, cards and when you rest the mouse on the tab, then slides back. Pick the monitor below; drag it up or down)",
             () => _s.EdgeDock, v => { if (_s.EdgeDock != v) { _s.EdgeDock = v; _s.OffsetX = _s.OffsetY = 0; } });
+        Toggle("Corner light (corner positions): the island rests as a thin L of light hugging the screen's corner and unfolds out of it for a card. Not with the right-edge dock", () => _s.CornerL, v => { if (_s.CornerL != v) { _s.CornerL = v; _s.OffsetX = _s.OffsetY = 0; } });
+        Toggle("Step aside (click-through on): a click that goes through the resting island onto the app under it tucks it onto the edge, and it comes back 4 seconds after you stop", () => _s.Sidestep, v => _s.Sidestep = v);
         Toggle("Allow drag to reposition (drag the island)", () => _s.AllowDrag, v => _s.AllowDrag = v);
         Button("Reset position", () => { _s.OffsetX = 0; _s.OffsetY = 0; });
         Group("Mouse");
@@ -671,6 +673,11 @@ public sealed class SettingsWindow : Window
         // ---------------- Football
         Section("Football", "", "Live scores, goal scorers and tables of the competitions you follow.");
         Toggle("Live football (scores from ESPN's public feed)", () => _s.FootballEnabled, v => _s.FootballEnabled = v, "⚽");
+        Toggle("Edge ticker: a slim strip on the edge of the screen with the live matches, one at a time (only while a match is on; not over fullscreen or while a game is played). Rest the mouse on it and click a match to open it", () => _s.TickerEnabled, v => _s.TickerEnabled = v);
+        Toggle("Edge ticker on the top edge (off: the bottom edge, just above the taskbar)", () => _s.TickerTop, v => _s.TickerTop = v);
+        Toggle("Edge ticker at half width, on the side the island is not on (off: the whole edge)", () => _s.TickerHalf, v => _s.TickerHalf = v);
+        Toggle("Edge ticker also when no match is live (today's kick-offs and what just finished)", () => _s.TickerAlways, v => _s.TickerAlways = v);
+        Slider("Edge ticker: seconds per match", 2, 12, 1, () => _s.TickerSeconds, v => _s.TickerSeconds = (int)v, "{0:0} s");
         Toggle("Fast goals (a goal is also read from ESPN's play-by-play, which has it some seconds before the scoreboard: the card comes first, with the scorer)", () => _s.FootballFastGoals, v => _s.FootballFastGoals = v);
         Toggle("Alert for every match in my competitions (off = only my teams below)", () => _s.FootballAlertAll, v => _s.FootballAlertAll = v);
         TextField("My teams (comma separated, e.g. Liverpool, Real Madrid, Al Ahly)", () => _s.FootballTeams, v => _s.FootballTeams = v.Trim(), false);
@@ -723,6 +730,10 @@ public sealed class SettingsWindow : Window
         Toggle("Weather (from open-meteo.com, animated rain, snow, storms, sun and stars)", () => _s.WeatherWidget, v => _s.WeatherWidget = v, "");
         TextField("Weather city (empty = Windows location, if allowed)", () => _s.WeatherLocation, v => _s.WeatherLocation = v.Trim(), false);
         Toggle("Show °F instead of °C", () => _s.WeatherFahrenheit, v => _s.WeatherFahrenheit = v);
+        Toggle("The PC's mood in one word in the resting island (مرتاح، مشغول، سخن، مخنوق، تعبان); a click says why. A dot only while music plays", () => _s.DeviceMood, v => _s.DeviceMood = v);
+        Toggle("How it really feels and what to wear (the felt temperature, humidity and a line on clothes, rain and dust)", () => _s.WeatherAdvice, v => _s.WeatherAdvice = v);
+        Toggle("The line on what to wear in Egyptian Arabic (off: English)", () => _s.WeatherTipArabic, v => _s.WeatherTipArabic = v);
+        Toggle("A morning line, once a day: how hot the day will feel and what to wear", () => _s.WeatherMorningTip, v => _s.WeatherMorningTip = v);
         Toggle("Rain and dust storm alerts (rain coming in the next hour, a thunderstorm, a dust storm, and when it's over; the island itself shows the rain or the dust while it lasts)", () => _s.SkyWatch, v => _s.SkyWatch = v);
         Slider("Weather refresh every", 10, 180, 10, () => _s.WeatherIntervalMinutes, v => _s.WeatherIntervalMinutes = (int)v, "{0:0} min");
         Toggle("Coloured weather icons", () => _s.ColoredWeatherIcons, v => _s.ColoredWeatherIcons = v);
