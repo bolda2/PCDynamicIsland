@@ -118,7 +118,7 @@ public partial class IslandWindow
         var h = hz < 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right; var v = bottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
         CornerLight.HorizontalAlignment = h; CornerLight.VerticalAlignment = v;
         CornerLight.RenderTransform = new ScaleTransform(hz < 0 ? -1 : 1, bottom ? 1 : -1);
-        if (CornerPath.Stroke != _cornerBrush) CornerPath.Stroke = _cornerBrush;
+        if (CornerPath.Stroke != _cornerBrush) { CornerPath.Stroke = _cornerBrush; CornerGlowPath.Stroke = _cornerBrush; }
         DockZone.Width = 150; DockZone.Height = 8; DockZone.HorizontalAlignment = h; DockZone.VerticalAlignment = v; DockZone.Margin = new Thickness(0);
         DockZone2.Width = 8; DockZone2.Height = 150; DockZone2.HorizontalAlignment = h; DockZone2.VerticalAlignment = v;
         UpdateCornerLight();

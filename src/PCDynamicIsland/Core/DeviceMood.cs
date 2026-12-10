@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 namespace PCDynamicIsland.Core;
 
@@ -43,6 +44,43 @@ public static class DeviceMood
 
     private static string N(double v) => Math.Round(v).ToString("0", CultureInfo.InvariantCulture);
     private static string Size(long bytes) => bytes >= 1L << 30 ? (bytes / (double)(1L << 30)).ToString("0.0", CultureInfo.InvariantCulture) + " جيجا" : (bytes >> 20) + " ميجا";
+
+    public const uint Green = 0xFF30D158, Orange = 0xFFFF9F0A, Red = 0xFFFF453A, Blue = 0xFF0A84FF;
+
+    private static int SevTemp(double? t) => t >= TempTired ? 2 : t >= TempHot ? 1 : 0;
+    private static int SevRam(double r) => r >= RamTired ? 2 : r >= RamChoked ? 1 : 0;
+    private static int SevDisk(double? d) => d is { } v ? (v <= DiskTired ? 2 : v <= DiskLow ? 1 : 0) : 0;
+    private static uint Sev(int sev) => sev >= 2 ? Red : sev == 1 ? Orange : Green;
+
+    /// <summary>The card that says why, in the island's check-up look: a ring with the mood, then a row for each vital with its figure and a bar,
+    /// the worst first, and the advice in the row that needs it.</summary>
+    public static CheckCard Card(MoodState s, MoodInputs i)
+    {
+        var rows = new List<(int Sev, CheckRow Row)>();
+        if (i.Cpu is { } cpu)
+        {
+            bool busy = cpu >= CpuBusy;
+            rows.Add((cpu >= 90 ? 1 : 0, new CheckRow("\u2699", cpu >= 90 ? Orange : busy ? Blue : Green, "المعالج", busy ? "شغال جامد دلوقتي، وده عادي لحد ما الشغل يخلص" : "هادي", N(cpu) + "%", Bar: cpu / 100)));
+        }
+        int sr = SevRam(i.Ram);
+        string ramNote = sr == 0 ? "عادي" : i.TopApp.Length > 0 ? $"أكتر واحد: {i.TopApp} واخد {Size(i.TopAppBytes)} — قفله يرجّعله النفس" : "قفل البرامج اللي مش محتاجها";
+        rows.Add((sr, new CheckRow("\U0001F9E0", Sev(sr), "الرام", ramNote, N(i.Ram) + "%", Bar: i.Ram / 100)));
+        double? temp = i.CpuTemp is { } c ? (i.GpuTemp is { } g ? Math.Max(c, g) : c) : i.GpuTemp;
+        if (temp is { } tv)
+        {
+            int st = SevTemp(tv);
+            string both = i.CpuTemp is { } ct && i.GpuTemp is { } gt ? $"المعالج {N(ct)}° · الكارت {N(gt)}°" : i.CpuTemp is { } c1 ? $"المعالج {N(c1)}°" : $"الكارت {N(i.GpuTemp!.Value)}°";
+            rows.Add((st, new CheckRow("\U0001F321", Sev(st), "الحرارة", st > 0 ? both + " — لو بقت عادة نضّف التراب" : both, N(tv) + "°", Bar: Math.Clamp(tv / 100, 0, 1))));
+        }
+        if (i.DiskFreePct is { } free)
+        {
+            int sd = SevDisk(free);
+            rows.Add((sd, new CheckRow("\U0001F4BE", Sev(sd), $"الهارد {i.Drive}:", sd > 0 ? $"فاضل {N(free)}% — ابدأ بالتنضيف" : $"فاضل {N(free)}%", N(free) + "%", Bar: Math.Clamp(free / 100, 0, 1))));
+        }
+        var ordered = new List<CheckRow>();
+        foreach (var r in rows.OrderByDescending(r => r.Sev)) ordered.Add(r.Row);
+        return new CheckCard(s.Title, s.Why, -1, s.Argb, ordered, Array.Empty<string>(), s.Emoji);
+    }
 
     public static MoodState Evaluate(MoodInputs i)
     {

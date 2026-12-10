@@ -75,6 +75,7 @@ public class WeatherAdviceTests
         var r = WeatherAdvice.For(Snap(24), null, false, true)!;
         Assert.Equal(FeelBand.Pleasant, r.Band);
         Assert.Equal("Cairo", r.Subtitle);
+        Assert.StartsWith("\U0001F455 ", r.Tip);
         Assert.Null(WeatherAdvice.For(null, null, false, true));
     }
 
@@ -93,5 +94,14 @@ public class WeatherAdviceTests
         var m = WeatherAdvice.Morning(Snap(30, 34, 70, null, null, 36), null, false, true)!.Value;     // humidity adds 4 degrees: a high of 36 feels like 40
         Assert.Contains("40°", m.Title);
         Assert.Contains("حر", m.Subtitle);
+    }
+
+    [Fact]
+    public void TheLineStartsWithAPictureOfWhatTheWeatherAsksFor()
+    {
+        Assert.Equal("\u2614", WeatherAdvice.Emoji(FeelBand.Hot, rain: true, dust: true));       // rain first
+        Assert.Equal("\U0001F637", WeatherAdvice.Emoji(FeelBand.Hot, rain: false, dust: true));
+        Assert.Equal("\U0001F975", WeatherAdvice.Emoji(FeelBand.Scorching, false, false));
+        Assert.Equal("\U0001F9E5", WeatherAdvice.Emoji(FeelBand.Cold, false, false));
     }
 }

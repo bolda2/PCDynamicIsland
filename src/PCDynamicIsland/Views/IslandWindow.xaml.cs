@@ -2235,7 +2235,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         CheckHost.Visibility = Visibility.Visible;
         _widgetW = 470; WidgetPanel.Width = _widgetW;
         view.Measure(new Size(_widgetW - 28, double.PositiveInfinity));
-        _widgetH = Math.Min(360, Math.Ceiling(view.DesiredSize.Height) + 24); WidgetPanel.Height = _widgetH;
+        _widgetH = Math.Min(392, Math.Ceiling(view.DesiredSize.Height) + 24); WidgetPanel.Height = _widgetH;       // four rows and a button need more than 360
     }
 
     /// <summary>A card drawn whole by its own view (the focus garden, the link check), with its own buttons.</summary>
@@ -2412,6 +2412,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         _moodChip = chip;
         RefreshChips();
         UpdateCornerLight();
+        if (flash && chip != null) MoodRipple();
     }
 
     public event Action? MoodRequested;
@@ -2423,8 +2424,23 @@ public partial class IslandWindow : Window, IIslandPresenter
     {
         var c = _moodChip!;
         var brush = ChipBrush(c.Argb);
-        MoodDot.Fill = brush; MoodWord.Foreground = brush; MoodWord.Text = c.Word;
-        MoodWord.Visibility = !_info.HasSession || DateTime.UtcNow < _moodFlashUntil ? Visibility.Visible : Visibility.Collapsed;
+        bool word = !_info.HasSession || DateTime.UtcNow < _moodFlashUntil;
+        MoodDot.Fill = brush; MoodHalo.Stroke = brush; MoodWord.Foreground = brush; MoodWord.Text = c.Word;
+        MoodWord.Visibility = word ? Visibility.Visible : Visibility.Collapsed;
+        // with its word the chip is a faint capsule of the mood's colour with a hairline; with only the dot it is just the orb
+        uint rgb = c.Argb & 0x00FFFFFF;
+        MoodCap.Background = word ? ChipBrush(rgb | 0x24000000) : Brushes.Transparent;
+        MoodCap.BorderBrush = word ? ChipBrush(rgb | 0x58000000) : Brushes.Transparent;
+        MoodCap.Padding = word ? new Thickness(5, 0, 8, 0) : new Thickness(2, 0, 2, 0);
+    }
+
+    /// <summary>The ring around the dot swells and fades once when the mood changes.</summary>
+    private void MoodRipple()
+    {
+        if (_effectsReduced || MoodCap.Visibility != Visibility.Visible) return;
+        var grow = new DoubleAnimation(1, 2.1, TimeSpan.FromMilliseconds(720)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop };
+        MoodHaloScale.BeginAnimation(ScaleTransform.ScaleXProperty, grow); MoodHaloScale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
+        MoodHalo.BeginAnimation(OpacityProperty, new DoubleAnimation(0.95, 0, TimeSpan.FromMilliseconds(720)) { FillBehavior = FillBehavior.Stop });
     }
 
     private void StartMoodFlashTimer()

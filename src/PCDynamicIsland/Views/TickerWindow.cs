@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using PCDynamicIsland.Core;
+using PCDynamicIsland.Modules;
 
 namespace PCDynamicIsland.Views;
 
@@ -18,7 +19,10 @@ namespace PCDynamicIsland.Views;
 /// </summary>
 public sealed class TickerWindow : Window
 {
-    private readonly TextBlock _text;
+    private readonly StackPanel _row;
+    private readonly TextBlock _status, _homeName, _awayName, _score, _tag;
+    private readonly Border _scoreCap;
+    private readonly Crest _homeCrest = new(), _awayCrest = new();
     private readonly Border _body;
     private readonly TranslateTransform _move = new();
     private readonly DispatcherTimer _page = new(), _peekTimer = new(), _flashTimer = new();
@@ -33,7 +37,9 @@ public sealed class TickerWindow : Window
 
     private static readonly FontFamily Display = new("Segoe UI Variable Display, Segoe UI");
     private static readonly SolidColorBrush Gold = Frozen(new SolidColorBrush(Color.FromRgb(0xF5, 0xD0, 0x6B))), Dim = Frozen(new SolidColorBrush(Color.FromRgb(0x9A, 0xA3, 0xB2))),
-        Red = Frozen(new SolidColorBrush(Color.FromRgb(0xFF, 0x45, 0x3A))), Rim = Frozen(new SolidColorBrush(Color.FromArgb(0xC8, 0xB9, 0x9A, 0x55)));
+        Red = Frozen(new SolidColorBrush(Color.FromRgb(0xFF, 0x45, 0x3A))), Rim = Frozen(new SolidColorBrush(Color.FromArgb(0xC8, 0xB9, 0x9A, 0x55))),
+        CapBg = Frozen(new SolidColorBrush(Color.FromArgb(0x26, 0xF5, 0xD0, 0x6B))), CapHot = Frozen(new SolidColorBrush(Color.FromArgb(0x55, 0xF5, 0xD0, 0x6B))), CapRim = Frozen(new SolidColorBrush(Color.FromArgb(0x55, 0xF5, 0xD0, 0x6B))),
+        Badge = Frozen(new SolidColorBrush(Color.FromArgb(0xEB, 0xFF, 0xFF, 0xFF)));
 
     private static T Frozen<T>(T f) where T : Freezable { f.Freeze(); return f; }
 
@@ -46,8 +52,17 @@ public sealed class TickerWindow : Window
         ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; ShowActivated = false; Topmost = true; Focusable = false;
         WindowStartupLocation = WindowStartupLocation.Manual; Left = -3000; Top = -3000; Width = 400; Height = 26;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
-        _text = new TextBlock { FontFamily = Display, FontSize = 12.5, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, RenderTransform = _move };
-        _body = new Border { Background = new SolidColorBrush(Color.FromArgb(0xEE, 0, 0, 0)), BorderBrush = Rim, Child = _text, Padding = new Thickness(14, 0, 14, 0), Cursor = System.Windows.Input.Cursors.Hand };
+        TextBlock Txt(double size, FontWeight w, Brush ink) => new() { FontFamily = Display, FontSize = size, FontWeight = w, Foreground = ink, VerticalAlignment = VerticalAlignment.Center };
+        _status = Txt(11.5, FontWeights.Normal, Dim); _status.Margin = new Thickness(0, 0, 11, 0);
+        _homeName = Txt(12.5, FontWeights.Normal, Brushes.White); _homeName.Margin = new Thickness(6, 0, 0, 0);
+        _awayName = Txt(12.5, FontWeights.Normal, Brushes.White); _awayName.Margin = new Thickness(0, 0, 6, 0);
+        _score = Txt(12.5, FontWeights.SemiBold, Gold);
+        _tag = Txt(11.5, FontWeights.SemiBold, Gold); _tag.Margin = new Thickness(10, 0, 0, 0);
+        // the score sits in a small gold-edged capsule between the two crests
+        _scoreCap = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 1, 8, 2), Margin = new Thickness(9, 0, 9, 0), Child = _score, BorderThickness = new Thickness(1), Background = CapBg, BorderBrush = CapRim };
+        _row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, RenderTransform = _move };
+        foreach (UIElement e in new UIElement[] { _status, _homeCrest, _homeName, _scoreCap, _awayName, _awayCrest, _tag }) _row.Children.Add(e);
+        _body = new Border { Background = new SolidColorBrush(Color.FromArgb(0xEE, 0, 0, 0)), BorderBrush = Rim, Child = _row, Padding = new Thickness(14, 0, 14, 0), Cursor = System.Windows.Input.Cursors.Hand };
         Content = _body;
         SourceInitialized += (_, _) =>
         {
@@ -122,29 +137,64 @@ public sealed class TickerWindow : Window
     {
         if (i < 0 || i >= _items.Count) return;
         var t = _items[i];
-        var (home, away) = TickerLogic.Names(t, _half ? 38 : 70);
+        var (home, away) = TickerLogic.Names(t, _half ? 30 : 60);
         string key = $"{t.Id}|{t.Status}|{t.HomeScore}|{t.AwayScore}|{tag}|{home}|{(i == _flashIdx)}";
         if (key == _shown && !animate) return;
         _shown = key;
         void Fill()
         {
-            _text.Inlines.Clear();
-            if (t.Live) _text.Inlines.Add(new System.Windows.Documents.Run("● ") { Foreground = Red });
-            _text.Inlines.Add(new System.Windows.Documents.Run(t.Status + "  ") { Foreground = Dim });
-            _text.Inlines.Add(new System.Windows.Documents.Run(home + " ") { FontWeight = t.Mine ? FontWeights.SemiBold : FontWeights.Normal });
-            _text.Inlines.Add(t.HasScore ? new System.Windows.Documents.Run($"{t.HomeScore} – {t.AwayScore}") { Foreground = Gold, FontWeight = FontWeights.SemiBold } : new System.Windows.Documents.Run("×") { Foreground = Dim });
-            _text.Inlines.Add(new System.Windows.Documents.Run(" " + away) { FontWeight = t.Mine ? FontWeights.SemiBold : FontWeights.Normal });
-            if (tag.Length > 0) _text.Inlines.Add(new System.Windows.Documents.Run("   " + tag) { Foreground = Gold, FontWeight = FontWeights.SemiBold });
+            _status.Inlines.Clear();
+            if (t.Live) _status.Inlines.Add(new System.Windows.Documents.Run("\u25CF ") { Foreground = Red });
+            _status.Inlines.Add(new System.Windows.Documents.Run(t.Status));
+            _homeName.Text = home; _awayName.Text = away;
+            _homeName.FontWeight = _awayName.FontWeight = t.Mine ? FontWeights.SemiBold : FontWeights.Normal;
+            _score.Text = t.HasScore ? $"{t.HomeScore} \u2013 {t.AwayScore}" : "\u00D7";
+            _score.Foreground = t.HasScore ? Gold : Dim;
+            _scoreCap.Background = i == _flashIdx ? CapHot : CapBg;
+            _tag.Text = tag; _tag.Visibility = tag.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _homeCrest.Set(t.HomeId, t.HomeArgb); _awayCrest.Set(t.AwayId, t.AwayArgb);
         }
-        if (!animate || !IsVisible || !SystemParameters.ClientAreaAnimation) { Fill(); _text.Opacity = 1; _move.Y = 0; return; }
+        if (!animate || !IsVisible || !SystemParameters.ClientAreaAnimation) { Fill(); _row.Opacity = 1; _move.Y = 0; return; }
         var outA = new DoubleAnimation(0, TimeSpan.FromMilliseconds(130)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
         outA.Completed += (_, _) =>
         {
             Fill();
             _move.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(_bottom ? 7 : -7, 0, TimeSpan.FromMilliseconds(260)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-            _text.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(240)));
+            _row.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(240)));
         };
-        _text.BeginAnimation(OpacityProperty, outA);
+        _row.BeginAnimation(OpacityProperty, outA);
+    }
+
+    /// <summary>A team's crest (a dot in its colour until the picture arrives; a light badge behind a dark crest so it shows on black).</summary>
+    private sealed class Crest : Border
+    {
+        private readonly Image _img = new() { Width = 15, Height = 15, Stretch = Stretch.Uniform, Visibility = Visibility.Collapsed };
+        private readonly System.Windows.Shapes.Ellipse _dot = new() { Width = 9, Height = 9, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        private string _id = "";
+
+        public Crest()
+        {
+            Width = 19; Height = 19; CornerRadius = new CornerRadius(9.5); VerticalAlignment = VerticalAlignment.Center;
+            var g = new Grid(); g.Children.Add(_dot); g.Children.Add(_img);
+            Child = g;
+            RenderOptions.SetBitmapScalingMode(_img, BitmapScalingMode.HighQuality);
+        }
+
+        public void Set(string id, uint argb)
+        {
+            _id = id; _img.Source = null; _img.Visibility = Visibility.Collapsed; Background = Brushes.Transparent;
+            _dot.Fill = new SolidColorBrush(Color.FromRgb((byte)(argb >> 16), (byte)(argb >> 8), (byte)argb)); _dot.Visibility = Visibility.Visible;
+            if (id.Length == 0) return;
+            var task = FootballImages.LogoAsync(id);
+            void Apply(System.Windows.Media.Imaging.BitmapSource? bmp)
+            {
+                if (bmp == null || _id != id) return;
+                _img.Source = bmp; _img.Visibility = Visibility.Visible; _dot.Visibility = Visibility.Collapsed;
+                Background = FootballImages.IsDarkCrest(bmp) ? Badge : Brushes.Transparent;
+            }
+            if (task.IsCompletedSuccessfully) Apply(task.Result);
+            else task.ContinueWith(x => Dispatcher.BeginInvoke(new Action(() => Apply(x.IsCompletedSuccessfully ? x.Result : null))), System.Threading.Tasks.TaskScheduler.Default);
+        }
     }
 
     /// <summary>Into its place on the edge of the work area (pixels, so it is exact on any scaling).</summary>

@@ -265,28 +265,29 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 ## v1.32 — the weather as it feels, the PC's mood in a word, stepping aside, a corner of light and an edge ticker
 
 - **The weather as it feels, and what to wear.** The weather card now carries Open-Meteo's own *felt* temperature (humidity, wind and sun counted
-  in), the humidity, a bar coloured and filled by the heat, and one line on what to wear, in Egyptian Arabic (or English): seven bands from a
+  in), the humidity, a bar coloured and filled by the heat, and one line on what to wear, with a small picture of it (sunglasses, a coat, an umbrella, a mask), in Egyptian Arabic (or English): seven bands from a
   coat and a scarf to "light, pale cotton, water with you, and out of the sun from 12 to 4", then at most two things worth knowing: rain on the way
   (with the minutes), dust, a strong wind, a cold night after a warm day, a heavy humid heat. The line reads right to left even though the
   card doesn't. Once each morning (07:00 to 12:00, with the first reading of the day, not while a game runs) a card says how hot the day will feel
   and what to wear for it. Settings > Widgets: the line, its language, the morning card.
-- **The PC's mood in one word** in the resting island: مرتاح (comfortable), مشغول (busy), سخن (hot), مخنوق (choked) or تعبان (tired), with a coloured
-  dot. It reads numbers that cost nothing every 5 seconds: processor and memory load, the temperatures Argus already gives, the free space of the
+- **The PC's mood in one word** in the resting island: مرتاح (comfortable), مشغول (busy), سخن (hot), مخنوق (choked) or تعبان (tired), as a small
+  orb with a ring inside a faint capsule of its colour (the ring swells once when the mood changes). It reads numbers that cost nothing every 5 seconds: processor and memory load, the temperatures Argus already gives, the free space of the
   system drive; the worst of them decides, two at once (or one far gone) make it tired, and the word changes only after the new mood has held for
   20 seconds (30 to calm down), so it never flickers. While music plays it is only the dot (the word shows for 3 seconds when the mood changes). A click
-  on it opens a card that says why ("Chrome 4.3 GB of your 94 % memory") with a button that closes that app the friendly way, and what to do. It
-  stops reading while a game is played.
+  on it opens the island's check-up card: a ring with the mood, then a row for each vital (processor, memory, temperature, free space) with its
+  figure and a bar, the worst first, and the advice in the row that needs it ("Chrome is using 4.3 GB: closing it gives memory back"), with a button
+  that closes that app the friendly way. It stops reading while a game is played.
 - **Stepping aside** (needs click-through on, which is how the island already works): a click that goes through the resting island onto the app under
   it means you are working there, so the island tucks onto the nearest edge (a slim tab stays) and comes back 4 seconds after your last click or key.
   It remembers the place: a second click under it in the same window within two minutes keeps it away until the window changes or you leave the
   PC alone for 90 seconds. Resting the mouse on the tab brings it out for a moment. The keyboard is read as "keys are being pressed and the mouse
   isn't moving", not as the text caret, because most modern apps don't tell where their caret is. Settings > Island & position.
 - **A corner of light** (option, corner positions, not with the right-edge dock): the island rests as a thin L of light hugging the screen's corner,
-  fading along both edges, in gold, in the song's colour while music plays (swelling with the bass), or in the PC's mood colour when it isn't
+  fading along both edges with a soft bloom and a bright knob at the joint, in gold, in the song's colour while music plays (swelling with the bass), or in the PC's mood colour when it isn't
   comfortable. A card, a goal or a volume change unfolds out of the corner and folds back into it; resting the mouse on either arm brings the island
   out. The window sits flush in the corner and nothing of the island is drawn while it is away.
 - **An edge ticker** (option): a slim strip on the bottom (or top) edge of the work area, half the width on the side the island is not on (or the
-  whole edge), with one live match at a time ("● 67'  Al Ahly 1 – 0 Zamalek"), turning to the next every few seconds (2 to 12, your choice). Pages,
+  whole edge), with one live match at a time (the minute, both crests, and the score in a small gold-edged capsule), turning to the next every few seconds (2 to 12, your choice). Pages,
   not a scroll: it moves for a moment and rests, so it costs nothing in between. Your team's match comes first; a goal lights the strip gold for six
   seconds; with "always" it also lists today's kick-offs and what just finished. The mouse goes through it; rest it there and a click opens the match.
   It is up only while a match is on (or always), and down in a fullscreen app, while a game is played and while the island is hidden. It covers the last

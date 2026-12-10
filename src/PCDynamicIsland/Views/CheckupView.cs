@@ -147,9 +147,13 @@ public sealed class CheckupView : StackPanel
         move.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(320)) { BeginTime = begin, EasingFunction = ease });
     }
 
+    private static readonly FontFamily EmojiFont = new("Segoe UI Emoji");
+    /// <summary>An icon-font glyph (private use area) or an emoji.</summary>
+    private static bool IsEmoji(string g) => g.Length > 0 && !(g[0] >= '\uE000' && g[0] <= '\uF8FF');
+
     private static TextBlock Icon(string glyph, double size, Brush ink) => new()
     {
-        Text = glyph, FontFamily = DarkUi.Icons, FontSize = size, Foreground = ink, HorizontalAlignment = HorizontalAlignment.Center,
+        Text = glyph, FontFamily = IsEmoji(glyph) ? EmojiFont : DarkUi.Icons, FontSize = size, Foreground = ink, HorizontalAlignment = HorizontalAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center, FlowDirection = FlowDirection.LeftToRight,
     };
 

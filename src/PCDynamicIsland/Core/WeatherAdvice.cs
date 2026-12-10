@@ -55,6 +55,16 @@ public static class WeatherAdvice
         _ => "Freezing: a coat and a scarf.",
     };
 
+    /// <summary>A small picture to start the line: the rain, the dust, or the clothes the weather asks for.</summary>
+    public static string Emoji(FeelBand band, bool rain, bool dust) => rain ? "\u2614" : dust ? "\U0001F637" : band switch
+    {
+        FeelBand.Scorching => "\U0001F975",
+        FeelBand.Hot => "\U0001F60E",
+        FeelBand.Warm or FeelBand.Pleasant => "\U0001F455",
+        FeelBand.Cool or FeelBand.Cold => "\U0001F9E5",
+        _ => "\U0001F9E3",
+    };
+
     /// <summary>What to wear for the weather as it is felt, with the things worth knowing added (at most two, most pressing first).</summary>
     public static string Tip(double feelsC, double tempC, int? humidity, double? windKmh, double? gustsKmh, int? rainInMin, bool rainingNow,
         double? dust, double? tonightMinC, bool arabic)
@@ -92,7 +102,8 @@ public static class WeatherAdvice
         double feels = w.FeelsC ?? w.TempC;
         var band = BandOf(feels);
         bool rainNow = sky is { RainNow: > 0.05 } || sky?.State is Sky.Rain or Sky.Storm;
-        string tip = Tip(feels, w.TempC, w.Humidity, w.WindKmh, sky?.Gusts, sky?.RainInMinutes, rainNow, sky?.Dust, w.TonightMinC, arabic);
+        bool soon = sky?.RainInMinutes is > 0 and <= 90;
+        string tip = Emoji(band, rainNow || soon, sky?.Dust is >= WeatherWatch.DustWindy) + " " + Tip(feels, w.TempC, w.Humidity, w.WindKmh, sky?.Gusts, sky?.RainInMinutes, rainNow, sky?.Dust, w.TonightMinC, arabic);
         string line = w.FeelsC != null ? Line(w.Place, feels, w.Humidity, fahrenheit) : w.Place;
         return new WeatherAdviceResult(band, tip, line, BarOf(feels), ColourOf(band));
     }
@@ -105,7 +116,7 @@ public static class WeatherAdvice
         double feelsMax = max + Math.Clamp(offset, -6, 8);
         var band = BandOf(feelsMax);
         string title = arabic ? $"صباح الخير — النهارده الإحساس لحد {Deg(feelsMax, fahrenheit)}" : $"Good morning — it will feel like {Deg(feelsMax, fahrenheit)} today";
-        string tip = Tip(feelsMax, max, w.Humidity, w.WindKmh, sky?.Gusts, sky?.RainInMinutes, false, sky?.Dust, w.TonightMinC, arabic);
+        string tip = Emoji(band, sky?.RainInMinutes is > 0 and <= 90, sky?.Dust is >= WeatherWatch.DustWindy) + " " + Tip(feelsMax, max, w.Humidity, w.WindKmh, sky?.Gusts, sky?.RainInMinutes, false, sky?.Dust, w.TonightMinC, arabic);
         return (title, tip, ColourOf(band));
     }
 }

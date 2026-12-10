@@ -38,9 +38,9 @@ public partial class App
         _island.SetShown(true);
         var items = new System.Collections.Generic.List<TickerItem>
         {
-            new("1", "Al Ahly", "Zamalek", "AHL", "ZAM", 1, 0, "67'", true, true, true),
-            new("2", "Liverpool", "Real Madrid", "LIV", "RMA", 2, 2, "HT", true, false, true),
-            new("3", "Barcelona", "Atletico Madrid", "BAR", "ATM", 0, 0, "21:00", false, false, false),
+            new("1", "Al Ahly", "Zamalek", "AHL", "ZAM", 1, 0, "67'", true, true, true, "", "", 0xFFD32F2F, 0xFFF5F5F5),
+            new("2", "Liverpool", "Real Madrid", "LIV", "RMA", 2, 2, "HT", true, false, true, "364", "86", 0xFFC8102E, 0xFFFFFFFF),
+            new("3", "Barcelona", "Atletico Madrid", "BAR", "ATM", 0, 0, "21:00", false, false, false, "83", "1068", 0xFFA50044, 0xFFCB3524),
         };
         _ticker ??= new TickerWindow();
         _ticker.PageEvery = TimeSpan.FromSeconds(2.5);

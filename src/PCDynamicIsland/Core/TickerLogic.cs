@@ -5,7 +5,8 @@ using System.Linq;
 namespace PCDynamicIsland.Core;
 
 /// <summary>One match on the edge ticker.</summary>
-public sealed record TickerItem(string Id, string Home, string Away, string HomeTag, string AwayTag, int HomeScore, int AwayScore, string Status, bool Live, bool Mine, bool HasScore);
+public sealed record TickerItem(string Id, string Home, string Away, string HomeTag, string AwayTag, int HomeScore, int AwayScore, string Status, bool Live, bool Mine, bool HasScore,
+    string HomeId = "", string AwayId = "", uint HomeArgb = 0xFF808080, uint AwayArgb = 0xFF808080);
 
 /// <summary>What the edge ticker shows: the live matches (yours first, as in the island), and with "always" also today's kick-offs to come and
 /// what finished in the last hours. Nothing at all when no match is on and it isn't asked to always show. Pure.</summary>
@@ -24,7 +25,7 @@ public static class TickerLogic
             list.AddRange(all.Where(m => m.Finished && (nowUtc - m.StartUtc).TotalHours < 5).OrderByDescending(m => m.StartUtc));
         }
         return list.Take(MaxItems).Select(m => new TickerItem(m.Id, m.Home, m.Away, m.HomeTag, m.AwayTag, m.HomeScore, m.AwayScore,
-            m.Live ? LiveTicker.Clock(m, sincePoll) : m.Finished ? "FT" : Formatters.Time(m.StartUtc.ToLocalTime()), m.Live, Football.IsFollowed(m, myTeams), m.State != "pre")).ToList();
+            m.Live ? LiveTicker.Clock(m, sincePoll) : m.Finished ? "FT" : Formatters.Time(m.StartUtc.ToLocalTime()), m.Live, Football.IsFollowed(m, myTeams), m.State != "pre", m.HomeId, m.AwayId, m.HomeArgb, m.AwayArgb)).ToList();
     }
 
     /// <summary>The names, or the three-letter tags when the names would not fit on the line.</summary>

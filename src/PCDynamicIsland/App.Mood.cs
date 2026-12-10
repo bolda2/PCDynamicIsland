@@ -33,13 +33,17 @@ public partial class App
         After(6, MoodTick);
     }
 
+    private MoodInputs? _moodInputs;
+
     private void MoodTick()
     {
         try
         {
             if (!_s.DeviceMood) { if (_moodShownOnce) { _island.SetCompactMood(null); _moodShownOnce = false; _moodTracker.Reset(); } return; }
             if (_gameLite || _studio) return;
-            var now = DeviceMood.Evaluate(ReadMoodInputs());
+            var inputs = ReadMoodInputs();
+            _moodInputs = inputs;
+            var now = DeviceMood.Evaluate(inputs);
             bool changed = _moodTracker.Update(now, DateTime.UtcNow);
             var shown = _moodTracker.Shown!;
             _island.SetCompactMood(new MoodChip(shown.Word, shown.Argb), flash: changed && _moodShownOnce);
@@ -81,16 +85,21 @@ public partial class App
         return new MoodInputs(cpu, ram, t?.CpuTemp, t?.GpuTemp, _moodDiskFree, _moodDrive, _moodTopApp, _moodTopBytes);
     }
 
-    /// <summary>The card that says why the PC feels the way it does, with what to do about it.</summary>
+    /// <summary>The card that says why the PC feels the way it does: a ring with the mood, a row for each vital with its figure and bar (the worst
+    /// first), and a button that closes the app holding the memory, when that is the trouble.</summary>
     private void ShowMoodCard()
     {
-        var m = _moodTracker.Shown ?? DeviceMood.Evaluate(ReadMoodInputs());
-        string body = m.Figures + (m.Advice.Length > 0 ? "\n" + m.Advice : "");
-        string a1 = "", a2 = "التفاصيل";
+        var inputs = _moodInputs ?? ReadMoodInputs();
+        var m = _moodTracker.Shown ?? DeviceMood.Evaluate(inputs);
+        _mgr.Show(MoodRequest(m, inputs, _moodTopApp, _moodTopProcess), true);
+    }
+
+    private IslandRequest MoodRequest(MoodState m, MoodInputs inputs, string app, string proc)
+    {
+        string a1 = "";
         Action? o1 = null;
-        if (m.Mood is Mood.Choked or Mood.Tired && _moodTopApp.Length > 0 && _moodTopProcess.Length > 0)
+        if (m.Mood is Mood.Choked or Mood.Tired && app.Length > 0 && proc.Length > 0 && inputs.Ram >= DeviceMood.RamChoked)
         {
-            string app = _moodTopApp, proc = _moodTopProcess;
             a1 = "اقفل " + app;
             o1 = () =>
             {
@@ -99,9 +108,9 @@ public partial class App
                     "ممكن يسألك تحفظ الأول", Glyph: "\uE73E", Tint: Color.FromRgb(0x30, 0xD1, 0x58), Motion: "check", Rtl: true));
             };
         }
-        _mgr.Show(new IslandRequest(IslandKind.Summary, 2, "mood:" + DateTime.Now.Ticks, 12, m.Title, m.Why, Glyph: m.Emoji, EmojiGlyph: true, Body: body, Tall: true,
+        return new IslandRequest(IslandKind.Summary, 2, "mood:" + DateTime.Now.Ticks, 14, m.Title, m.Why, Glyph: m.Emoji, EmojiGlyph: true,
             Tint: Color.FromRgb((byte)(m.Argb >> 16), (byte)(m.Argb >> 8), (byte)m.Argb), Rtl: true,
-            Action1: a1, OnAction1: o1, Action2: a2, OnAction2: () => _mgr.Show(BuildCard(IslandKind.SystemStats), true)), true);
+            Action1: a1, OnAction1: o1, Check: DeviceMood.Card(m, inputs));
     }
 
     /// <summary>Preview (<c>--widget mood-ok | mood-busy | mood-hot | mood-ram | mood-tired</c>): the resting island's word and the card, with made-up readings.</summary>
@@ -119,8 +128,6 @@ public partial class App
         };
         var m = DeviceMood.Evaluate(i);
         _island.SetCompactMood(new MoodChip(m.Word, m.Argb));
-        After(1.2, () => _mgr.Show(new IslandRequest(IslandKind.Summary, 2, "mood-demo", 12, m.Title, m.Why, Glyph: m.Emoji, EmojiGlyph: true,
-            Body: m.Figures + (m.Advice.Length > 0 ? "\n" + m.Advice : ""), Tall: true, Tint: Color.FromRgb((byte)(m.Argb >> 16), (byte)(m.Argb >> 8), (byte)m.Argb), Rtl: true,
-            Action1: i.TopApp.Length > 0 ? "اقفل " + i.TopApp : "", Action2: "التفاصيل"), true));
+        After(1.2, () => _mgr.Show(MoodRequest(m, i, i.TopApp, i.TopApp.ToLowerInvariant()), true));
     }
 }
