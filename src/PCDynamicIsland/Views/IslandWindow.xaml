@@ -416,11 +416,24 @@
                         <Grid x:Name="WidgetBarHost" Height="4" Margin="0,10,0,0" Visibility="Collapsed">
                             <Border CornerRadius="2" Background="#33FFFFFF"/>
                             <Border x:Name="WidgetBarFill" CornerRadius="2" HorizontalAlignment="Left" Width="0"/>
+                            <!-- a glowing cap on the end of the fill and, on a critical battery, a warning mark just after it (a canvas: it lays out
+                                 nothing, so nothing is clipped to the bar's 4 px; the code moves both with the fill) -->
+                            <Canvas x:Name="WidgetBarMarks" HorizontalAlignment="Left" VerticalAlignment="Top" Width="0" Height="0" IsHitTestVisible="False">
+                                <Ellipse x:Name="WidgetBarCap" Width="9" Height="9" Canvas.Left="0" Canvas.Top="-2.5" Visibility="Collapsed"/>
+                                <TextBlock x:Name="WidgetBarWarn" Text="&#xE7BA;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15" Foreground="#FF5A4F"
+                                           Canvas.Left="0" Canvas.Top="-8.5" Visibility="Collapsed"/>
+                            </Canvas>
                         </Grid>
                         <!-- the rain map (next two hours) on rain cards and the weather card's Rain map -->
                         <v:RainView x:Name="RainMapView" Height="150" Margin="0,10,0,0" Visibility="Collapsed"/>
                         <v:CannonView x:Name="CannonArt" Height="104" Margin="0,10,0,0" Visibility="Collapsed"/>
                     </StackPanel>
+                    <!-- the network card's trail: the last download speeds as a small line, bottom right -->
+                    <Canvas x:Name="NetSparkHost" Width="76" Height="20" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,18,13"
+                            IsHitTestVisible="False" Visibility="Collapsed">
+                        <Path x:Name="NetSparkFill" StrokeThickness="0"/>
+                        <Path x:Name="NetSparkLine" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                    </Canvas>
                     <StackPanel x:Name="MatchBtns" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"
                                 Margin="0,10,14,0" Visibility="Collapsed">
                         <Button x:Name="MatchBtn1" Style="{StaticResource PillBtn}" Height="26" MinWidth="52" Visibility="Collapsed"/>
@@ -467,9 +480,18 @@
                             </Grid>
                         </Border>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0">
-                            <TextBlock x:Name="NoticeTitle" Foreground="White" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="NoticeTitle" Foreground="White" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="NoticeTime" Grid.Column="1" Foreground="#99FFFFFF" FontSize="11" Margin="10,2,0,0" Visibility="Collapsed"/>
+                            </Grid>
                             <TextBlock x:Name="NoticeMsg" Foreground="#D6FFFFFF" FontSize="12" TextWrapping="Wrap" MaxHeight="32"
                                        TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                            <!-- the app the message came from, as a small tag -->
+                            <Border x:Name="NoticeChip" Margin="0,6,0,0" HorizontalAlignment="Left" CornerRadius="8" Padding="8,1.5,8,2" BorderThickness="1"
+                                    BorderBrush="#3DFFFFFF" Background="#16FFFFFF" Visibility="Collapsed">
+                                <TextBlock x:Name="NoticeChipText" FontSize="10.5" Foreground="#D0FFFFFF"/>
+                            </Border>
                         </StackPanel>
                     </Grid>
                 </Grid>

@@ -76,9 +76,10 @@ public partial class App
             _moodAppAt = DateTime.UtcNow;
             _ = Task.Run(() =>
             {
-                var heavy = GameCenterModule.HeavyApps();
-                var top = heavy.OrderByDescending(h => h.Bytes).Cast<(string Name, long Bytes)?>().FirstOrDefault();
-                _moodTopProcess = top?.Name ?? ""; _moodTopApp = top is { } h ? GameCenter.Name(h.Name) : ""; _moodTopBytes = top?.Bytes ?? 0;
+                string name = ""; long bytes = 0;
+                foreach (var h in GameCenterModule.HeavyApps())
+                    if (h.Bytes > bytes) { name = h.Name; bytes = h.Bytes; }
+                _moodTopProcess = name; _moodTopApp = name.Length > 0 ? GameCenter.Name(name) : ""; _moodTopBytes = bytes;
             });
         }
         else if (ram < DeviceMood.RamChoked - 5) { _moodTopApp = ""; _moodTopProcess = ""; _moodTopBytes = 0; }

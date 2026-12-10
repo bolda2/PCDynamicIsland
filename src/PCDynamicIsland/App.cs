@@ -47,6 +47,7 @@ public sealed partial class App : Application
     private readonly NotificationHistory _history = new(20);
     private bool _privMic, _privCam;
     private NetworkSpeed? _speed;
+    private readonly List<double> _netTrail = new();      // the last download speeds: the network card's small line
     private int _page;
     private bool? _startupApplied;
     private CalendarModule _calendar = null!;
@@ -356,7 +357,8 @@ public sealed partial class App : Application
                     return;
                 }
                 _mgr.Submit(new IslandRequest(IslandKind.Notification, 2, $"n:{n.Source}|{n.Title}|{n.Message}", n.Seconds, n.Title, n.Message,
-                    Glyph: own ? "" : glyph, Tint: own ? null : Color.FromRgb((byte)(argb >> 16), (byte)(argb >> 8), (byte)argb), Motion: own ? "" : motion, IconKey: iconKey));
+                    Glyph: own ? "" : glyph, Tint: own ? null : Color.FromRgb((byte)(argb >> 16), (byte)(argb >> 8), (byte)argb), Motion: own ? "" : motion, IconKey: iconKey,
+                    Chip: !own && n.AppId.Length > 0 && n.Source is not ("" or "Notification") ? n.Source : ""));      // a message from an app (a mirrored Windows notice) says which app, and when
                 if (_s.AppointmentSuggest && !own && n.Source is not ("reminder" or "timer")) SuggestAppointment(n);
                 if (_island.IsShowingWidget(IslandKind.History)) _island.RefreshWidget(HistoryCard());
             });
@@ -398,7 +400,12 @@ public sealed partial class App : Application
             else _island.RefreshWidget(WidgetCards.Battery(b.Snapshot, "update"));
         }));
         _bus.Subscribe<NetworkStatusChanged>(n => UI(() => { if (_s.NetworkNotifications) _mgr.Submit(WidgetCards.NetworkStatus(n)); }));
-        _bus.Subscribe<NetworkSpeed>(n => UI(() => { _speed = n; _island.RefreshWidget(WidgetCards.NetSpeed(n)); SetNetChip(n); }));
+        _bus.Subscribe<NetworkSpeed>(n => UI(() =>
+        {
+            _speed = n;
+            _netTrail.Add(n.Online ? n.DownBytesPerSec : 0); if (_netTrail.Count > 40) _netTrail.RemoveAt(0);
+            _island.RefreshWidget(WidgetCards.NetSpeed(n, _netTrail)); SetNetChip(n);
+        }));
         _bus.Subscribe<WeatherUpdated>(w => UI(() => { _island.RefreshWidget(WeatherCard(w.Snapshot, w.Error)); MaybeMorningTip(w.Snapshot); }));
         _bus.Subscribe<SkyChanged>(c => UI(() => OnSky(c)));
         _bus.Subscribe<TempAlertDue>(t => UI(() => OnTempAlert(t)));
@@ -469,7 +476,7 @@ public sealed partial class App : Application
                 return _s.BatteryWidget ? WidgetCards.Battery(_battery.Read(), "update") : WidgetCards.Disabled(k, "Battery widget");
             case IslandKind.Network:
                 if (!_s.NetworkWidget) return WidgetCards.Disabled(k, "Network widget");
-                return _speed != null ? WidgetCards.NetSpeed(_speed) : WidgetCards.NetworkMeasuring(_network.Online, _network.NetworkKind, _network.NetworkName);
+                return _speed != null ? WidgetCards.NetSpeed(_speed, _netTrail) : WidgetCards.NetworkMeasuring(_network.Online, _network.NetworkKind, _network.NetworkName);
             case IslandKind.Weather:
                 if (!_s.WeatherWidget) return WidgetCards.Disabled(k, "Weather widget");
                 var wc = WeatherCard(_weather.Latest, _weather.LastError);
@@ -560,7 +567,7 @@ public sealed partial class App : Application
             case "netuse": WhoUsesTheInternet(); break;
             case "lights": TestLights(); break;
             case "reel": StudioReel(); break;
-            case "tour": case "tour-test": case "tour-looks": case "tour-extra": StudioTour(cmd); break;
+            case "tour": case "tour-test": case "tour-looks": case "tour-extra": case "tour-shots": case "tour-shots-cards": StudioTour(cmd); break;
             case "perf-idle": case "perf-music": case "perf-game": case "perf-player": DemoPerf(cmd); break;
             case "settings": ShowSettings(); break;
             case "summary": _mgr.Show(BuildCard(IslandKind.Summary), false); break;

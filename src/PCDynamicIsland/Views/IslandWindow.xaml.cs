@@ -33,7 +33,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// <summary>The live weather look (rain, storm, dust; Clear = none).</summary>
     public void SetSky(Sky s) => SkyLayer.State = s;
 
-    private Color _topColor = Color.FromRgb(0x5A, 0xC8, 0xFA);
+    private Color _topColor = Color.FromRgb(0x5A, 0xC8, 0xFA), _topBarColor;
 
     /// <summary>The thin colour line along the top of an open card (cards, notifications, the music card); none while resting.</summary>
     private void UpdateTopBar()
@@ -42,6 +42,8 @@ public partial class IslandWindow : Window, IIslandPresenter
         CardTopBar.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         if (!on) return;
         var c = _mode == IslandMode.Media ? _accent.Color : _topColor;
+        if (CardTopBar.Fill != null && c == _topBarColor) return;            // the same colour: nothing to rebuild
+        _topBarColor = c;
         var fill = new LinearGradientBrush(new GradientStopCollection
         {
             new(Color.FromArgb(0, c.R, c.G, c.B), 0), new(Color.FromArgb(0xE6, c.R, c.G, c.B), 0.18),
@@ -104,6 +106,12 @@ public partial class IslandWindow : Window, IIslandPresenter
     private IslandKind? _reportedWidget;
     private string? _badge;
     private readonly SolidColorBrush _barBrush = new(Color.FromRgb(0x5A, 0xC8, 0xFA));
+    private double _noticeH = 76;                                   // a notice that names its app is taller: the tag sits under the text
+    private Color _capGlow;                                         // the glow behind the cap on a card's bar (set again only when the colour changes)
+    private static readonly SolidColorBrush SparkStroke = MakeSparkStroke();
+    private static readonly LinearGradientBrush SparkFillBrush = MakeSparkFill();
+    private static SolidColorBrush MakeSparkStroke() { var b = new SolidColorBrush(Color.FromRgb(0x64, 0xD2, 0xFF)); b.Freeze(); return b; }
+    private static LinearGradientBrush MakeSparkFill() { var b = new LinearGradientBrush(Color.FromArgb(0x59, 0x64, 0xD2, 0xFF), Color.FromArgb(0x00, 0x64, 0xD2, 0xFF), 90); b.Freeze(); return b; }
     private CompactStyle _cstyle = (CompactStyle)(-1);
     private AppTheme? _appTheme; private Color? _appColor; private Color? _chromeColor;
     private bool _privMic, _privCam;
@@ -271,6 +279,8 @@ public partial class IslandWindow : Window, IIslandPresenter
         Bubble.SizeChanged += (_, _) => PlaceBubble();
         Bubble.MouseLeftButtonUp += (_, e) => { e.Handled = true; try { _bubbleClick?.Invoke(); } catch (Exception ex) { Logger.Error("Bubble action failed", ex); } };
         WidgetBarFill.Background = _barBrush;
+        WidgetBarCap.Fill = _barBrush;
+        NetSparkLine.Stroke = SparkStroke; NetSparkFill.Fill = SparkFillBrush;
         StatusText.TextTrimming = TextTrimming.CharacterEllipsis;
 
         // file shelf: drop files on the island, drag them out of the card's tile
@@ -1121,6 +1131,40 @@ public partial class IslandWindow : Window, IIslandPresenter
         return path;
     }
 
+    /// <summary>A picture of the island as it is now, on a clear background (the alpha is kept), drawn from the island's own visuals: nothing
+    /// behind it on the screen is captured and the window may be invisible. For the catalogue of looks (<c>--widget tour-shots</c>).
+    /// <paramref name="wholeWindow"/> keeps the whole canvas (the docked and corner states, where the pill sits somewhere else).</summary>
+    public string SaveStill(string path, double k = 2, bool wholeWindow = false)
+    {
+        var root = (FrameworkElement)Content;
+        root.UpdateLayout();
+        Rect Of(FrameworkElement e) { try { return e.TransformToAncestor(root).TransformBounds(new Rect(e.RenderSize)); } catch { return Rect.Empty; } }
+        var bounds = new Rect(0, 0, root.ActualWidth, root.ActualHeight);
+        var area = bounds;
+        if (!wholeWindow)
+        {
+            area = Of(Pill);
+            if (_splitShown) area.Union(Of(MatchIsland));
+            if (ClockTab.Visibility == Visibility.Visible) area.Union(Of(ClockTab));
+            if (_bubbleShown) area.Union(Of(Bubble));
+            if (area.IsEmpty) area = bounds;
+            else
+            {
+                area = new Rect(area.X - 56, area.Y - 26, area.Width + 112, area.Height + 26 + 90);      // the glow and the shadow reach this far
+                area.Intersect(bounds);
+            }
+        }
+        var all = new RenderTargetBitmap((int)Math.Ceiling(bounds.Width * k), (int)Math.Ceiling(bounds.Height * k), 96 * k, 96 * k, PixelFormats.Pbgra32);
+        all.Render(root);
+        int x = Math.Max(0, (int)Math.Floor(area.X * k)), y = Math.Max(0, (int)Math.Floor(area.Y * k));
+        int w = Math.Max(1, Math.Min(all.PixelWidth - x, (int)Math.Ceiling(area.Width * k))), h = Math.Max(1, Math.Min(all.PixelHeight - y, (int)Math.Ceiling(area.Height * k)));
+        BitmapSource shot = new CroppedBitmap(all, new Int32Rect(x, y, w, h));
+        if (!wholeWindow) shot = new CroppedBitmap(shot, Stills.OpaqueBox(shot, 12));          // no empty room around the picture
+        var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(shot));
+        using var f = System.IO.File.Create(path); enc.Save(f);
+        return path;
+    }
+
     /// <summary>Presses the card's "Expand" / "Line-ups" button (the video tour opens a card the way a click would).</summary>
     public void PressExpand() => Action2Click();
 
@@ -1919,14 +1963,16 @@ public partial class IslandWindow : Window, IIslandPresenter
     {
         uint k = r.Tint is { } t ? 0xFF000000u | ((uint)t.R << 16) | ((uint)t.G << 8) | t.B : CardColors.For(r.Kind);
         if (k == 0) k = 0xFF000000u | ((uint)_accent.Color.R << 16) | ((uint)_accent.Color.G << 8) | _accent.Color.B;
+        if (r.Warn) k = (k & 0x00FFFFFFu) | 0xFE000000u;            // a critical card (a flat battery): a stronger wash of its colour behind the tile
+        bool strong = (k >> 24) == 0xFE;
         if (!CardPaint.TryGetValue(k, out var p))
         {
             var c = C(k);
             var tile = new LinearGradientBrush(Color.FromArgb(0x4D, c.R, c.G, c.B), Color.FromArgb(0x1A, c.R, c.G, c.B), new Point(0, 0), new Point(1, 1));
             var edge = new SolidColorBrush(Color.FromArgb(0x38, c.R, c.G, c.B));
             var glyph = new SolidColorBrush(C(CardColors.Light(k, 0.35)));
-            var glow = new RadialGradientBrush(new GradientStopCollection { new(Color.FromArgb(0x30, c.R, c.G, c.B), 0), new(Color.FromArgb(0x10, c.R, c.G, c.B), 0.5), new(Color.FromArgb(0, c.R, c.G, c.B), 1) })
-                { Center = new Point(0.1, 0.3), GradientOrigin = new Point(0.1, 0.3), RadiusX = 0.5, RadiusY = 1.25 };
+            var glow = new RadialGradientBrush(new GradientStopCollection { new(Color.FromArgb(strong ? (byte)0x6A : (byte)0x30, c.R, c.G, c.B), 0), new(Color.FromArgb(strong ? (byte)0x2E : (byte)0x10, c.R, c.G, c.B), 0.5), new(Color.FromArgb(0, c.R, c.G, c.B), 1) })
+                { Center = new Point(0.1, 0.3), GradientOrigin = new Point(0.1, 0.3), RadiusX = strong ? 0.8 : 0.5, RadiusY = 1.25 };
             foreach (var f in new Freezable[] { tile, edge, glyph, glow }) f.Freeze();
             p = (tile, edge, glyph, glow);
             if (CardPaint.Count > 64) CardPaint.Clear();
@@ -2029,7 +2075,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     {
         IslandMode.Media => new Size(420, OpenMediaHeight),
         IslandMode.Volume => new Size(300, 76),
-        IslandMode.Notice => new Size(360, 76),
+        IslandMode.Notice => new Size(360, _noticeH),
         IslandMode.Widget => new Size(_widgetW, _widgetH),
         IslandMode.Glance => _glanceSize,
         IslandMode.Control => new Size(ControlCenterView.W, ControlCenterView.H),
@@ -2048,7 +2094,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void Transition(IslandMode m)
     {
         var target = PillSize(m);
-        if (m == _mode && target == _lastTarget) { ReportWidget(); return; }
+        if (m == _mode && target == _lastTarget) { UpdateTopBar(); ReportWidget(); return; }          // a card of the same size takes the place of the last: its colour too
         bool modeChanged = m != _mode;
         var before = _mode;
         _mode = m; _lastTarget = target;
@@ -2100,6 +2146,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void UpdateWidget(IslandRequest r)
     {
         _widgetReq = r; _widgetKind = r.Kind;
+        NetSparkHost.Visibility = Visibility.Collapsed;          // only the network card draws it (below)
         if (r.Garden != null || r.Link != null) { UpdateArt(r); return; }
         ArtHost.Visibility = Visibility.Collapsed; ArtHost.Content = null;
         if (r.Check != null) { UpdateCheck(r); return; }
@@ -2109,9 +2156,18 @@ public partial class IslandWindow : Window, IIslandPresenter
         if (r.Match != null) { UpdateMatch(r); return; }
         Board.Set(null, false, true);
         Board.Visibility = Visibility.Collapsed; MatchBtns.Visibility = Visibility.Collapsed; WidgetContent.Visibility = Visibility.Visible;
+        // the line along the top follows the card's colour when the card changes while it is up (a battery going from green to red)
+        var top = r.Tint ?? (CardColors.For(r.Kind) is var tk and not 0 ? C(tk) : _accent.Color);
+        if (top != _topColor) { _topColor = top; UpdateTopBar(); }
         bool dual = r.Speeds != null;
-        _widgetW = IslandLayout.WidgetWidth(dual ? "" : r.Title, r.Subtitle, r.Action1, r.Expandable ? "Collapse" : r.Action2, dual);
+        bool spark = r.Spark is { Length: >= 3 };
+        _widgetW = IslandLayout.WidgetWidth(dual ? "" : r.Title, r.Subtitle, r.Action1, r.Expandable ? "Collapse" : r.Action2, dual, spark);
         WidgetPanel.Width = _widgetW;
+        NetSparkHost.Visibility = spark ? Visibility.Visible : Visibility.Collapsed;
+        // the line of text stops short of the small line (and sits at the left: a stretched, narrower text would sit in the middle)
+        WidgetSub.MaxWidth = spark ? Math.Max(90, _widgetW - 170) : double.PositiveInfinity;
+        WidgetSub.HorizontalAlignment = spark ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+        if (spark) DrawSpark(r.Spark!);
         WidgetTitle.Visibility = dual ? Visibility.Collapsed : Visibility.Visible;
         WidgetDual.Visibility = dual ? Visibility.Visible : Visibility.Collapsed;
         if (dual) { DualDownVal.Text = r.Speeds!.DownValue; DualDownUnit.Text = r.Speeds.DownUnit; DualUpVal.Text = r.Speeds.UpValue; DualUpUnit.Text = r.Speeds.UpUnit; }
@@ -2151,8 +2207,23 @@ public partial class IslandWindow : Window, IIslandPresenter
         {
             var c = r.Tint ?? (CardColors.For(r.Kind) is var kc and not 0 ? C(kc) : _accent.Color);
             if (_barBrush.Color != c) _barBrush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(c, TimeSpan.FromMilliseconds(300)));
-            WidgetBarFill.BeginAnimation(WidthProperty, new DoubleAnimation(Math.Clamp(r.Progress, 0, 1) * Math.Max(0, double.IsFinite(_widgetW) ? _widgetW - 32 : 0), TimeSpan.FromMilliseconds(300 / Speed))
-            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            double fill = Math.Clamp(r.Progress, 0, 1) * Math.Max(0, double.IsFinite(_widgetW) ? _widgetW - 32 : 0);
+            DoubleAnimation Glide(double to) => new(to, TimeSpan.FromMilliseconds(300 / Speed)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+            WidgetBarFill.BeginAnimation(WidthProperty, Glide(fill));
+            // the battery's bar: a glowing cap on its end, and after it a warning mark when the charge is critical (both ride along with the fill)
+            bool battery = r.Kind == IslandKind.Battery;
+            WidgetBarCap.Visibility = battery && r.Progress > 0.01 ? Visibility.Visible : Visibility.Collapsed;
+            WidgetBarWarn.Visibility = battery && r.Warn ? Visibility.Visible : Visibility.Collapsed;
+            if (battery)
+            {
+                WidgetBarCap.BeginAnimation(Canvas.LeftProperty, Glide(fill - 4.5));
+                WidgetBarWarn.BeginAnimation(Canvas.LeftProperty, Glide(fill + 8));
+                if (c != _capGlow)
+                {
+                    _capGlow = c;
+                    WidgetBarCap.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = c, BlurRadius = 9, ShadowDepth = 0, Opacity = 0.95 };
+                }
+            }
         }
 
         WidgetBtn1.Visibility = string.IsNullOrEmpty(r.Action1) ? Visibility.Collapsed : Visibility.Visible;
@@ -2174,6 +2245,22 @@ public partial class IslandWindow : Window, IIslandPresenter
         if (r.Cannon != null) { h += 114; _widgetW = Math.Max(_widgetW, 380); WidgetPanel.Width = _widgetW; }
         _widgetH = Math.Min(h, r.Rain != null || r.Cannon != null ? 420 : r.Tall ? 340 : 250);
         WidgetPanel.Height = _widgetH;
+    }
+
+    /// <summary>The network card's small line: the last download speeds, left (oldest) to right (now), over a soft fill.</summary>
+    private void DrawSpark(double[] v)
+    {
+        const double w = 76, h = 20;
+        int n = v.Length;
+        double top = Math.Max(v.Max(), 256 * 1024);                 // a quiet connection stays a low line instead of jumping to the top
+        var pts = new List<Point>(n);
+        for (int i = 0; i < n; i++) pts.Add(new Point(w * i / (n - 1), h - 1.5 - (h - 3) * Math.Clamp(v[i] / top, 0, 1)));
+        var line = new StreamGeometry();
+        using (var ctx = line.Open()) { ctx.BeginFigure(pts[0], false, false); ctx.PolyLineTo(pts.GetRange(1, n - 1), true, true); }
+        var area = new StreamGeometry();
+        using (var ctx = area.Open()) { ctx.BeginFigure(new Point(0, h), true, true); ctx.PolyLineTo(pts, false, true); ctx.LineTo(new Point(w, h), false, false); }
+        line.Freeze(); area.Freeze();
+        NetSparkLine.Data = line; NetSparkFill.Data = area;
     }
 
     /// <summary>Broadcast-style football card: the board draws everything, real buttons sit on top (Table / Expand / Line-ups).</summary>
@@ -2827,6 +2914,13 @@ public partial class IslandWindow : Window, IIslandPresenter
         NoticeTitle.Text = r.Title;
         NoticeMsg.Text = r.Subtitle;
         NoticeMsg.Visibility = string.IsNullOrEmpty(r.Subtitle) ? Visibility.Collapsed : Visibility.Visible;
+        // a message from an app: its name as a small tag under the text, and the time it arrived on the title line (the notice grows to hold the tag)
+        bool tagged = r.Chip.Length > 0;
+        NoticeChip.Visibility = NoticeTime.Visibility = tagged ? Visibility.Visible : Visibility.Collapsed;
+        NoticeChipText.Text = r.Chip;
+        if (tagged) NoticeTime.Text = Formatters.Time(DateTime.Now);
+        _noticeH = tagged ? 96 : 76;
+        NoticePanel.Height = _noticeH;
         NoticeGlyph.Text = string.IsNullOrEmpty(r.Glyph) ? "\uE8BD" : r.Glyph;
         // the app's own icon replaces the glyph; its tile turns a quiet neutral so the icon's colours stand on their own
         var appIcon = r.IconKey.StartsWith("app:", StringComparison.Ordinal) ? AppIcons.Get(r.IconKey[4..]) : null;

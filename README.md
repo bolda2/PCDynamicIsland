@@ -262,6 +262,19 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.33 — the battery, network and message cards redrawn
+
+Taken from a design mock-up and drawn again in the island's own marble-and-gold look:
+
+- **Battery**: a glowing cap on the end of the bar. When the charge is critical (10% or less and not charging) a warning mark sits right after the
+  bar, a stronger red wash lies behind the card, and the line along its top turns red too; "Plug in your charger" now starts with a capital.
+- **Network**: a small line of the last 40 download speeds at the bottom right of the card (kept in memory only, nothing is saved); the card is
+  a little wider to hold it.
+- **A message from an app** (a mirrored Windows notice): the app's name as a small tag under the text and the time on the title line.
+- The line along the top of a card now follows the card's colour when a card of the same size takes the place of another.
+- `tools/shots` draws one picture for every card, chip and window (`--widget tour-shots`) and lays them out on labelled sheets
+  (`--widget tour-shots-cards` draws only the four cards above); see its README.
+
 ## v1.32 — the weather as it feels, the PC's mood in a word, stepping aside, a corner of light and an edge ticker
 
 - **The weather as it feels, and what to wear.** The weather card now carries Open-Meteo's own *felt* temperature (humidity, wind and sun counted

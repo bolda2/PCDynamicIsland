@@ -43,9 +43,11 @@ public sealed partial class App
     {
         if (_studio) return;
         _studio = true;
-        bool test = which == "tour-test", looksOnly = which == "tour-looks", extra = which == "tour-extra", skip = false;
+        bool test = which == "tour-test", looksOnly = which == "tour-looks", extra = which == "tour-extra", shots = which is "tour-shots" or "tour-shots-cards", onlyCards = which == "tour-shots-cards", skip = false;
         string dir = Path.Combine(Path.GetTempPath(), extra ? "PCDynamicIsland-tour2" : "PCDynamicIsland-tour");
-        var oldPos = _s.Position; bool oldDock = _s.DockToTop, oldEdge = _s.EdgeDock; double oldScale = _s.IslandScale;
+        string shotDir = Path.Combine(Logger.Dir, "shots");          // tour-shots: one picture per state instead of a film (the catalogue of looks)
+        int shotN = 0;
+        var oldPos = _s.Position; bool oldDock = _s.DockToTop, oldEdge = _s.EdgeDock, oldCorner = _s.CornerL; double oldScale = _s.IslandScale;
         var oldBands = _island.BandsProvider; var oldPeak = _island.PeakProvider;
         var clock = System.Diagnostics.Stopwatch.StartNew();
         double t0 = 0;
@@ -54,7 +56,7 @@ public sealed partial class App
         void Card(IslandRequest r, double expandAfter = -1, double seconds = 40)
         {
             _mgr.Show(r with { Seconds = seconds }, false);
-            if (expandAfter >= 0) After(expandAfter, () => _island.PressExpand());
+            if (expandAfter >= 0) After(expandAfter + (shots ? 1.4 : 0), () => _island.PressExpand());      // stills: the closed card is taken first
         }
         void Rest() { _mgr.Show(null, false); _island.Collapse(); }
         var marks = new List<(string Name, double At)>();
@@ -77,7 +79,7 @@ public sealed partial class App
             MediaInfo Song() => new() { HasSession = true, IsPlaying = true, Title = "Neon Nights", Artist = "Studio Session", Status = "Playing",
                 Duration = TimeSpan.FromSeconds(214), BasePosition = TimeSpan.FromSeconds(31 + Now()), SnapshotUtc = DateTime.UtcNow, Art = art, CanPlayPause = true, Key = "tour" };
             _island.UpdateMedia(Song(), force: true);
-            _island.PreviewSkin(6);
+            if (!shots) _island.PreviewSkin(6);               // the stills show the island's own look, the film a showcase skin
 
             // ---- made-up football: El Clasico, late, my team scores
             var (live, fin) = ReelMatch();
@@ -122,20 +124,55 @@ public sealed partial class App
 
             t0 = clock.Elapsed.TotalSeconds;
             _island.UpdateMedia(Song(), force: true);
-            var rec = new IslandRecorder((System.Windows.FrameworkElement)_island.Content, dir, extra ? 90 : test || looksOnly ? 40 : 380, 2.2, () => _island.PillBounds(), null,
-                () => { _island.RefreshProgress(); }, 30);
-            var done = rec.Start();
-            Logger.Info("Tour: recording");
+            Task<int> done;
+            if (shots)
+            {
+                Directory.CreateDirectory(shotDir);
+                foreach (var old in Directory.GetFiles(shotDir, "*.png")) File.Delete(old);
+                done = Task.FromResult(0);
+                Logger.Info("Tour: taking stills");
+            }
+            else
+            {
+                var rec = new IslandRecorder((System.Windows.FrameworkElement)_island.Content, dir, extra ? 90 : test || looksOnly ? 40 : 380, 2.2, () => _island.PillBounds(), null,
+                    () => { _island.RefreshProgress(); }, 30);
+                done = rec.Start();
+                Logger.Info("Tour: recording");
+            }
 
             double T = 0;
-            async Task Scene(string name, double bars, Action show)
+            // stills: how long after a scene starts the picture is taken (the card has settled), and which scenes get a second one (the card opened, the goal in)
+            double Settle(string name) => name switch { "replay" or "replay2" => 2.4, "shootout" => 3.0, "cannon" => 3.5, "prematch" or "table" or "calendar" or "history" => 1.6, "control" => 2.6, _ => 2.0 };
+            var second = new Dictionary<string, double> { ["prematch"] = 5.4, ["table"] = 3.8, ["calendar"] = 4.1, ["history"] = 3.9, ["split"] = 6.0, ["replay"] = 5.5 };
+            void Still(string name, bool whole = false) { try { _island.SaveStill(Path.Combine(shotDir, $"{++shotN:00}-{name}.png"), 2, whole); } catch (Exception ex) { Logger.Error("Still " + name, ex); } }
+            async Task Scene(string name, double bars, Action show, double settle = -1)
             {
+                if (onlyCards && name is not ("battery" or "battery-low" or "network" or "message")) return;       // tour-shots-cards: just the cards being redrawn
                 if (skip && !name.StartsWith("x-", StringComparison.Ordinal) && name != "end") return;
                 await At(T); Mark(name); show(); T += bars * TourBar;
+                if (!shots || name == "end" || name.EndsWith("-end", StringComparison.Ordinal)) return;
+                double first = settle > 0 ? settle : Settle(name);
+                await Task.Delay(TimeSpan.FromSeconds(first));
+                Still(name);
+                if (second.TryGetValue(name, out var again)) { await Task.Delay(TimeSpan.FromSeconds(again - first)); Still(name + "-b"); }
             }
             string K() => ":" + DateTime.Now.Ticks;
 
             // ---------------------------------------------------------------- the island and its music
+            if (shots && !onlyCards)
+            {
+                // nothing playing: the resting island, then the PC's one-word mood (chip on the pill, then the card that opens from it)
+                _island.UpdateMedia(MediaInfo.Idle, force: true);
+                await Scene("idle", 0.6, Rest, 1.2);
+                foreach (var mood in new[] { "mood-ok", "mood-busy", "mood-hot", "mood-ram", "mood-tired" })
+                {
+                    await Scene(mood + "-word", 0.4, () => { Rest(); DemoMood(mood); }, 0.8);
+                    await Scene(mood, 0.9, () => { }, 2.4);
+                }
+                await At(T);
+                _island.SetCompactMood(null);
+                _island.UpdateMedia(Song(), force: true);
+            }
             await Scene("rest", 1.5, Rest);
             if (extra)
             {
@@ -231,7 +268,8 @@ public sealed partial class App
                 // ------------------------------------------------------------ the PC
                 await Scene("battery", 1.5, () => Card(WidgetCards.Battery(new BatterySnapshot(true, 64, true, true, null), "plugged")));
                 await Scene("battery-low", 1.1, () => Card(WidgetCards.Battery(new BatterySnapshot(true, 9, false, false, TimeSpan.FromMinutes(14)), "critical")));
-                await Scene("network", 1.6, () => Card(WidgetCards.NetSpeed(new NetworkSpeed(24.5 * 1024 * 1024, 3.2 * 1024 * 1024, true, "Home Wi-Fi", "Wi-Fi"))));
+                var trail = new[] { 0.4, 2.1, 6.8, 14.2, 22.7, 31.5, 38.2, 41.6, 40.9, 36.4, 29.8, 24.5, 24.9, 25.1, 18.3, 9.2, 15.0, 24.0, 31.0, 28.0, 24.5 }.Select(x => x * 1024 * 1024).ToArray();
+                await Scene("network", 1.6, () => Card(WidgetCards.NetSpeed(new NetworkSpeed(24.5 * 1024 * 1024, 3.2 * 1024 * 1024, true, "Home Wi-Fi", "Wi-Fi"), trail)));
                 await Scene("hog", 2.0, () =>
                 {
                     var hog = new HogVerdict(HogKind.App, "steam", "Steam", 8.4 * 1024 * 1024, true, "", Array.Empty<int>(), Ping: 142, Usual: 38);
@@ -254,7 +292,7 @@ public sealed partial class App
 
                 // ------------------------------------------------------------ your day
                 await Scene("message", 1.6, () => Card(new IslandRequest(IslandKind.Notification, 2, "n:WhatsApp|Omar|tour", 4, "Omar", "\u062C\u0627\u064A \u0627\u0644\u0645\u0627\u062A\u0634 \u0627\u0644\u0646\u0647\u0627\u0631\u062F\u0647",
-                    Glyph: "", Tint: Color.FromRgb(0x30, 0xD1, 0x58), Motion: "slide")));
+                    Glyph: "", Tint: Color.FromRgb(0x30, 0xD1, 0x58), Motion: "slide", Chip: "Telegram")));
                 await Scene("clipboard", 1.6, () => Card(WidgetCards.Clipboard("https://github.com/bolda2/PCDynamicIsland", () => { })));
                 await Scene("calendar", 2.2, () =>
                 {
@@ -326,11 +364,97 @@ public sealed partial class App
                 await Scene("update", 1.0, () => Card(WidgetCards.Update("1.7.48", new UpdateStatusChanged(true, "v1.7.49", "Faster goals and the keeper in the replay", "", ""), "", () => { }, () => { }, () => { })));
                 await Scene("details-end", 0.3, Rest);
             }
+            if (shots && !onlyCards)
+            {
+                // new since the film was made: the weather as it feels (the tip line, the heat bar) for each kind of day, and the evening card
+                foreach (var w in new[] { "weather-hot", "weather-cold", "weather-rain", "weather-mild" })
+                    await Scene(w, 0.9, () => DemoWeather(w), 2.4);
+                await Scene("iftar", 1.2, () => ShowIftar(true), 2.2);
+                await Scene("shots-end", 0.2, Rest);
+
+                // the ten looks: the expanded player in each (the visualizer, the backdrop and the way it opens change with the look)
+                foreach (var look in Looks.All)
+                    await Scene("look-" + look.Name.ToLowerInvariant().Replace(' ', '-'), 0.9, () => { Rest(); _island.ApplyLook(look); After(0.35, () => _mgr.Show(null, true)); }, 2.6);
+                _island.ApplyLook(Looks.All[0]);
+                Rest();
+
+                // the windows that open beside the island, each drawn from its own visuals and closed again (moved off the screen at once)
+                var known = new HashSet<System.Windows.Window>(Windows.Cast<System.Windows.Window>());
+                List<System.Windows.Window> Fresh() => Windows.Cast<System.Windows.Window>().Where(x => !known.Contains(x)).ToList();
+                async Task Shoot(string name, Action open, double wait = 2.0, double k = 1.5)
+                {
+                    try
+                    {
+                        open();
+                        foreach (var x in Fresh()) { x.ShowInTaskbar = false; x.Left = -20000; x.Top = -20000; }
+                        await Task.Delay(TimeSpan.FromSeconds(wait));
+                        foreach (var x in Fresh()) Stills.SaveWindow(x, Path.Combine(shotDir, $"{++shotN:00}-win-{name}.png"), k);
+                    }
+                    catch (Exception ex) { Logger.Error("Window still " + name, ex); }
+                    finally { foreach (var x in Fresh()) { try { x.Close(); } catch { } } }
+                }
+                await Shoot("ask", () => OpenAsk());
+                await Shoot("link-box", () => OpenLinkBox("https://steamcomrnunity-gift.com/login"), 2.4);
+                await Shoot("quick-note", () => { if (_s.QuickInput) OpenQuickInput(); });
+                await Shoot("match-room", () => DemoRoom(), 3.0);
+                try
+                {
+                    ShowSettings();
+                    if (_settingsWin is { } settings)
+                    {
+                        settings.ShowInTaskbar = false; settings.Left = -20000; settings.Top = -20000;
+                        await Task.Delay(1500);
+                        await settings.SavePagesAsync(t => Path.Combine(shotDir, $"{++shotN:00}-settings-" + (t.Length == 0 ? "window" : new string(t.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray()).Trim('-')) + ".png"), 1.25);
+                        settings.Close();
+                    }
+                }
+                catch (Exception ex) { Logger.Error("Settings stills", ex); }
+                try
+                {
+                    DemoTicker();
+                    if (_ticker is { } strip)
+                    {
+                        strip.Left = -20000; strip.Top = -20000;
+                        await Task.Delay(1800); Stills.SaveWindow(strip, Path.Combine(shotDir, $"{++shotN:00}-win-ticker.png"), 2);
+                        await Task.Delay(2600); Stills.SaveWindow(strip, Path.Combine(shotDir, $"{++shotN:00}-win-ticker-b.png"), 2);
+                        await Task.Delay(2600); Stills.SaveWindow(strip, Path.Combine(shotDir, $"{++shotN:00}-win-ticker-goal.png"), 2);
+                        strip.Close(); _ticker = null;
+                    }
+                }
+                catch (Exception ex) { Logger.Error("Ticker stills", ex); }
+
+                // the island away from its place: a tab on the right edge, a corner of light, tucked aside (these settings change only inside this copy)
+                try
+                {
+                    async Task Whole(string name, double wait) { await Task.Delay(TimeSpan.FromSeconds(wait)); Still(name, true); }
+                    _s.Position = IslandPosition.TopRight; _s.CornerL = false; _s.EdgeDock = true; _island.ApplySettings();
+                    await Whole("edge-dock-away", 2.6);
+                    Card(new IslandRequest(IslandKind.Track, 1, "track:dock" + K(), 12, "Neon Nights", "Studio Session"));
+                    await Whole("edge-dock-out", 2.8);
+                    Rest(); _s.EdgeDock = false; _s.CornerL = true; _island.ApplySettings();
+                    await Whole("corner-light-away", 2.8);
+                    Card(new IslandRequest(IslandKind.Track, 1, "track:corner" + K(), 12, "Neon Nights", "Studio Session"));
+                    await Whole("corner-light-out", 2.8);
+                    Rest(); _s.CornerL = false; _island.ApplySettings();
+                    await Task.Delay(1500);
+                    _island.PreviewTuck();
+                    await Whole("tucked-aside", 1.8);
+                }
+                catch (Exception ex) { Logger.Error("Edge stills", ex); }
+            }
             await Scene("end", 2, Rest);
             await At(T);
             int frames = await done;
-            await File.WriteAllLinesAsync(Path.Combine(dir, "scenes.csv"), marks.Select(m => FormattableString.Invariant($"{m.Name},{m.At:0.000}")));
-            Logger.Info($"Tour: done, {frames} frames, {marks.Count} scenes, {T:0.0} s");
+            if (shots)
+            {
+                await File.WriteAllTextAsync(Path.Combine(shotDir, "done.txt"), shotN.ToString());
+                Logger.Info($"Tour: done, {shotN} stills in {shotDir}");
+            }
+            else
+            {
+                await File.WriteAllLinesAsync(Path.Combine(dir, "scenes.csv"), marks.Select(m => FormattableString.Invariant($"{m.Name},{m.At:0.000}")));
+                Logger.Info($"Tour: done, {frames} frames, {marks.Count} scenes, {T:0.0} s");
+            }
         }
         catch (Exception ex) { Logger.Error("Tour failed", ex); }
         finally
@@ -338,7 +462,7 @@ public sealed partial class App
             _island.SetStealth(false);
             _island.BandsProvider = oldBands; _island.PeakProvider = oldPeak;
             _island.PreviewSkin(null);
-            _s.Position = oldPos; _s.DockToTop = oldDock; _s.EdgeDock = oldEdge; _s.IslandScale = oldScale;
+            _s.Position = oldPos; _s.DockToTop = oldDock; _s.EdgeDock = oldEdge; _s.CornerL = oldCorner; _s.IslandScale = oldScale;
             _island.ApplySettings();
             Rest();
             _island.UpdateMedia(_lastMedia, force: true);

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Windows.Media;
 
 namespace PCDynamicIsland.Core;
@@ -38,15 +40,17 @@ public static class WidgetCards
             "unplugged" => "On battery",
             _ => $"{b.Percent}%"
         };
-        if (reason is "low" or "critical" or "plugged" or "unplugged") sub = $"{b.Percent}% \u00B7 {(reason is "low" or "critical" ? "plug in your charger" : sub)}";
+        if (reason is "low" or "critical" or "plugged" or "unplugged") sub = $"{b.Percent}% \u00B7 {(reason is "low" or "critical" ? "Plug in your charger" : sub)}";
         var tint = b.Percent <= 10 && !b.PluggedIn ? Red : b.Percent <= 20 && !b.PluggedIn ? Orange : Green;
         int pri = reason is "low" or "critical" ? 3 : 2;
         return new IslandRequest(IslandKind.Battery, pri, $"bat:{reason}:{b.Percent}:{b.PluggedIn}", reason is "critical" ? 7 : 4,
             title, sub, Glyph: BatteryGlyph(b.Percent, b.Charging || b.PluggedIn), Progress: b.Percent / 100.0, Tint: tint,
-            Fx: b.Charging ? new FxSpec(FxKind.Charge, b.Percent / 100.0) : null);
+            Fx: b.Charging ? new FxSpec(FxKind.Charge, b.Percent / 100.0) : null,
+            Warn: b.Percent <= 10 && !b.PluggedIn);                  // critical: a warning mark right after the end of the bar
     }
 
-    public static IslandRequest NetSpeed(NetworkSpeed s)
+    /// <param name="trail">The last download speeds (bytes a second), oldest first: three or more draw the small line under the speeds.</param>
+    public static IslandRequest NetSpeed(NetworkSpeed s, IReadOnlyList<double>? trail = null)
     {
         if (!s.Online)
             return new IslandRequest(IslandKind.Network, 2, "net:speed", 10, "Offline", "No network connection", Glyph: "\uE7BA");
@@ -56,7 +60,8 @@ public static class WidgetCards
         return new IslandRequest(IslandKind.Network, 2, "net:speed", 10,
             $"\u2193 {Formatters.SpeedExact(s.DownBytesPerSec)}    \u2191 {Formatters.SpeedExact(s.UpBytesPerSec)}",
             $"{s.Kind} \u00B7 {s.Name}{line}", Glyph: s.Kind == "Ethernet" ? "\uE839" : "\uE701",
-            Speeds: new SpeedPair(down.Value, down.Unit, up.Value, up.Unit));
+            Speeds: new SpeedPair(down.Value, down.Unit, up.Value, up.Unit),
+            Spark: trail is { Count: >= 3 } ? trail.ToArray() : null);
     }
 
     public static IslandRequest NetworkMeasuring(bool online, string kind, string name) =>

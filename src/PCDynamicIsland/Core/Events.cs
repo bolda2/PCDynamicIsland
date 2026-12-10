@@ -23,7 +23,10 @@ public sealed record IslandRequest(
     bool Tall = false, bool Rtl = false,           // Tall: the whole body shows (a summary); Rtl: it reads right to left
     CheckCard? Check = null,                         // a card of check-up rows (the weekly doctor, why a game crashed)
     Views.CannonShow? Cannon = null,                 // the iftar cannon, drawn under the text
-    GardenData? Garden = null, LinkShow? Link = null);   // the focus garden and the link check: cards drawn whole
+    GardenData? Garden = null, LinkShow? Link = null,   // the focus garden and the link check: cards drawn whole
+    double[]? Spark = null,                          // the network card's trail: the last download speeds, drawn as a small line at the bottom right
+    bool Warn = false,                               // a warning mark just after the end of the bar (a critical battery)
+    string Chip = "");                               // the app a notice came from (a small tag under the text, with the time on the title line)
 
 /// <summary>Morphing UI: a card (default), a circle (a level with a ring: volume, brightness) or a small card (a short glance).</summary>
 public enum IslandShape { Auto, Circle, Mini }

@@ -129,6 +129,22 @@ public sealed class SettingsWindow : Window
         if (IsLoaded) ApplyFrame();
     }
 
+    /// <summary>Draws the window as it opens, then every page in full (not only what fits in the window) into pictures, from the window's own
+    /// visuals: for the catalogue of looks. <paramref name="pathFor"/> gives the file for a page title (called with "" for the whole window).</summary>
+    public async System.Threading.Tasks.Task SavePagesAsync(Func<string, string> pathFor, double k = 1.25)
+    {
+        UpdateLayout();
+        Stills.SaveWindow(this, pathFor(""), k);
+        foreach (var p in _pages.ToList())
+        {
+            Select(p, false);
+            await System.Threading.Tasks.Task.Delay(450);
+            p.Panel.BeginAnimation(OpacityProperty, null); p.Panel.Opacity = 1; p.Panel.RenderTransform = Transform.Identity;
+            _content.UpdateLayout();
+            Stills.SaveElement(_content, pathFor(p.Title), k, (Content as Grid)?.Background);
+        }
+    }
+
     /// <summary>Switch the window to another theme in place (keeps the page you're on).</summary>
     private void Retheme()
     {

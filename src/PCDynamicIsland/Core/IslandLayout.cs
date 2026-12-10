@@ -95,9 +95,10 @@ public static class IslandLayout
     public static double TextWidth(int chars, double fontSize) => chars * fontSize * 0.58;
 
     /// <summary>Widget card width from its content: icon column + the wider of title/subtitle + action buttons (or the two speed readouts).</summary>
-    public static double WidgetWidth(string title, string subtitle, string action1, string action2, bool hasSpeeds)
+    public static double WidgetWidth(string title, string subtitle, string action1, string action2, bool hasSpeeds, bool hasTrail = false)
     {
-        double text = Math.Max(hasSpeeds ? 250 : TextWidth(title?.Length ?? 0, 16), TextWidth(subtitle?.Length ?? 0, 12));
+        // the network card's small line sits to the right of its second line of text: it needs its own room
+        double text = Math.Max(hasSpeeds ? 250 : TextWidth(title?.Length ?? 0, 16), TextWidth(subtitle?.Length ?? 0, 12) + (hasTrail ? 86 : 0));
         double buttons = 0;
         foreach (var a in new[] { action1, action2 })
             if (!string.IsNullOrEmpty(a)) buttons += TextWidth(a.Length, 12) + 30 + 6;
