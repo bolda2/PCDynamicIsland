@@ -45,7 +45,7 @@ public sealed partial class App
         _studio = true;
         bool test = which == "tour-test", looksOnly = which == "tour-looks", extra = which == "tour-extra", skip = false;
         string dir = Path.Combine(Path.GetTempPath(), extra ? "PCDynamicIsland-tour2" : "PCDynamicIsland-tour");
-        var oldPos = _s.Position; bool oldDock = _s.DockToTop; double oldScale = _s.IslandScale;
+        var oldPos = _s.Position; bool oldDock = _s.DockToTop, oldEdge = _s.EdgeDock; double oldScale = _s.IslandScale;
         var oldBands = _island.BandsProvider; var oldPeak = _island.PeakProvider;
         var clock = System.Diagnostics.Stopwatch.StartNew();
         double t0 = 0;
@@ -63,7 +63,7 @@ public sealed partial class App
         {
             Logger.Info("Tour: setting up");
             _island.SetStealth(true);
-            _s.Position = IslandPosition.TopCenter; _s.DockToTop = false; _s.IslandScale = 1.0;
+            _s.Position = IslandPosition.TopCenter; _s.DockToTop = false; _s.EdgeDock = false; _s.IslandScale = 1.0;
             _island.ApplySettings();
             _island.SetShown(true);
             _island.SetPrivacy(false, false, "", "");
@@ -338,7 +338,7 @@ public sealed partial class App
             _island.SetStealth(false);
             _island.BandsProvider = oldBands; _island.PeakProvider = oldPeak;
             _island.PreviewSkin(null);
-            _s.Position = oldPos; _s.DockToTop = oldDock; _s.IslandScale = oldScale;
+            _s.Position = oldPos; _s.DockToTop = oldDock; _s.EdgeDock = oldEdge; _s.IslandScale = oldScale;
             _island.ApplySettings();
             Rest();
             _island.UpdateMedia(_lastMedia, force: true);

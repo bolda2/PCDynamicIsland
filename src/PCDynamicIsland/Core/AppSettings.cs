@@ -40,6 +40,10 @@ public sealed class AppSettings
     public bool CalmLook { get; set; } = true;            // subtle look: neutral hairline border, dimmed idle pill, smoother compact visualizer
     public IslandPosition Position { get; set; } = IslandPosition.BottomRight;   // quiet corner above the taskbar clock by default
     public bool DockToTop { get; set; }                   // attach the island to the top edge of the screen (notch style)
+    public int MotionLevel { get; set; } = 1;             // 0 plain motion, 1 comfortable (default), 2 expressive
+    public bool EdgeDock { get; set; }                    // stuck to the right screen edge as a slim tab; slides out for goals and cards
+    /// <summary>Where the island sits for layout purposes: the right edge dock behaves like a top-right island (cards open away from the edge).</summary>
+    [JsonIgnore] public IslandPosition EffectivePosition => EdgeDock ? IslandPosition.TopRight : Position;
     public LookRotationMode LookMode { get; set; } = LookRotationMode.EveryTrack;   // the island changes its look: every song / hour / day, or a fixed one
     public int LookIndex { get; set; }                    // the look used in Fixed mode (index into Looks.All)
     public int CompactStyleMode { get; set; } = -1;       // resting pill style: -1 = rotate every 20 min, else a CompactStyle index

@@ -63,6 +63,9 @@
         <Grid.LayoutTransform>
             <ScaleTransform x:Name="RootScale" ScaleX="1" ScaleY="1"/>
         </Grid.LayoutTransform>
+        <!-- everything of the island sits on one stage; the right-edge dock slides the stage out of the window and back -->
+        <Grid x:Name="DockStage">
+        <Grid.RenderTransform><TranslateTransform x:Name="DockSlide"/></Grid.RenderTransform>
 
         <!-- opening effect: a ring that leaves the island like a sound wave (music) or a double burst (goal) -->
         <Border x:Name="Ripple" BorderThickness="2" IsHitTestVisible="False" Opacity="0" RenderTransformOrigin="0.5,0.5">
@@ -494,7 +497,7 @@
                 <!-- liquid glass: an inner rim and a light from above over the see-through body (static brushes) -->
                 <Border x:Name="GlassLayer" IsHitTestVisible="False" Visibility="Collapsed" BorderThickness="1" Margin="1"/>
                 <!-- a thin line in the card's colour along the top edge of every open card -->
-                <Rectangle x:Name="CardTopBar" Height="2.5" VerticalAlignment="Top" IsHitTestVisible="False" Visibility="Collapsed"/>
+                <Rectangle x:Name="CardTopBar" Height="2.5" RadiusX="1.25" RadiusY="1.25" VerticalAlignment="Top" IsHitTestVisible="False" Visibility="Collapsed"/>
                 <!-- the occasion's moment (winter snow, Ramadan lanterns, Eid, New Year, Champions League night): once a day, a few seconds -->
                 <v:OccasionFx x:Name="OccFx"/>
                 <!-- calm look and night dim: a black veil inside the island makes it darker without ever making it see-through -->
@@ -520,5 +523,19 @@
                 <TransformGroup><TranslateTransform x:Name="ClockMove"/></TransformGroup>
             </v:MatchClockTab.RenderTransform>
         </v:MatchClockTab>
+        </Grid>
+        <!-- right-edge dock: the slim tab that stays when the island has slid out (feathered ends, the colour of what is going on behind it) -->
+        <Border x:Name="DockHandle" Width="4" Height="52" HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="2,0,0,2"
+                IsHitTestVisible="False" Visibility="Collapsed" Opacity="0">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop x:Name="DockA" Color="#00FFFFFF" Offset="0"/>
+                    <GradientStop x:Name="DockB" Color="#55FFFFFF" Offset="0.28"/>
+                    <GradientStop x:Name="DockC" Color="#55FFFFFF" Offset="0.72"/>
+                    <GradientStop x:Name="DockD" Color="#00FFFFFF" Offset="1"/>
+                </LinearGradientBrush>
+            </Border.Background>
+        </Border>
+        <Border x:Name="DockZone" Width="6" Height="72" HorizontalAlignment="Right" VerticalAlignment="Center" Background="#01000000" Visibility="Collapsed"/>
     </Grid>
 </Window>

@@ -180,6 +180,7 @@ public sealed partial class App : Application
         _fs = new FullscreenDetector();
         _fs.Changed += _ => { UpdateVisibility(); UpdateAutoProfile(); UpdateGameBar(); };
         InitGameBar();
+        InitHealth();
         UpdateVisibility();
 
         var ctx = new IslandContext(_bus, _s, Dispatcher);
@@ -554,6 +555,7 @@ public sealed partial class App : Application
             case "lights": TestLights(); break;
             case "reel": StudioReel(); break;
             case "tour": case "tour-test": case "tour-looks": case "tour-extra": StudioTour(cmd); break;
+            case "perf-idle": case "perf-music": case "perf-game": case "perf-player": DemoPerf(cmd); break;
             case "settings": ShowSettings(); break;
             case "summary": _mgr.Show(BuildCard(IslandKind.Summary), false); break;
             case "discord": _mgr.Show(BuildCard(IslandKind.Discord), true); break;
@@ -863,7 +865,7 @@ public sealed partial class App : Application
     {
         if (!_s.QuickInput) return;
         if (_quick != null) { _quick.Activate(); return; }
-        _quick = new QuickInputWindow(_island.PillScreenRect(), IslandPlacement.IsBottom(_s.Position), _island.WorkAreaDips(), IslandPlacement.Horizontal(_s.Position));
+        _quick = new QuickInputWindow(_island.PillScreenRect(), IslandPlacement.IsBottom(_s.EffectivePosition), _island.WorkAreaDips(), IslandPlacement.Horizontal(_s.EffectivePosition));
         _quick.Submitted += text =>
         {
             if (ReminderParser.TryParse(text, DateTime.Now, out _)) { _reminders.Add(text); return; }
@@ -1228,7 +1230,7 @@ public sealed partial class App : Application
     {
         if (!PredictionStore.IsOpen(m, DateTime.UtcNow)) { _mgr.Submit(MoreCards.Info("predict:closed", "Guessing closed at kick-off", $"{m.Home} v {m.Away}")); return; }
         _predictWin?.Close();
-        _predictWin = new PredictWindow(m, _predictions.For(m.Id), _island.PillScreenRect(), IslandPlacement.IsBottom(_s.Position), _island.WorkAreaDips(), IslandPlacement.Horizontal(_s.Position));
+        _predictWin = new PredictWindow(m, _predictions.For(m.Id), _island.PillScreenRect(), IslandPlacement.IsBottom(_s.EffectivePosition), _island.WorkAreaDips(), IslandPlacement.Horizontal(_s.EffectivePosition));
         _predictWin.Saved += (h, a) =>
         {
             if (!_predictions.Guess(m, h, a, DateTime.UtcNow)) return;
@@ -1509,6 +1511,7 @@ public sealed partial class App : Application
     // ------------------------------------------------------------------ gaming center
     private void OnGameStarted(GameStarted g)
     {
+        UpdateGameMode();
         _playDigest.Clear();
         UpdateBadge();
         var heavy = GameCenterModule.HeavyApps();
@@ -1538,6 +1541,7 @@ public sealed partial class App : Application
 
     private void OnGameEnded(GameEnded g)
     {
+        UpdateGameMode();
         var now = DateTime.UtcNow;
         var lines = g.Stats.Report(now, g.Boosted);
         if (_pausedThisGame.Count > 0) { lines.Add($"⏸ {string.Join(", ", _pausedThisGame.Distinct())} paused while you played · carrying on now"); _pausedThisGame.Clear(); }
@@ -1714,7 +1718,7 @@ public sealed partial class App : Application
         if (_studio) return;
         _studio = true;
         string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "PCDynamicIsland-reel");
-        var oldPos = _s.Position; bool oldDock = _s.DockToTop; double oldScale = _s.IslandScale;
+        var oldPos = _s.Position; bool oldDock = _s.DockToTop, oldEdge = _s.EdgeDock; double oldScale = _s.IslandScale;
         var oldBands = _island.BandsProvider; var oldPeak = _island.PeakProvider;
         var clock = System.Diagnostics.Stopwatch.StartNew();
         double Now() => clock.Elapsed.TotalSeconds - _reelT0;
@@ -1726,7 +1730,7 @@ public sealed partial class App : Application
         try
         {
             Logger.Info("Reel: setting up");
-            _s.Position = IslandPosition.TopCenter; _s.DockToTop = false; _s.IslandScale = 1.0;     // the island at its own size: sharp at any zoom
+            _s.Position = IslandPosition.TopCenter; _s.DockToTop = false; _s.EdgeDock = false; _s.IslandScale = 1.0;     // the island at its own size: sharp at any zoom
             _island.ApplySettings();
             _island.SetShown(true);
             _island.SetPrivacy(false, false, "", "");
@@ -1811,7 +1815,7 @@ public sealed partial class App : Application
         {
             _island.BandsProvider = oldBands; _island.PeakProvider = oldPeak;
             _island.PreviewSkin(null);
-            _s.Position = oldPos; _s.DockToTop = oldDock; _s.IslandScale = oldScale;
+            _s.Position = oldPos; _s.DockToTop = oldDock; _s.EdgeDock = oldEdge; _s.IslandScale = oldScale;
             _island.ApplySettings();
             _s.Save();                                   // in case anything saved the settings while the reel ran
             Rest();

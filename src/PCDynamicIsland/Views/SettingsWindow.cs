@@ -587,6 +587,8 @@ public sealed class SettingsWindow : Window
         Toggle("Make way (dragging or selecting across the island, or holding Ctrl over it, fades it and lets clicks through)", () => _s.MakeWay, v => _s.MakeWay = v);
         Toggle("Calm look (soft border, dimmed island while idle or paused, smoother visualizer)", () => _s.CalmLook, v => _s.CalmLook = v);
         Slider("Animation speed", 0.5, 2.0, 0.1, () => _s.AnimationSpeed, v => _s.AnimationSpeed = v, "{0:0.0}×");
+        Combo("Motion (how much the island moves: Comfortable adds soft, small touches, Expressive moves more, Off keeps the plain motion; always off while a game runs or Windows shows no animations)",
+            new List<string> { "Off", "Comfortable (recommended)", "Expressive" }, Math.Clamp(_s.MotionLevel, 0, 2), i => _s.MotionLevel = i);
         Group("Colour");
         Toggle("Match the album artwork (colours from the playing song's cover)", () => _s.DynamicThemes, v => _s.DynamicThemes = v);
         var themeNames = ThemeService.Themes.Keys.Append(ThemeService.CustomName).ToList();
@@ -618,6 +620,8 @@ public sealed class SettingsWindow : Window
         Slider("Island size", 0.7, 1.6, 0.05, () => _s.IslandScale, v => _s.IslandScale = v, "{0:0.00}×");
         Combo("Card size (open cards only; the resting island keeps its size)", new List<string> { "Small", "Normal", "Large" }, Math.Clamp(_s.CardSize, 0, 2), i => _s.CardSize = i);
         Toggle("Notch style (top centre only: attach the island to the top edge of the screen)", () => _s.DockToTop, v => _s.DockToTop = v);
+        Toggle("Stick to the right screen edge (a slim tab; the island slides out for goals, cards and when you rest the mouse on the tab, then slides back. Pick the monitor below; drag it up or down)",
+            () => _s.EdgeDock, v => { if (_s.EdgeDock != v) { _s.EdgeDock = v; _s.OffsetX = _s.OffsetY = 0; } });
         Toggle("Allow drag to reposition (drag the island)", () => _s.AllowDrag, v => _s.AllowDrag = v);
         Button("Reset position", () => { _s.OffsetX = 0; _s.OffsetY = 0; });
         Group("Mouse");

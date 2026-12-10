@@ -163,9 +163,11 @@ public sealed class GameBarWindow : Window
         int w = (int)Math.Ceiling(ActualWidth * sx), h = (int)Math.Ceiling(ActualHeight * sy);
         var (x, y) = GameBarLogic.Place(_corner, mi.rcMonitor.Left, mi.rcMonitor.Top, mi.rcMonitor.Right, mi.rcMonitor.Bottom, w, h, (int)(10 * sx));
         NativeMethods.SetWindowPos(_hwnd, NativeMethods.HWND_TOPMOST, x, y, 0, 0, 0x0001 /*NOSIZE*/ | NativeMethods.SWP_NOACTIVATE);
-        if (w > 0 && (x, y) != (_lastPlace.Item1, _lastPlace.Item2) && Math.Abs(x - _lastPlace.Item1) > 40) Logger.Info($"In-game bar at {x},{y} ({w}x{h} px)");
+        if (w > 0 && (x, y) != (_lastPlace.Item1, _lastPlace.Item2) && Math.Abs(x - _lastPlace.Item1) > 40 && Environment.TickCount64 - _placeLogged > 600_000) { _placeLogged = Environment.TickCount64; Logger.Info($"In-game bar at {x},{y} ({w}x{h} px)"); }
         _lastPlace = (x, y, w);
     }
+
+    private long _placeLogged;
 
     /// <summary>Back on top (a borderless game can be topmost too).</summary>
     public void Raise()

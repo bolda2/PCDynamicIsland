@@ -44,8 +44,26 @@ public sealed partial class App
         UpdateGameBar();
     }
 
-    /// <summary>On over a fullscreen game (the setting on), off otherwise.</summary>
+    /// <summary>On over a fullscreen game (the setting on), off otherwise. Light mode follows the game itself (see UpdateGameMode).</summary>
     private void UpdateGameBar()
+    {
+        UpdateGameBarCore();
+        UpdateGameMode();
+    }
+
+    /// <summary>
+    /// Light mode is on whenever a game is being played: the in-game bar is up, or a known game is running and in front (or a fullscreen game is).
+    /// A game that only sits in the background doesn't switch the island's looks off. It used to follow only the in-game bar.
+    /// </summary>
+    private void UpdateGameMode()
+    {
+        if (_fs == null || _studio) return;               // a demo or a trial run decides for itself
+        bool inFront = _fgProcess.Length > 0 && (Awareness.IsGame(_fgProcess) || (_games.Current != null && string.Equals(_fgProcess, _games.CurrentProcess, StringComparison.OrdinalIgnoreCase)));
+        if (!inFront && _fs.IsFullscreen && _games.Current != null) inFront = Awareness.IsGame(ForegroundProcess());
+        SetGameLite(!_studio && (BarOn || inFront));
+    }
+
+    private void UpdateGameBarCore()
     {
         if (_fs == null) return;
         string front = _fs.IsFullscreen ? ForegroundProcess() : _fgProcess;
@@ -72,7 +90,6 @@ public sealed partial class App
             TellExclusive();
             if (_dash == null) _fpsMeter.Stop();               // the dashboard keeps reading frames
             _gpu.KeepSampling(false, "bar");
-            SetGameLite(false);
             Logger.Info("In-game bar off");
         }
     }
@@ -133,6 +150,9 @@ public sealed partial class App
         {
             using var p = Process.GetCurrentProcess();
             p.PriorityClass = on ? ProcessPriorityClass.BelowNormal : ProcessPriorityClass.Normal;
+            Eco(p.Handle, on);
+            if (_football != null) _football.Quiet = on;
+            Logger.Info(on ? "Game mode on: effects off, efficiency mode, scores read less often" : "Game mode off");
             if (on)
             {
                 GC.Collect(2, GCCollectionMode.Optimized, blocking: false, compacting: true);
@@ -151,4 +171,14 @@ public sealed partial class App
     }
 
     [DllImport("kernel32.dll")] private static extern bool SetProcessWorkingSetSize(IntPtr process, nint min, nint max);
+
+    [StructLayout(LayoutKind.Sequential)] private struct PowerThrottling { public uint Version, ControlMask, StateMask; }
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetProcessInformation(IntPtr process, int cls, ref PowerThrottling info, int size);
+
+    /// <summary>Efficiency mode (EcoQoS), the same thing as Task Manager's: Windows keeps the island on the efficient cores and behind everything else.</summary>
+    private static void Eco(IntPtr process, bool on)
+    {
+        var s = new PowerThrottling { Version = 1, ControlMask = 1, StateMask = on ? 1u : 0u };          // ProcessPowerThrottling, execution speed
+        SetProcessInformation(process, 4, ref s, Marshal.SizeOf<PowerThrottling>());
+    }
 }

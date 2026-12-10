@@ -14,6 +14,10 @@ public static class FrameGate
     /// open / close springs use the screen's full rate; on a 144-240 Hz screen the rest would cost 2-4x the CPU for no visible gain.</summary>
     public static double SoftMinMs => Math.Max(MinMs, 1000.0 / 60 - 1.5);
 
+    /// <summary>Gap for ambient motion that runs all day (the music bars, the veins flaring with the bass, the glow): 30 fps. The eye can't tell
+    /// on a pill a few dozen pixels across, and every frame of a layered window is a copy of the window to the desktop.</summary>
+    public static double AmbientMinMs => Math.Max(SoftMinMs, 1000.0 / 30 - 1.5);
+
     public static void Configure(int refreshHz, bool matchScreen, bool saving)
     {
         Fps = PCDynamicIsland.Core.ScreenAdapt.TargetFps(refreshHz, matchScreen, saving);

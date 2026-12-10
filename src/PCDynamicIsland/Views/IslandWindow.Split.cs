@@ -59,7 +59,7 @@ public partial class IslandWindow
         var at = VisualTreeHelper.GetOffset(island);          // where it is laid out; the slides come along through the shared transforms
         double centre = at.X + (_splitShown ? MatchMove.X : 0) + bug.TranslatePoint(new Point(bug.ActualWidth / 2, 0), island).X;
         double w = ClockTab.ActualWidth > 0 ? ClockTab.ActualWidth : ClockTab.DesiredSize.Width;
-        double x = Math.Round(centre - w / 2), y = IslandPlacement.IsBottom(_s.Position) ? at.Y - MatchClockTab.TabHeight + 4 : at.Y + island.ActualHeight - 4;
+        double x = Math.Round(centre - w / 2), y = IslandPlacement.IsBottom(_s.EffectivePosition) ? at.Y - MatchClockTab.TabHeight + 4 : at.Y + island.ActualHeight - 4;
         if (Math.Abs(ClockMove.X - x) > 0.1) ClockMove.X = x;
         if (Math.Abs(ClockMove.Y - y) > 0.1) ClockMove.Y = y;
     }
@@ -141,7 +141,7 @@ public partial class IslandWindow
     /// <summary>Puts the second island beside the pill and slides the pill over, so the two (and a bubble) sit centred together.</summary>
     private void PlaceSplit()
     {
-        int hz = IslandPlacement.Horizontal(_s.Position);
+        int hz = IslandPlacement.Horizontal(_s.EffectivePosition);
         double pw = Pill.ActualWidth > 0 ? Pill.ActualWidth : Pill.Width, w = MatchIsland.ActualWidth;
         double bubble = _bubbleShown && Bubble.ActualWidth > 0 ? Bubble.ActualWidth + SplitGap : 0;
         double shift = _splitShown && hz == 0 ? -(SplitGap + w + bubble) / 2 : 0;

@@ -230,9 +230,9 @@ public partial class IslandWindow : Window, IIslandPresenter
         _progressTimer.Tick += (_, _) => UpdateProgress();
         _vizTimer.Tick += VizTick;
 
-        Pill.MouseEnter += (_, _) => { _hovering = true; UpdateIdleVisibility(); Manager?.HoverEnter(); _eyesTimer.Stop(); _eyesTimer.Start(); RefreshUpNext(); };
-        Pill.MouseLeave += (_, _) => { _hovering = false; UpdateIdleVisibility(); Manager?.HoverLeave(); _eyesTimer.Stop(); ShowEyes(false); ParallaxReset(); RefreshUpNext(); };
-        StatusText.MouseLeftButtonUp += (_, e) => { if (!_upNextShown) return; e.Handled = true; Fire(_media.NextAsync); };
+        Pill.MouseEnter += (_, _) => { _hovering = true; HoverLift(true); UpdateIdleVisibility(); Manager?.HoverEnter(); _eyesTimer.Stop(); _eyesTimer.Start(); RefreshUpNext(); };
+        Pill.MouseLeave += (_, _) => { _hovering = false; HoverLift(false); UpdateIdleVisibility(); Manager?.HoverLeave(); _eyesTimer.Stop(); ShowEyes(false); ParallaxReset(); RefreshUpNext(); };
+        StatusText.MouseLeftButtonUp += (_, e) => { if (!_upNextShown) return; e.Handled = true; _trackDir = 1; Fire(_media.NextAsync); };
         Pill.MouseLeftButtonDown += (_, e) =>
         {
             _downPoint = e.GetPosition(this); _dragged = false; Press(true);
@@ -245,6 +245,7 @@ public partial class IslandWindow : Window, IIslandPresenter
             e.Handled = true;
             if (_s.SecretAnimations && _secrets.Wheel(DateTime.UtcNow) == SecretMove.Rainbow) { PlayRainbow(); return; }
             PageScroll?.Invoke(e.Delta > 0 ? -1 : 1);
+            Nudge(e.Delta > 0 ? -1 : 1);
         };
         Pill.MouseMove += (_, e) => { if (Eyes.Visibility == Visibility.Visible) LookAt(e.GetPosition(Eyes)); Parallax(e.GetPosition(Pill)); };
         _eyesTimer.Tick += (_, _) => { _eyesTimer.Stop(); if (_hovering && _mode == IslandMode.Compact && !_info.HasSession && _s.SecretAnimations) ShowEyes(true); };
@@ -255,6 +256,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         MatchBtn2.Click += (_, _) => Action2Click();
         _styleTimer.Tick += (_, _) => { ApplyCompactStyle(); ApplyAmbience(); CheckMidnight(); };
         StartGalaxyClock();
+        StartAmbient();
         IsVisibleChanged += (_, _) => UpdateTwinkle();
         Pill.SizeChanged += (_, _) => { UpdateSplit(); PlaceBubble(); SyncDepth(); };
         _wayTimer.Tick += (_, _) => CheckMakeWay();
@@ -298,8 +300,8 @@ public partial class IslandWindow : Window, IIslandPresenter
         Pill.MouseLeftButtonUp += (_, _) => { Press(false); if (_pulling) { EndPull(); _dragged = false; return; } if (!_dragged) Manager?.ClickToggle(); _dragged = false; };
         ControlView.Action += (id, v) => ControlAction?.Invoke(id, v);
 
-        PrevBtn.Click += (_, _) => Fire(_media.PreviousAsync);
-        NextBtn.Click += (_, _) => Fire(_media.NextAsync);
+        PrevBtn.Click += (_, _) => { _trackDir = -1; Fire(_media.PreviousAsync); };
+        NextBtn.Click += (_, _) => { _trackDir = 1; Fire(_media.NextAsync); };
         PlayBtn.Click += (_, _) => Fire(_media.PlayPauseAsync);
         ProgressHost.MouseLeftButtonDown += (_, e) =>
         {
@@ -682,8 +684,8 @@ public partial class IslandWindow : Window, IIslandPresenter
             switch (wParam.ToInt32())
             {
                 case 1: Fire(_media.PlayPauseAsync); break;
-                case 2: Fire(_media.NextAsync); break;
-                case 3: Fire(_media.PreviousAsync); break;
+                case 2: _trackDir = 1; Fire(_media.NextAsync); break;
+                case 3: _trackDir = -1; Fire(_media.PreviousAsync); break;
                 case 4: FocusHotkey?.Invoke(); break;
                 case 5: QuickInputHotkey?.Invoke(); break;
                 case 6: PauseHogHotkey?.Invoke(); break;
@@ -759,12 +761,13 @@ public partial class IslandWindow : Window, IIslandPresenter
         ms = NativeMethods.MonitorScaleAt(b.Left + b.Width / 2, b.Top + 10);
         double us = _s.IslandScale;
         w = (int)Math.Round(_winW * us * ms); h = (int)Math.Round(_winH * us * ms);
-        (x, y) = IslandPlacement.Place(_s.Position, b.Left, b.Top, b.Right, b.Bottom, wa.Left, wa.Top, wa.Right, wa.Bottom,
+        if (_s.EdgeDock) (x, y) = IslandPlacement.PlaceDock(wa.Left, wa.Top, wa.Right, wa.Bottom, w, h, _winH / 2 * us * ms, IslandPlacement.DockFrac, offY * ms);
+        else (x, y) = IslandPlacement.Place(_s.Position, b.Left, b.Top, b.Right, b.Bottom, wa.Left, wa.Top, wa.Right, wa.Bottom,
             w, h, ms, Docked, offX, offY);
     }
 
     /// <summary>Notch style only applies to the top-centre position.</summary>
-    private bool Docked => _s.DockToTop && _s.Position == IslandPosition.TopCenter;
+    private bool Docked => !_s.EdgeDock && _s.DockToTop && _s.Position == IslandPosition.TopCenter;
 
     /// <summary>Positions the window at its corner / edge of the chosen monitor (pixel-exact, per-monitor DPI aware).</summary>
     public void Reposition()
@@ -779,7 +782,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     {
         if (!NativeMethods.GetWindowRect(_hwnd, out var r)) return;
         Geometry(out int x0, out int y0, out _, out _, out double ms, 0, 0);
-        _s.OffsetX = (r.Left - x0) / ms;
+        _s.OffsetX = _s.EdgeDock ? 0 : (r.Left - x0) / ms;          // the dock stays on the edge: only its height is dragged
         _s.OffsetY = (r.Top - y0) / ms;
         _s.Commit();
     }
@@ -790,14 +793,16 @@ public partial class IslandWindow : Window, IIslandPresenter
         var p = e.GetPosition(this);
         // pulling the resting island toward the screen opens the control center (the island stretches like rubber while you pull)
         if (_pulling) { UpdatePull(p); return; }
-        bool bottom = IslandPlacement.IsBottom(_s.Position);
+        bool bottom = IslandPlacement.IsBottom(_s.EffectivePosition);
         if (_s.ControlCenter && _mode is IslandMode.Compact or IslandMode.Glance && !_dragging
             && ControlCenter.IsPull(p.X - _downPoint.X, p.Y - _downPoint.Y, bottom)) { StartPull(); UpdatePull(p); return; }
         if (!_s.AllowDrag || _dragging) return;
         if (Math.Abs(p.X - _downPoint.X) + Math.Abs(p.Y - _downPoint.Y) < 8) return;
         _dragging = true; _dragged = true;
+        DragFeel(true);
         try { DragMove(); } catch { }
         _dragging = false;
+        DragFeel(false);
         SaveDragOffset();
     }
 
@@ -812,7 +817,7 @@ public partial class IslandWindow : Window, IIslandPresenter
 
     /// <summary>What the island looks like / where it sits / which hotkeys it holds, as text: a save that didn't change any of
     /// these (update check, profile memory, ...) re-applies nothing, so the island never jolts for a background save.</summary>
-    private string LookKey() => string.Join("|", _s.GalaxyNights, _s.MarbleFinish, _s.VeinDance, _s.IslandScale, _s.Position, _s.DockToTop, _s.Ambience, _s.CompactStyleMode, _s.AppAwareLook, _s.CalmLook,
+    private string LookKey() => string.Join("|", _s.GalaxyNights, _s.MarbleFinish, _s.VeinDance, _s.IslandScale, _s.Position, _s.EdgeDock, _s.DockToTop, _s.Ambience, _s.CompactStyleMode, _s.AppAwareLook, _s.CalmLook,
         _s.DepthEffects, _s.IslandSkinMode, _s.SettingsTheme, _s.ThemeName, _s.CustomAccentHex, _s.DynamicThemes, _s.ClickThrough, _s.SmartGlowEnabled,
         _s.AnimationSpeed, _s.LiveBubble, _s.HideWhenIdle, _s.SmartAwareness, _s.CardSize, _s.LiquidGlass, _s.CardTopBar, _s.MarbleFinish, _s.HighlightText, _s.GoldNumbers, _s.VeinGlow, _s.TvScore, _s.CoverLook, _s.WarmLook);
 
@@ -820,7 +825,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     {
         string look = LookKey();
         string keys = string.Join("|", _s.MediaHotkeys, _s.FocusTimer, _s.FocusHotkey, _s.QuickInput, _s.GameCenter, _s.NetHogAlerts, _s.LayoutFixHotkey, _s.AskHotkey, _s.SummarizeHotkey, _s.MouseLock, _s.GameWheelHotkey, _s.DeviceMemory, _s.LinkCheck);
-        string place = string.Join("|", _s.MonitorIndex, _s.OffsetX, _s.OffsetY, _s.AlwaysOnTop, _s.IslandScale, _s.Position, _s.DockToTop);
+        string place = string.Join("|", _s.MonitorIndex, _s.OffsetX, _s.OffsetY, _s.AlwaysOnTop, _s.IslandScale, _s.Position, _s.EdgeDock, _s.DockToTop);
         string media = string.Join("|", _s.ShowArtwork, _s.ShowVisualizer, _s.LyricsEnabled, _s.SpectrumVisualizer, _s.CalmLook, _s.IslandSkinMode, _s.SettingsTheme, _s.CoverLook, _s.WarmLook);
         if (keys != _appliedHotkeys) { _appliedHotkeys = keys; RegisterHotkeys(); }
         if ((GamesRow.Visibility == Visibility.Visible) != GamesStripOn) BuildGamesRow();
@@ -832,16 +837,19 @@ public partial class IslandWindow : Window, IIslandPresenter
         RootScale.ScaleX = RootScale.ScaleY = Math.Clamp(_s.IslandScale, 0.6, 2.0);
         ApplyCardScale();
         // the pill hugs the anchored corner, so it grows away from it (upward for bottom positions)
-        bool bottom = IslandPlacement.IsBottom(_s.Position);
-        int hz = IslandPlacement.Horizontal(_s.Position);
+        bool bottom = IslandPlacement.IsBottom(_s.EffectivePosition);
+        int hz = IslandPlacement.Horizontal(_s.EffectivePosition);
+        bool dock = _s.EdgeDock;
         Pill.HorizontalAlignment = hz < 0 ? HorizontalAlignment.Left : hz > 0 ? HorizontalAlignment.Right : HorizontalAlignment.Center;
-        Pill.VerticalAlignment = bottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
-        Pill.Margin = new Thickness(hz < 0 ? 4 : 0, bottom ? 0 : Docked ? 0 : 4, hz > 0 ? 4 : 0, bottom ? 4 : 0);
+        // the dock's island grows from its middle (up and down), the others from the edge they hug
+        Pill.VerticalAlignment = dock ? VerticalAlignment.Center : bottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+        Pill.Margin = dock ? new Thickness(0, 0, 10, 0) : new Thickness(hz < 0 ? 4 : 0, bottom ? 0 : Docked ? 0 : 4, hz > 0 ? 4 : 0, bottom ? 4 : 0);
         foreach (var fe in new FrameworkElement[] { Ripple, Bubble, MatchIsland })
         {
             fe.HorizontalAlignment = Pill.HorizontalAlignment; fe.VerticalAlignment = Pill.VerticalAlignment; fe.Margin = Pill.Margin;
         }
-        Pill.RenderTransformOrigin = new Point(hz < 0 ? 0 : hz > 0 ? 1 : 0.5, bottom ? 1 : 0);
+        Pill.RenderTransformOrigin = new Point(hz < 0 ? 0 : hz > 0 ? 1 : 0.5, dock ? 0.5 : bottom ? 1 : 0);
+        ApplyDock();
         ApplyAmbience();
         _cstyle = (CompactStyle)(-1);
         ApplyCompactStyle();
@@ -861,10 +869,11 @@ public partial class IslandWindow : Window, IIslandPresenter
     public void Present(IslandRequest r)
     {
         int token = ++_dropToken;
+        if (DockOn) SetDock(true);
         EndMorph();
         if (ShapeFor(r) is { } shape) { MorphThenShow(shape, r, token); return; }
         // a notification while resting: its icon drops into the island first, the island catches it, then opens
-        if (r.Kind == IslandKind.Notification && r.Shape == IslandShape.Auto && r.Motion is "" or "drop" or "fade" && _mode == IslandMode.Compact && !_effectsReduced && IsVisible && _s.DropIn)
+        if (r.Kind == IslandKind.Notification && r.Shape == IslandShape.Auto && r.Motion is "" or "drop" or "fade" && _mode == IslandMode.Compact && !_effectsReduced && IsVisible && _s.DropIn && !DockOn)
         {
             DropInto(string.IsNullOrEmpty(r.Glyph) ? "\uE8BD" : r.Glyph);
             var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(430 / Speed) };
@@ -939,6 +948,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void PlayContentEntrance()
     {
         if (_effectsReduced) return;
+        if (PlayChoreo()) return;
         if (_mode == IslandMode.Widget && WidgetContent.Visibility == Visibility.Visible)
         {
             int i = 0;
@@ -996,7 +1006,7 @@ public partial class IslandWindow : Window, IIslandPresenter
 
     private void UpdatePull(Point p)
     {
-        _pull = ControlCenter.Pull(p.X - _downPoint.X, p.Y - _downPoint.Y, IslandPlacement.IsBottom(_s.Position));
+        _pull = ControlCenter.Pull(p.X - _downPoint.X, p.Y - _downPoint.Y, IslandPlacement.IsBottom(_s.EffectivePosition));
         double k = ControlCenter.Stretch(_pull);
         _pillScale.ScaleY = 1 + k * 1.4; _pillScale.ScaleX = 1 + k * 0.12;
         bool ready = _pull >= ControlCenter.OpenAt;
@@ -1300,6 +1310,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     {
         bool fresh = !(_lastGlanceKind == r.Kind && (DateTime.UtcNow - _lastGlanceAt).TotalSeconds < 2.5);
         _lastGlanceKind = r.Kind; _lastGlanceAt = DateTime.UtcNow;
+        if (!_effectsReduced && !fresh) GlanceTick();
         if (_effectsReduced || !fresh) return;     // dragging the volume: the ring and number move, no replay
         Enter(GlanceDot, 0, 0, 0, pop: true);
         if (GlanceText.Visibility == Visibility.Visible) Enter(GlanceText, 10, 0, 1);
@@ -1309,6 +1320,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     /// with a red edge, a success pops with a ring, a call rings, social pops.</summary>
     private void NoticeEntrance()
     {
+        if (NoticeChoreo()) return;
         int i = 0;
         var c = _noticeTint ?? _accent.Color;
         NoticeGlyph.RenderTransform = null;
@@ -1581,7 +1593,7 @@ public partial class IslandWindow : Window, IIslandPresenter
             e.Width = w; e.Height = h;
             e.HorizontalAlignment = Pill.HorizontalAlignment; e.VerticalAlignment = Pill.VerticalAlignment;
             e.CornerRadius = new CornerRadius(Math.Min(h / 2, Pill.CornerRadius.BottomLeft + pad));
-            int hz = IslandPlacement.Horizontal(_s.Position); bool bottom = IslandPlacement.IsBottom(_s.Position);
+            int hz = IslandPlacement.Horizontal(_s.EffectivePosition); bool bottom = IslandPlacement.IsBottom(_s.EffectivePosition);
             double mTop = Docked ? 0 : 4;
             t.X = hz < 0 ? 4 + pw / 2 - w / 2 : hz > 0 ? w / 2 - pw / 2 - 4 : 0;
             t.Y = (bottom ? h / 2 - ph / 2 - 4 : mTop + ph / 2 - h / 2) + down;
@@ -1701,8 +1713,8 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void Press(bool down)
     {
         if (_effectsReduced) return;
-        double to = down ? 0.965 : 1;
-        if (!down && Math.Abs(_pillScale.ScaleX - 1) < 0.001 && !_pillScale.HasAnimatedProperties) return;
+        double to = down ? 0.965 : RestScale;
+        if (!down && Math.Abs(_pillScale.ScaleX - to) < 0.001 && !_pillScale.HasAnimatedProperties) return;
         IEasingFunction ease = down ? new QuadraticEase { EasingMode = EasingMode.EaseOut } : new ElasticEase { EasingMode = EasingMode.EaseOut, Oscillations = 1, Springiness = 6 };
         var a = new DoubleAnimation(to, TimeSpan.FromMilliseconds(down ? 110 : 420)) { EasingFunction = ease };
         _pillScale.BeginAnimation(ScaleTransform.ScaleXProperty, a); _pillScale.BeginAnimation(ScaleTransform.ScaleYProperty, a);
@@ -1714,11 +1726,11 @@ public partial class IslandWindow : Window, IIslandPresenter
     public void DropInto(string glyph)
     {
         if (_effectsReduced || !IsVisible) return;
-        bool bottom = IslandPlacement.IsBottom(_s.Position);
+        bool bottom = IslandPlacement.IsBottom(_s.EffectivePosition);
         DropGlyph.Text = glyph;
         DropGlyph.Foreground = _accent;
         DropIcon.HorizontalAlignment = Pill.HorizontalAlignment; DropIcon.VerticalAlignment = Pill.VerticalAlignment;
-        int hz = IslandPlacement.Horizontal(_s.Position);
+        int hz = IslandPlacement.Horizontal(_s.EffectivePosition);
         double pw = Pill.ActualWidth > 0 ? Pill.ActualWidth : 84, ph = Pill.ActualHeight > 0 ? Pill.ActualHeight : 26;
         double cx = hz < 0 ? 4 + pw / 2 - 11 : hz > 0 ? -(4 + pw / 2 - 11) : 0;
         double edge = (bottom ? -4 : (Docked ? 0 : 4)) + (bottom ? -(ph / 2 - 11) : ph / 2 - 11);
@@ -1967,7 +1979,7 @@ public partial class IslandWindow : Window, IIslandPresenter
 
     private void PlaceBubble()
     {
-        int hz = IslandPlacement.Horizontal(_s.Position);
+        int hz = IslandPlacement.Horizontal(_s.EffectivePosition);
         double gap = 8, pw = Pill.ActualWidth > 0 ? Pill.ActualWidth : Pill.Width, bw = Bubble.ActualWidth;
         double split = _splitShown ? MatchIsland.ActualWidth + gap : 0;
         _bubbleBaseX = hz > 0 ? -(pw + gap + split) : hz < 0 ? pw + gap + split : pw / 2 + gap + split + bw / 2;
@@ -2035,7 +2047,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         bool modeChanged = m != _mode;
         var before = _mode;
         _mode = m; _lastTarget = target;
-        if (modeChanged) RefreshUpNext();
+        if (modeChanged) { RefreshUpNext(); DockFollow(m); }
         UpdateTopBar();
         if (modeChanged && m == IslandMode.Media && before == IslandMode.Compact) MorphArtIn();
         if (modeChanged && m == IslandMode.Compact && before == IslandMode.Media) MorphArtOut();
@@ -2456,6 +2468,39 @@ public partial class IslandWindow : Window, IIslandPresenter
         SkyLayer.Corner = ir;
         AmbienceGlow.RadiusX = AmbienceGlow.RadiusY = BeatGlow.RadiusX = BeatGlow.RadiusY = ir;
         Backdrop.RadiusX = Backdrop.RadiusY = AmbientArt.RadiusX = AmbientArt.RadiusY = AmbientShade.RadiusX = AmbientShade.RadiusY = ir;
+        UpdateInnerClip();
+    }
+
+    /// <summary>Every layer inside the pill is cut to the pill's own rounded shape (one border width in): a layer with square corners, like the
+    /// glass sheen or the time-of-day light, no longer shows as a square past the curve, and the rim is the same all the way round.</summary>
+    private void UpdateInnerClip()
+    {
+        if (Pill.Child is not FrameworkElement body) return;
+        var bt = Pill.BorderThickness; var cr = Pill.CornerRadius;
+        double w = Pill.ActualWidth - bt.Left - bt.Right, h = Pill.ActualHeight - bt.Top - bt.Bottom;
+        if (w <= 1 || h <= 1) return;
+        double tl = Math.Max(0, cr.TopLeft - bt.Left), tr = Math.Max(0, cr.TopRight - bt.Right), br = Math.Max(0, cr.BottomRight - bt.Right), bl = Math.Max(0, cr.BottomLeft - bt.Left);
+        if (tl == tr && tr == br && br == bl)
+        {
+            if (body.Clip is RectangleGeometry rg && !rg.IsFrozen) { rg.Rect = new Rect(0, 0, w, h); rg.RadiusX = rg.RadiusY = tl; return; }
+            body.Clip = new RectangleGeometry(new Rect(0, 0, w, h), tl, tl);
+            return;
+        }
+        var g = new StreamGeometry();
+        using (var c = g.Open())
+        {
+            c.BeginFigure(new Point(tl, 0), true, true);
+            c.LineTo(new Point(w - tr, 0), true, false);
+            if (tr > 0) c.ArcTo(new Point(w, tr), new Size(tr, tr), 0, false, SweepDirection.Clockwise, true, false);
+            c.LineTo(new Point(w, h - br), true, false);
+            if (br > 0) c.ArcTo(new Point(w - br, h), new Size(br, br), 0, false, SweepDirection.Clockwise, true, false);
+            c.LineTo(new Point(bl, h), true, false);
+            if (bl > 0) c.ArcTo(new Point(0, h - bl), new Size(bl, bl), 0, false, SweepDirection.Clockwise, true, false);
+            c.LineTo(new Point(0, tl), true, false);
+            if (tl > 0) c.ArcTo(new Point(tl, 0), new Size(tl, tl), 0, false, SweepDirection.Clockwise, true, false);
+        }
+        g.Freeze();
+        body.Clip = g;
     }
 
     /// <summary>The artwork downscaled to ~8 px: stretched back over the panel with linear filtering it becomes a soft colour wash.</summary>
@@ -2576,7 +2621,7 @@ public partial class IslandWindow : Window, IIslandPresenter
                 // cross-fade: the old content fades out while the island morphs, then collapses (unless it became current again)
                 var p = panel; var me = mode;
                 var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(140 / Speed)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } };
-                if (!_effectsReduced)
+                if (!_effectsReduced && !LeaveWithMotion(p))
                 {
                     // the old content sinks back softly instead of just vanishing
                     var sink = new ScaleTransform(1, 1); p.RenderTransformOrigin = new Point(0.5, 0.5); p.RenderTransform = sink;
@@ -2602,13 +2647,16 @@ public partial class IslandWindow : Window, IIslandPresenter
             // next song: title and artist glide in, the artwork gives a small bounce
             foreach (var (el, dl) in new (FrameworkElement, int)[] { (TitleText, 0), (ArtistText, 60) })
             {
-                var tr = new TranslateTransform(18, 0); el.RenderTransform = tr;
-                tr.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(18, 0, TimeSpan.FromMilliseconds(360)) { BeginTime = TimeSpan.FromMilliseconds(dl), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                var tr = new TranslateTransform(18 * _trackDir, 0); el.RenderTransform = tr;
+                tr.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(18 * _trackDir, 0, TimeSpan.FromMilliseconds(360)) { BeginTime = TimeSpan.FromMilliseconds(dl), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
                 el.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(320)) { BeginTime = TimeSpan.FromMilliseconds(dl) });
             }
-            var asc = new ScaleTransform(0.9, 0.9); ArtBorder.RenderTransformOrigin = new Point(0.5, 0.5); ArtBorder.RenderTransform = asc;
+            var asc = new ScaleTransform(0.9, 0.9); var tilt = new RotateTransform(MotionOn ? -5 * _trackDir : 0);
+            ArtBorder.RenderTransformOrigin = new Point(0.5, 0.5); ArtBorder.RenderTransform = new TransformGroup { Children = { asc, tilt } };
             var pop = new DoubleAnimation(0.9, 1, TimeSpan.FromMilliseconds(420)) { EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.5 } };
             asc.BeginAnimation(ScaleTransform.ScaleXProperty, pop); asc.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
+            if (tilt.Angle != 0) tilt.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(tilt.Angle, 0, TimeSpan.FromMilliseconds(520)) { EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.3 } });
+            _trackDir = 1;
         }
         _lastTrackTitle = newTitle;
         TitleText.Text = newTitle;
@@ -2635,6 +2683,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         CompactViz.Visibility = MediaViz.Visibility = viz ? Visibility.Visible : Visibility.Collapsed;
 
         PlayBtn.Content = info.IsPlaying ? "\uE769" : "\uE768";
+        MorphPlayGlyph(info.IsPlaying);
         PlayBtn.IsEnabled = info.HasSession && info.CanPlayPause;
         PrevBtn.IsEnabled = info.HasSession && info.CanPrev;
         NextBtn.IsEnabled = info.HasSession && info.CanNext;
@@ -2702,6 +2751,7 @@ public partial class IslandWindow : Window, IIslandPresenter
     private void UpdateNotice(IslandRequest r)
     {
         _noticeMotion = _s.NoticeMotions ? r.Motion : "";
+        _noticeKey = r.IconKey.StartsWith("app:", StringComparison.Ordinal) ? r.IconKey : "";
         _noticeTint = r.Tint;
         NoticeGlyph.Foreground = r.Tint is { } t ? new SolidColorBrush(t) : Brushes.White;
         NoticeTile.Background = r.Tint is { } t2 ? new LinearGradientBrush(Color.FromArgb(0x4D, t2.R, t2.G, t2.B), Color.FromArgb(0x1A, t2.R, t2.G, t2.B), new Point(0, 0), new Point(1, 1))
@@ -2744,7 +2794,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         bool viz = show && _info.HasSession && (_s.ShowVisualizer || (_s.MarbleFinish && _s.VeinDance)) && !_effectsReduced && (_mode == IslandMode.Compact || _mode == IslandMode.Media);
         // playing: in step with the screen's render clock, capped at 60 fps (smooth, and no extra cost on 144-260 Hz monitors);
         // paused / stopped: a slow timer lets the bars settle
-        bool covered = _mode == IslandMode.Compact && CoverOn;     // nothing there moves: only the beat is listened for (RGB, tray)
+        bool covered = _mode == IslandMode.Compact && (CoverOn || DockRetracted);     // nothing there moves: only the beat is listened for (RGB, tray)
         bool onFrame = viz && _info.IsPlaying && !covered;
         if (onFrame != _vizOnFrame)
         {
@@ -2755,13 +2805,14 @@ public partial class IslandWindow : Window, IIslandPresenter
         }
         if (viz && !onFrame) { _vizTimer.Interval = TimeSpan.FromMilliseconds(100); _vizTimer.Start(); }
         else _vizTimer.Stop();
-        if (show && _info.HasSession && (_mode == IslandMode.Media || covered)) _progressTimer.Start(); else _progressTimer.Stop();
+        if (show && _info.HasSession && (_mode == IslandMode.Media || (covered && !DockRetracted))) _progressTimer.Start(); else _progressTimer.Stop();
+        UpdateDockHandle();
     }
 
     private void VizFrame(object? s, EventArgs e)
     {
         var now = ((RenderingEventArgs)e).RenderingTime;
-        if ((now - _vizLastFrame).TotalMilliseconds < FrameGate.SoftMinMs) return;
+        if ((now - _vizLastFrame).TotalMilliseconds < FrameGate.AmbientMinMs) return;
         _vizLastFrame = now;
         VizTick(s, e);
     }
@@ -2790,7 +2841,8 @@ public partial class IslandWindow : Window, IIslandPresenter
         {
             double target = bands != null ? Math.Pow(bands[0], 1.6) : Math.Max(0, peak);
             _beat += (target - _beat) * (target > _beat ? 0.6 : 0.12);
-            BeatGlow.Opacity = (0.25 + 0.75 * _beat) * (WarmOn ? 0.3 : 1);
+            double glow = (0.25 + 0.75 * _beat) * (WarmOn ? 0.3 : 1);
+            if (Math.Abs(BeatGlow.Opacity - glow) >= 0.015) BeatGlow.Opacity = glow;
         }
         else if (BeatGlow.Opacity > 0) BeatGlow.Opacity = Math.Max(0, BeatGlow.Opacity - dt * 3);
         DanceVeins(bands, peak, dt);

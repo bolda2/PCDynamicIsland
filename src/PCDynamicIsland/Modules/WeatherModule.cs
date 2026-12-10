@@ -131,6 +131,8 @@ public sealed class WeatherModule : IIslandModule
     /// Every 10 minutes (every 5 while it rains, a storm or dust is up, or rain is coming): the next two hours of rain in quarter hours and
     /// the dust in the air, from Open-Meteo (free, no key). Publishes SkyChanged when the state or the coming rain changes.
     /// </summary>
+    private int _skyFails;
+
     private async Task WatchSkyAsync()
     {
         if (_disposed || Interlocked.Exchange(ref _skyBusy, 1) == 1) return;
@@ -149,7 +151,15 @@ public sealed class WeatherModule : IIslandModule
             (double RainNow, int Code, double? Gusts, int? RainIn) f;
             string fJson;
             try { fJson = await fTask; f = WeatherWatch.ParseForecast(fJson, now); }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException) { next = TimeSpan.FromMinutes(3); Logger.Info("Sky watch: forecast unreachable"); return; }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+            {
+                // unreachable: 3, 6, 12, 24, 48 minutes, then every hour; only the first failure is written down
+                _skyFails++;
+                next = TimeSpan.FromMinutes(Math.Min(60, 3 * Math.Pow(2, Math.Min(_skyFails - 1, 5))));
+                if (_skyFails == 1) Logger.Info("Sky watch: forecast unreachable (asking again less and less often)");
+                return;
+            }
+            _skyFails = 0;
             double? dust = null;
             try { dust = WeatherWatch.ParseDust(await aTask); } catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException) { }
             var sky = new SkyNow(WeatherWatch.Classify(f.Code, f.RainNow, dust, f.Gusts), f.RainNow, f.RainIn, dust, f.Gusts, f.Code, loc.Value.Place, DateTime.UtcNow);
@@ -257,7 +267,9 @@ public sealed class WeatherModule : IIslandModule
         }
         catch (Exception ex)
         {
-            Logger.Error("Weather fetch failed", ex);
+            // a timeout or no route is a connection problem, not a bug: one line, no stack trace
+            if (ex is HttpRequestException or TaskCanceledException) Logger.Info("Weather fetch failed: " + ex.GetType().Name);
+            else Logger.Error("Weather fetch failed", ex);
             Fail(ex is HttpRequestException or TaskCanceledException ? "Can't reach the weather service" : "Weather unavailable");
         }
         finally { Interlocked.Exchange(ref _busy, 0); }

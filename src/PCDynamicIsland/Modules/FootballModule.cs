@@ -102,7 +102,11 @@ public sealed partial class FootballModule : IIslandModule
     /// <summary>When each league is due again: every 3 s while one of its matches is live, every 20 s around kick-off, every 10 minutes
     /// otherwise. Only the leagues that are due are asked, each by itself.</summary>
     private readonly Dictionary<string, DateTime> _due = new();
-    public static readonly TimeSpan LiveEvery = TimeSpan.FromSeconds(3), SoonEvery = TimeSpan.FromSeconds(20), IdleEvery = TimeSpan.FromMinutes(10);
+    public static readonly TimeSpan LiveEvery = TimeSpan.FromSeconds(3), LiveOtherEvery = TimeSpan.FromSeconds(8), SoonEvery = TimeSpan.FromSeconds(20), IdleEvery = TimeSpan.FromMinutes(10);
+
+    /// <summary>A game is running on this PC: the reads slow down (the followed teams' matches 5 s, other matches 20 s) so the island stays out of
+    /// the game's way. Set by the app.</summary>
+    public volatile bool Quiet;
 
     private void Tick()
     {
@@ -169,7 +173,7 @@ public sealed partial class FootballModule : IIslandModule
                 var next = new Dictionary<string, IReadOnlyList<FootballMatch>>(_byLeague.Where(kv => _ctx.Settings.FootballLeagues.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value)) { [id] = shown };
                 _byLeague = result = next;
             }
-            lock (_due) _due[id] = now + NextPoll(list, now, window);
+            lock (_due) _due[id] = now + NextPoll(list, now, window, _ctx.Settings.FootballTeams, Quiet);
             // my teams: look for the line-ups from 75 minutes before kick-off (checked every 3 minutes until they appear)
             foreach (var m in list.Where(m => m.State == "pre" && Football.IsFollowed(m, _ctx.Settings.FootballTeams)))
             {
@@ -211,9 +215,16 @@ public sealed partial class FootballModule : IIslandModule
     }
 
     /// <summary>How soon a league is asked again, from its matches.</summary>
-    public static TimeSpan NextPoll(IReadOnlyList<FootballMatch> list, DateTime nowUtc, int prematchWindowMinutes)
+    public static TimeSpan NextPoll(IReadOnlyList<FootballMatch> list, DateTime nowUtc, int prematchWindowMinutes, string? followedTeams = null, bool quiet = false)
     {
-        if (list.Any(m => m.Live)) return LiveEvery;
+        if (list.Any(m => m.Live))
+        {
+            // a league with one of my teams live is read every 3 s; a league whose live matches are all someone else's every 8 s (the play-by-play
+            // still brings their goals first); with a game running both wait longer
+            if (followedTeams == null) return LiveEvery;
+            bool mine = list.Any(m => m.Live && Football.IsFollowed(m, followedTeams));
+            return mine ? (quiet ? TimeSpan.FromSeconds(5) : LiveEvery) : (quiet ? TimeSpan.FromSeconds(20) : LiveOtherEvery);
+        }
         // from a little before the pre-match window (so the countdown fires on time) and right at kick-off
         if (list.Any(m => m.State == "pre" && (m.StartUtc - nowUtc).TotalMinutes < prematchWindowMinutes + 15)) return SoonEvery;
         return IdleEvery;

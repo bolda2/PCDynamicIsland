@@ -34,17 +34,26 @@ public partial class IslandWindow
     private bool VeinsCanDance => _s.MarbleFinish && _s.VeinDance && !_effectsReduced && _mode is IslandMode.Compact or IslandMode.Media;
 
     /// <summary>Each frame while music plays: the veins flare with every kick of the bass, in the album's colour.</summary>
+    private double _veinDt, _bassMax;
+
     private void DanceVeins(float[]? bands, float peak, double dt)
     {
-        if (_morphing || !_info.IsPlaying || !VeinsCanDance) { StopDance(_morphing ? 0 : dt); return; }
-        double bass = bands != null ? bands[0] : Math.Max(0, peak);
+        if (_morphing || !_info.IsPlaying || !VeinsCanDance) { _veinDt = 0; StopDance(_morphing ? 0 : dt); return; }
+        // the veins flare at 25 frames a second, however fast the bars run: a glow doesn't need more, and every frame of this window is a copy of it
+        // to the desktop. The loudest bass between two frames is what flares, so a kick is never missed.
+        _bassMax = Math.Max(_bassMax, bands != null ? bands[0] : Math.Max(0, peak));
+        _veinDt += dt;
+        if (_veinDt < 0.040) return;
+        dt = _veinDt; _veinDt = 0;
+        double bass = _bassMax; _bassMax = 0;
         _bassAvg += (bass - _bassAvg) * Math.Min(1, dt * 1.5);
         double hit = Math.Clamp((bass - _bassAvg * 0.88) * 3.1 + bass * 0.22, 0, 1);          // a kick stands out from the song's level
         _veinKick += (hit - _veinKick) * (hit > _veinKick ? 0.68 : Math.Min(1, dt * 7));
         uint c = VeinGlowPlan.GoalArgb(0xFF000000u | ((uint)_accent.Color.R << 16) | ((uint)_accent.Color.G << 8) | _accent.Color.B);
         if (c != _danceColor || VeinBeat.Background == null) { _danceColor = c; VeinBeat.Background = MarbleFinish.VeinLight(c); }
         VeinBeat.Visibility = Visibility.Visible;
-        VeinBeat.Opacity = Math.Clamp(0.05 + 0.92 * _veinKick, 0, 1) * (WarmOn && _mode == IslandMode.Compact ? 0.35 : 1);
+        double lit = Math.Clamp(0.05 + 0.92 * _veinKick, 0, 1) * (WarmOn && _mode == IslandMode.Compact ? 0.35 : 1);
+        if (Math.Abs(VeinBeat.Opacity - lit) >= 0.03) VeinBeat.Opacity = lit;              // a change too small to see isn't drawn
     }
 
     private void StopDance(double dt)

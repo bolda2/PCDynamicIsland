@@ -38,6 +38,18 @@ public static class IslandPlacement
         return (left, top);
     }
 
+    /// <summary>Where the island's middle sits on the right-edge dock, as a share of the work area's height.</summary>
+    public const double DockFrac = 0.38;
+
+    /// <summary>Right-edge dock: the window is flush with the right edge of the work area and its vertical middle (<paramref name="mid"/> px
+    /// below its top) is at <paramref name="frac"/> of the work area's height, plus the dragged offset; it never leaves the work area.</summary>
+    public static (int X, int Y) PlaceDock(int wL, int wT, int wR, int wB, int w, int h, double mid, double frac, double offY)
+    {
+        double y = wT + (wB - wT) * Math.Clamp(frac, 0, 1) - mid + offY;
+        y = Math.Clamp(y, wT, Math.Max(wT, wB - h));
+        return (wR - w, (int)Math.Round(y));
+    }
+
     /// <summary>Top-left pixel of a <paramref name="w"/> x <paramref name="h"/> window for the position (offsets in DIPs, scaled by <paramref name="ms"/>).</summary>
     public static (int X, int Y) Place(IslandPosition p, int bL, int bT, int bR, int bB, int wL, int wT, int wR, int wB,
         int w, int h, double ms, bool dockTop, double offX, double offY)

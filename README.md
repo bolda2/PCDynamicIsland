@@ -262,6 +262,45 @@ Settings > Widgets: "Show live network speed in the compact island" and "Always 
 - **Tech Minimalist** island skin: graphite with a silver edge, an oscilloscope line with fine hatching, champagne numbers and a dial
   around the play / pause ring. Midnight now pairs with it.
 
+## v1.31 — lighter on your PC, a dock on the right edge, even corners and more motion
+
+- **Lighter.** I measured the island on a copy with your effects on, a song playing, 25 seconds at a time: the music visuals took about
+  **12 % of one processor core, now about 8 %** (well under 1 % of the whole PC). The bars, the veins and the glow run at 30 frames a
+  second, not 60 (a glow doesn't need more, and every frame of the island's window is a copy of it to the desktop); the bars only redraw
+  when a bar really moved; the beat veins are a picture that is faded, not drawn again on every beat; a change too small to see is not drawn.
+  Idle, the island costs about 1 % of one core. The picture of the veins is made only as sharp as your screen needs and kept for three
+  colours at a time, so it costs about 10 MB of memory while music plays.
+- **Game mode follows the game.** It used to come on only while the in-game bar was showing. Now it is on whenever a game is being played:
+  the bar is up, a known game is in front, or a fullscreen game is. The island drops its moving effects, runs in Windows' efficiency mode
+  (the same switch as Task Manager's) at below-normal priority, gives back the memory it isn't using and asks for scores less often (the
+  followed teams' matches every 5 s, the others every 20 s). It all comes back when the game is closed or you leave it for another window.
+  In this mode the island costs about 2 % of one core. A game that only sits in the background changes nothing.
+- **Less network.** A league whose live matches are all other teams' is read every 8 s instead of 3, and the play-by-play reads a page of 25
+  plays instead of 100 (it was the biggest download, repeated every 2 to 5 seconds per match). The weather and sky watch ask less and less
+  often when the service can't be reached (3, 6, 12 ... 60 minutes) and write one line, not a stack trace. Every half hour the log gets a
+  *Health* line with the island's own processor, memory and network use (counted from .NET's socket counters; nothing is sent anywhere),
+  and the memory it isn't using is given back when you are away, 90 seconds after start and while a game runs.
+- **A dock on the right edge** (Settings > Island & position > *Stick to the right screen edge*). The island becomes a slim, soft tab
+  on the edge of the screen. A goal, a notification, a volume change or the mouse resting on the tab for a moment slides the island out
+  (a small overshoot, then it settles); about a second after it is done it slides back. The tab takes the colour of what is going on
+  behind it (music playing, a match on). While it is away nothing of it is drawn. The window ends exactly at the screen's edge, so
+  nothing shows on a monitor next to it (pick the monitor whose right edge you want, and drag the island up or down to place it). Cards
+  open from its middle, the small windows that open beside the island (the quick note, the prediction picker) sit on its open side.
+- **Even corners.** Layers inside the island with square corners (the glass sheen, the time-of-day light) showed as a square past the
+  curve at a corner, and the gold rim faded to nothing at two of them. Everything inside the island is now cut to its own rounded shape,
+  and the rim is the same all the way round.
+- **More motion, softly** (Settings > Appearance > *Motion*: Off, Comfortable (default), Expressive). A library of 83 designs: 37 arrivals, 12
+  departures, 10 flourishes for an icon and 24 choreographies that bring a card's icon, texts and buttons in as one piece; each plays from the
+  side the island opens from. A card is given a choreography that suits what it is (a battery card arrives calmly, a score lively, a
+  network card snappily) and never the same one twice running; each app's notifications always arrive their own way, so you can tell who
+  is calling by how it comes in; the old content leaves in one of twelve ways; a bar fills from empty. Beyond the library: the island lifts a
+  hair when the mouse is on it, gives a little when the wheel turns, stretches when you pick it up and settles like jelly, the play symbol
+  turns into pause, the song's title, artist and cover come in from the side the song came from (previous or next), the volume ring pulses
+  with every step, and when nothing has happened for a minute or so it breathes, nods or glints once. All one-shots made of transforms and
+  opacity: nothing runs while the island is at rest. Comfortable keeps turns, skews and overshoot small; everything is off while a game runs,
+  on low battery, or when Windows is set to show no animations. These are 83 designs plus about 16 touches, which combine with the feel, the
+  side and the level into hundreds of different sequences: not 500 separate hand-made animations.
+
 ## v1.30 — every kind of goal gets its own replay, and a network meter that tells the truth
 
 - **Goals from a dead ball open with the ball being set up.** ESPN files every goal with the situation it came from; the replay now

@@ -36,7 +36,12 @@ public partial class IslandWindow
         if (!_s.ClickThrough || !IsVisible || _hwnd == IntPtr.Zero) { if (_peek.Open) EndPeek(); return; }
         var (x, y) = NativeMethods.CursorPos();
         bool over;
-        try { over = Under(Pill, x, y) || (_splitShown && Under(MatchIsland, x, y)); }
+        try
+        {
+            // docked: while the island is away the tab is the place to rest on (the island itself is outside this window, over the next monitor)
+            over = DockOn ? (_dockOut && (Under(Pill, x, y) || (_splitShown && Under(MatchIsland, x, y)))) || Under(DockZone, x, y)
+                          : Under(Pill, x, y) || (_splitShown && Under(MatchIsland, x, y));
+        }
         catch (InvalidOperationException) { return; }
         bool button = NativeMethods.KeyDown(0x01) || NativeMethods.KeyDown(0x02);
         switch (_peek.Tick(DateTime.UtcNow, over, x, y, button))
@@ -63,6 +68,8 @@ public partial class IslandWindow
     {
         NativeMethods.SetClickThrough(_hwnd, false);
         _hovering = true;
+        HoverLift(true);
+        if (DockOn && !_dockOut) { SetDock(true); return; }          // the tab was rested on: the island slides out (a click then opens it)
         UpdateIdleVisibility();                       // shows it even when it was hidden for being idle
         Manager?.HoverEnter();
         // a resting island opens its player (with the games row); a card already up just becomes clickable
@@ -75,9 +82,11 @@ public partial class IslandWindow
         _peek.Reset();
         NativeMethods.SetClickThrough(_hwnd, _s.ClickThrough);
         _hovering = false;
+        HoverLift(false);
         Manager?.HoverLeave();
         if (_peekOpenedPlayer && _mode == IslandMode.Media) { Manager?.Show(null, false); Collapse(); }
         _peekOpenedPlayer = false;
         UpdateIdleVisibility();
+        if (DockOn && _mode == IslandMode.Compact) DockLater(0.9);
     }
 }

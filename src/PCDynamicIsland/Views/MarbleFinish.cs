@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using PCDynamicIsland.Core;
 
 namespace PCDynamicIsland.Views;
@@ -44,10 +45,11 @@ public static class MarbleFinish
         return b;
     }
 
+    // the gold rim: brightest where the light falls (top left, bottom right) but never fading to nothing, so no corner looks cut
     public static readonly Brush Rim = F(new LinearGradientBrush(new GradientStopCollection
     {
-        new(Color.FromArgb(0xD8, 0xF0, 0xD9, 0x9E), 0), new(Color.FromArgb(0x78, 0xCB, 0xA6, 0x5E), 0.18), new(Color.FromArgb(0x26, 0xC9, 0xA4, 0x5C), 0.5),
-        new(Color.FromArgb(0x44, 0xC9, 0xA4, 0x5C), 0.82), new(Color.FromArgb(0xA8, 0xE8, 0xCA, 0x86), 1)
+        new(Color.FromArgb(0xE0, 0xF0, 0xD9, 0x9E), 0), new(Color.FromArgb(0xB4, 0xDB, 0xB8, 0x6C), 0.22), new(Color.FromArgb(0x8C, 0xCB, 0xA6, 0x5E), 0.5),
+        new(Color.FromArgb(0x9C, 0xCB, 0xA6, 0x5E), 0.78), new(Color.FromArgb(0xC8, 0xE8, 0xCA, 0x86), 1)
     }, new Point(0, 0), new Point(1, 1)));
 
     public static readonly Brush InnerRim = F(new LinearGradientBrush(Color.FromArgb(0x3A, 0xE6, 0xC8, 0x86), Color.FromArgb(0x08, 0xE6, 0xC8, 0x86), 90));
@@ -78,7 +80,7 @@ public static class MarbleFinish
         lock (Lights)
         {
             if (Lights.TryGetValue(argb, out var b)) return b;
-            if (Lights.Count >= 12) Lights.Clear();
+            if (Lights.Count >= 3) Lights.Clear();          // each one is a picture: three colours at a time is plenty
             return Lights[argb] = BuildLight(argb);
         }
     }
@@ -102,12 +104,29 @@ public static class MarbleFinish
             dc.Pop();
         }
         g.Freeze();
-        var b = new DrawingBrush(g) { Stretch = Stretch.None, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Top };
-        RenderOptions.SetCachingHint(b, CachingHint.Cache);
-        RenderOptions.SetCacheInvalidationThresholdMinimum(b, 0.5);
-        RenderOptions.SetCacheInvalidationThresholdMaximum(b, 2);
-        b.Freeze();
-        return b;
+        // kept as a picture: fading a vector brush in and out on every beat drew every vein again each time (a tenth of a CPU core while music played)
+        try
+        {
+            // as sharp as the screen shows it (the island's own scale is below 1), not sharper: a bigger picture is memory the eye can't use
+            double dpi = System.Windows.Application.Current?.MainWindow is { } w ? VisualTreeHelper.GetDpi(w).DpiScaleX : 1.0;
+            double scale = Math.Clamp(dpi, 1.0, 2.0);
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen()) dc.DrawDrawing(g);
+            var rtb = new RenderTargetBitmap((int)Math.Ceiling(Marble.Width * scale), (int)Math.Ceiling(Marble.Height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            rtb.Render(dv);
+            rtb.Freeze();
+            var ib = new ImageBrush(rtb) { Stretch = Stretch.None, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Top };
+            ib.Freeze();
+            return ib;
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("Vein light picture failed", ex);
+            var b = new DrawingBrush(g) { Stretch = Stretch.None, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Top };
+            RenderOptions.SetCachingHint(b, CachingHint.Cache);
+            b.Freeze();
+            return b;
+        }
     }
 
     private static T F<T>(T f) where T : Freezable { f.Freeze(); return f; }

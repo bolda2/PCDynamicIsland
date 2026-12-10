@@ -31,6 +31,8 @@ public sealed partial class FootballModule
 
     public static readonly TimeSpan FastMine = TimeSpan.FromSeconds(2), FastOther = TimeSpan.FromSeconds(5);
     private const int PageSize = 100, MaxWatched = 6;
+    /// <summary>A read of the newest plays asks for a small page (25 plays): the page of 100 it used to ask for was fetched every 2 to 5 s per match.</summary>
+    private const int PollPage = 25;
 
     /// <summary>The newest plays kept for a match being watched (oldest first), or null when it isn't: a goal's replay can start from these
     /// without asking ESPN again.</summary>
@@ -102,15 +104,15 @@ public sealed partial class FootballModule
                 w.Count = count;
                 return;
             }
-            int page = Math.Max(1, (w.Count + PageSize - 1) / PageSize);
-            var first = await PlaysPageAsync(url, page, PageSize, cts.Token);
+            int page = Math.Max(1, (w.Count + PollPage - 1) / PollPage);
+            var first = await PlaysPageAsync(url, page, PollPage, cts.Token);
             int seen = first.Count;
             if (seen == 0 && first.Items.Count == 0) { lock (_state) { t.Backoff = Math.Min(60, Math.Max(15, t.Backoff * 2)); } return; }     // no play-by-play for this match
             lock (_state) { t.Backoff = 0; t.Fails = 0; }
             var fresh = w.Absorb(first.Items);
-            for (int next = page + 1; (next - 1) * PageSize < seen && next <= page + 3; next++)
+            for (int next = page + 1; (next - 1) * PollPage < seen && next <= page + 4; next++)
             {
-                var more = await PlaysPageAsync(url, next, PageSize, cts.Token);
+                var more = await PlaysPageAsync(url, next, PollPage, cts.Token);
                 seen = Math.Max(seen, more.Count);
                 fresh.AddRange(w.Absorb(more.Items));
             }
@@ -124,7 +126,7 @@ public sealed partial class FootballModule
             lock (_state) { first = ++t.Fails == 1; t.Backoff = Math.Min(60, Math.Max(10, t.Backoff * 2)); }
             if (first) Logger.Info($"Fast goals {m.LeagueId}/{m.Id}: {ex.GetType().Name}");
         }
-        finally { lock (_state) { t.Busy = false; t.Due = DateTime.UtcNow + TimeSpan.FromSeconds(Math.Max(t.Backoff, (mine ? FastMine : FastOther).TotalSeconds)); } }
+        finally { lock (_state) { t.Busy = false; t.Due = DateTime.UtcNow + TimeSpan.FromSeconds(Math.Max(t.Backoff, (mine ? FastMine : FastOther).TotalSeconds * (Quiet ? (mine ? 1.5 : 4) : 1))); } }
     }
 
     /// <summary>A goal among the new plays that the scoreboard hasn't shown yet is announced now; a goal taken back (the feed's own score fell
