@@ -7,6 +7,13 @@
   <a href="https://github.com/bolda2/PCDynamicIsland/raw/main/docs/media/PCDynamicIsland-reel.mp4">download the MP4</a>
 </p>
 
+<p align="center">
+  <a href="https://bolda2.github.io/PCDynamicIsland/promo.html"><img src="docs/media/promo-poster.jpg" width="560" alt="PC Dynamic Island - every feature in 2:48"></a>
+  <br>
+  <b><a href="https://bolda2.github.io/PCDynamicIsland/promo.html">▶ Watch the full tour</a></b> (2:48, Arabic captions) or
+  <a href="https://github.com/bolda2/PCDynamicIsland/raw/main/docs/media/PCDynamicIsland-promo.mp4">download the MP4</a>
+</p>
+
 A floating "Dynamic Island" for Windows: your music with a live wave, live football (goals, yellow and red cards, penalties, full
 time), notifications that drop in, a control center you pull down, a gaming center that tells you who's eating the internet, and
 your keyboard, mouse and PC lighting up with every moment (OpenRGB / Logitech G HUB). Free and open source.
