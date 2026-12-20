@@ -43,8 +43,8 @@ public sealed partial class App
     {
         if (_studio) return;
         _studio = true;
-        bool test = which == "tour-test", looksOnly = which == "tour-looks", extra = which == "tour-extra", shots = which is "tour-shots" or "tour-shots-cards", onlyCards = which == "tour-shots-cards", film = which is "tour-film" or "tour-film-long", longFilm = which == "tour-film-long", skip = false;
-        string dir = Path.Combine(Path.GetTempPath(), longFilm ? "PCDynamicIsland-film2" : film ? "PCDynamicIsland-film" : extra ? "PCDynamicIsland-tour2" : "PCDynamicIsland-tour");
+        bool test = which == "tour-test", looksOnly = which == "tour-looks", extra = which == "tour-extra", shots = which is "tour-shots" or "tour-shots-cards", onlyCards = which == "tour-shots-cards", film = which is "tour-film" or "tour-film-long" or "tour-swap", longFilm = which == "tour-film-long", swap = which == "tour-swap", skip = false;
+        string dir = Path.Combine(Path.GetTempPath(), swap ? "PCDynamicIsland-swap" : longFilm ? "PCDynamicIsland-film2" : film ? "PCDynamicIsland-film" : extra ? "PCDynamicIsland-tour2" : "PCDynamicIsland-tour");
         string shotDir = Path.Combine(Logger.Dir, "shots");          // tour-shots: one picture per state instead of a film (the catalogue of looks)
         int shotN = 0;
         var oldPos = _s.Position; bool oldDock = _s.DockToTop, oldEdge = _s.EdgeDock, oldCorner = _s.CornerL; double oldScale = _s.IslandScale;
@@ -135,7 +135,7 @@ public sealed partial class App
             }
             else
             {
-                var rec = new IslandRecorder((System.Windows.FrameworkElement)_island.Content, dir, longFilm ? 134 : film ? 44 : extra ? 90 : test || looksOnly ? 40 : 380, film ? 2.3 : 2.2, () => _island.PillBounds(), null,
+                var rec = new IslandRecorder((System.Windows.FrameworkElement)_island.Content, dir, longFilm ? 134 : swap ? 17 : film ? 44 : extra ? 90 : test || looksOnly ? 40 : 380, film ? 2.3 : 2.2, () => _island.PillBounds(), null,
                     () => { _island.RefreshProgress(); }, film && !longFilm ? 60 : 30);
                 done = rec.Start();
                 Logger.Info("Tour: recording");
@@ -252,7 +252,27 @@ public sealed partial class App
                 skip = true;                                    // the ordinary scenes below are not played in this recording
             }
 
-            if (film && !longFilm)
+            if (swap)
+            {
+                // one card straight after another, no rest between them (<c>--widget tour-swap</c>): how a card turns into the next
+                Task Shot(string name, double seconds, Action show) => Scene(name, seconds / TourBar, show);
+                IslandRequest Message(string who, string text, string app, Color tint) =>
+                    new(IslandKind.Notification, 2, "n:" + app + "|" + who + "|swap", 4, who, text, Glyph: "\uE8BD", Tint: tint, Chip: app);
+                _island.UpdateMedia(MediaInfo.Idle, force: true);
+                await Shot("idle", 0.6, Rest);
+                await Shot("message", 1.7, () => Card(Message("Omar", "\u062C\u0627\u064A \u0627\u0644\u0645\u0627\u062A\u0634 \u0627\u0644\u0646\u0647\u0627\u0631\u062F\u0647\u061F", "WhatsApp", Color.FromRgb(0x30, 0xD1, 0x58))));
+                await Shot("code", 1.7, () => Card(CodeCard(new NotificationPosted("Bank", "Your verification code is 482915", "Bank", 4), "482915", "")));
+                await Shot("timer", 1.7, () => { var tm = new QuickTimerState(); tm.Start(TimeSpan.FromMinutes(10), DateTime.UtcNow); Card(MoreCards.Timer(tm, DateTime.UtcNow, () => { }, () => { }, () => { }, () => { })); });
+                await Shot("battery", 1.7, () => Card(WidgetCards.Battery(new BatterySnapshot(true, 64, true, true, null), "plugged")));
+                await Shot("discord", 1.7, () => Card(Message("Sara", "see you at 9", "Discord", Color.FromRgb(0x58, 0x65, 0xF2))));
+                await Shot("mail", 1.7, () => Card(Message("Design review", "starts in 12 minutes", "Outlook", Color.FromRgb(0x0A, 0x84, 0xFF))));
+                await Shot("gpu", 1.7, () => Card(WidgetCards.Gpu(new GpuStatsChanged("Radeon RX 7800 XT", 58, 6UL * 1024 * 1024 * 1024, 16UL * 1024 * 1024 * 1024))));
+                await Shot("clipboard", 1.7, () => Card(WidgetCards.Clipboard("https://example.com/trip-photos-2026", () => { })));
+                await Shot("rest-end", 1.0, Rest);
+                skip = true;
+            }
+
+            if (film && !longFilm && !swap)
             {
                 // the ad's raw footage (<c>--widget tour-film</c>): every card opens out of the resting pill and folds back into it, so any two
                 // shots cut together on the same frame

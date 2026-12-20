@@ -903,6 +903,9 @@ public partial class IslandWindow : Window, IIslandPresenter
 
     private void PresentNow(IslandRequest r)
     {
+        var old = CaptureCard(r);          // one card becoming another: its icon travels and its words slide (IslandWindow.CardMorph.cs)
+        _cardMorphing = old != null;
+        _shownKey = r.Key;
         CardShown?.Invoke(r);
         // the card's colour for the line along its top: a goal in the scoring side's colour, other match cards in the competition's,
         // everything else in its kind's colour (an alert's own tint first)
@@ -948,13 +951,16 @@ public partial class IslandWindow : Window, IIslandPresenter
             case IslandKind.Thermal:
             case IslandKind.Discord:
             case IslandKind.Summary:
-                if (_mode == IslandMode.Widget && _widgetReq != null && _widgetReq.Key != r.Key && !_effectsReduced) SwapWidget(r);
-                else { _widgetExpanded = false; UpdateWidget(r); Transition(IslandMode.Widget); }
+                // the swap brings the new content in itself, when the old has left: nothing may arrive on the old one meanwhile
+                if (old == null && _mode == IslandMode.Widget && _widgetReq != null && _widgetReq.Key != r.Key && !_effectsReduced) { SwapWidget(r); PlayOpenEffect(r); return; }
+                _widgetExpanded = false; UpdateWidget(r); Transition(IslandMode.Widget);
                 break;
             default: Transition(IslandMode.Media); break;
         }
+        _cardMorphing = false;
         PlayOpenEffect(r);
-        PlayContentEntrance();
+        if (old != null) MorphCard(old);
+        else PlayContentEntrance();
         if (r.Kind == IslandKind.Notification) { NoticeShown?.Invoke(r.Tint ?? _accent.Color); Glow(r.Tint ?? _accent.Color, GlowKind.Flash); }
     }
 
@@ -2742,6 +2748,13 @@ public partial class IslandWindow : Window, IIslandPresenter
         foreach (var (mode, panel) in _panels)
         {
             panel.BeginAnimation(OpacityProperty, null);
+            if (_cardMorphing && (mode == m || panel.Visibility == Visibility.Visible))
+            {
+                // a card turning into a card: no cross-fade here, the morph moves the pieces itself
+                if (mode == m) { panel.Visibility = Visibility.Visible; panel.Opacity = 1; panel.RenderTransform = Transform.Identity; }
+                else { panel.Opacity = 0; panel.Visibility = Visibility.Collapsed; }
+                continue;
+            }
             if (mode == m)
             {
                 bool wasShown = panel.Visibility == Visibility.Visible && panel.Opacity > 0.01;

@@ -498,6 +498,11 @@
                 <!-- CONTROL CENTER: pull the island toward the screen to open it -->
                 <v:ControlCenterView x:Name="ControlView" Visibility="Collapsed"/>
 
+                <!-- one card turning into the next (IslandWindow.CardMorph.cs): pictures of the old card's words, which leave upward, and of its
+                     icon, which fades while the new icon travels from its place -->
+                <Image x:Name="CardGhost" HorizontalAlignment="Center" VerticalAlignment="Top" Stretch="Fill" IsHitTestVisible="False" Visibility="Collapsed"/>
+                <Image x:Name="TileGhost" HorizontalAlignment="Center" VerticalAlignment="Top" Stretch="Fill" IsHitTestVisible="False" Visibility="Collapsed"/>
+
                 <!-- depth: glass sheen and a thin light along the top edge; they drift a little with the cursor (parallax) -->
                 <Rectangle x:Name="Sheen" IsHitTestVisible="False" VerticalAlignment="Top" Margin="-12,0">
                     <Rectangle.Fill>
