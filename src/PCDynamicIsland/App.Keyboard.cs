@@ -17,11 +17,16 @@ public sealed partial class App
     /// <summary>A notification with a code: a card with the code big and a Copy button (it stays 25 seconds).</summary>
     private void ShowCode(NotificationPosted n, string code, string iconKey)
     {
-        string shown = code.Length == 6 ? code[..3] + " " + code[3..] : code;
         Play(Cue.Pop);
-        _mgr.Submit(new IslandRequest(IslandKind.Clipboard, 3, "otp:" + code, 25, shown, $"Code from {n.Source}" + (n.Title.Length > 0 && n.Title != n.Source ? " · " + n.Title : ""),
+        _mgr.Submit(CodeCard(n, code, iconKey));
+    }
+
+    private IslandRequest CodeCard(NotificationPosted n, string code, string iconKey)
+    {
+        string shown = code.Length == 6 ? code[..3] + " " + code[3..] : code;
+        return new IslandRequest(IslandKind.Clipboard, 3, "otp:" + code, 25, shown, $"Code from {n.Source}" + (n.Title.Length > 0 && n.Title != n.Source ? " · " + n.Title : ""),
             Glyph: "", IconKey: iconKey, Action1: "Copy code", OnAction1: () => CopyQuietly(code, "Code copied", "Paste it with Ctrl+V"),
-            Tint: Color.FromRgb(0x34, 0xD3, 0x99)));
+            Tint: Color.FromRgb(0x34, 0xD3, 0x99));
     }
 
     /// <summary>Puts text on the clipboard without a "copied" card and outside Windows' clipboard history (codes are private).</summary>

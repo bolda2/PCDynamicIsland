@@ -567,7 +567,7 @@ public sealed partial class App : Application
             case "netuse": WhoUsesTheInternet(); break;
             case "lights": TestLights(); break;
             case "reel": StudioReel(); break;
-            case "tour": case "tour-test": case "tour-looks": case "tour-extra": case "tour-shots": case "tour-shots-cards": StudioTour(cmd); break;
+            case "tour": case "tour-test": case "tour-looks": case "tour-extra": case "tour-shots": case "tour-shots-cards": case "tour-film": case "tour-film-long": StudioTour(cmd); break;
             case "perf-idle": case "perf-music": case "perf-game": case "perf-player": DemoPerf(cmd); break;
             case "settings": ShowSettings(); break;
             case "summary": _mgr.Show(BuildCard(IslandKind.Summary), false); break;

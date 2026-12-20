@@ -40,9 +40,12 @@ public sealed partial class App
 
     private static Color Argb(uint c) => Color.FromRgb((byte)(c >> 16), (byte)(c >> 8), (byte)c);
 
+    // While a film is recorded every frame is drawn on the UI thread, and a background-priority timer may wait seconds for its turn.
+    private static DispatcherPriority _afterPriority = DispatcherPriority.Background;
+
     private static void After(double seconds, Action a)
     {
-        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds) };
+        var t = new DispatcherTimer(_afterPriority) { Interval = TimeSpan.FromSeconds(seconds) };
         t.Tick += (_, _) => { t.Stop(); a(); };
         t.Start();
     }

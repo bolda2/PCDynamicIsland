@@ -43,8 +43,8 @@ public sealed partial class App
     {
         if (_studio) return;
         _studio = true;
-        bool test = which == "tour-test", looksOnly = which == "tour-looks", extra = which == "tour-extra", shots = which is "tour-shots" or "tour-shots-cards", onlyCards = which == "tour-shots-cards", skip = false;
-        string dir = Path.Combine(Path.GetTempPath(), extra ? "PCDynamicIsland-tour2" : "PCDynamicIsland-tour");
+        bool test = which == "tour-test", looksOnly = which == "tour-looks", extra = which == "tour-extra", shots = which is "tour-shots" or "tour-shots-cards", onlyCards = which == "tour-shots-cards", film = which is "tour-film" or "tour-film-long", longFilm = which == "tour-film-long", skip = false;
+        string dir = Path.Combine(Path.GetTempPath(), longFilm ? "PCDynamicIsland-film2" : film ? "PCDynamicIsland-film" : extra ? "PCDynamicIsland-tour2" : "PCDynamicIsland-tour");
         string shotDir = Path.Combine(Logger.Dir, "shots");          // tour-shots: one picture per state instead of a film (the catalogue of looks)
         int shotN = 0;
         var oldPos = _s.Position; bool oldDock = _s.DockToTop, oldEdge = _s.EdgeDock, oldCorner = _s.CornerL; double oldScale = _s.IslandScale;
@@ -63,6 +63,7 @@ public sealed partial class App
         void Mark(string name) => marks.Add((name, Now()));
         try
         {
+            if (film) _afterPriority = System.Windows.Threading.DispatcherPriority.Normal;     // the cards' own delays stay on time while every frame is drawn
             Logger.Info("Tour: setting up");
             _island.SetStealth(true);
             _s.Position = IslandPosition.TopCenter; _s.DockToTop = false; _s.EdgeDock = false; _s.IslandScale = 1.0;
@@ -79,7 +80,7 @@ public sealed partial class App
             MediaInfo Song() => new() { HasSession = true, IsPlaying = true, Title = "Neon Nights", Artist = "Studio Session", Status = "Playing",
                 Duration = TimeSpan.FromSeconds(214), BasePosition = TimeSpan.FromSeconds(31 + Now()), SnapshotUtc = DateTime.UtcNow, Art = art, CanPlayPause = true, Key = "tour" };
             _island.UpdateMedia(Song(), force: true);
-            if (!shots) _island.PreviewSkin(6);               // the stills show the island's own look, the film a showcase skin
+            if (!shots && !film) _island.PreviewSkin(6);      // the stills and the ad show the island's own look, the long film a showcase skin
 
             // ---- made-up football: El Clasico, late, my team scores
             var (live, fin) = ReelMatch();
@@ -134,8 +135,8 @@ public sealed partial class App
             }
             else
             {
-                var rec = new IslandRecorder((System.Windows.FrameworkElement)_island.Content, dir, extra ? 90 : test || looksOnly ? 40 : 380, 2.2, () => _island.PillBounds(), null,
-                    () => { _island.RefreshProgress(); }, 30);
+                var rec = new IslandRecorder((System.Windows.FrameworkElement)_island.Content, dir, longFilm ? 134 : film ? 44 : extra ? 90 : test || looksOnly ? 40 : 380, film ? 2.3 : 2.2, () => _island.PillBounds(), null,
+                    () => { _island.RefreshProgress(); }, film && !longFilm ? 60 : 30);
                 done = rec.Start();
                 Logger.Info("Tour: recording");
             }
@@ -149,7 +150,7 @@ public sealed partial class App
             {
                 if (onlyCards && name is not ("battery" or "battery-low" or "network" or "message")) return;       // tour-shots-cards: just the cards being redrawn
                 if (skip && !name.StartsWith("x-", StringComparison.Ordinal) && name != "end") return;
-                await At(T); Mark(name); show(); T += bars * TourBar;
+                await At(T); if (longFilm) T = Math.Max(T, Now()); Mark(name); show(); T += bars * TourBar;    // a late scene still gets its whole length
                 if (!shots || name == "end" || name.EndsWith("-end", StringComparison.Ordinal)) return;
                 double first = settle > 0 ? settle : Settle(name);
                 await Task.Delay(TimeSpan.FromSeconds(first));
@@ -157,6 +158,142 @@ public sealed partial class App
                 if (second.TryGetValue(name, out var again)) { await Task.Delay(TimeSpan.FromSeconds(again - first)); Still(name + "-b"); }
             }
             string K() => ":" + DateTime.Now.Ticks;
+
+            if (longFilm)
+            {
+                // the detailed ad (<c>--widget tour-film-long</c>): every feature in turn, each opening out of the pill, a rest between chapters
+                Task Shot(string name, double seconds, Action show) => Scene(name, seconds / TourBar, show);
+                var now = DateTime.Now;
+                var history = new[]
+                {
+                    new HistoryItem(now.AddMinutes(-3), "Omar", "\u062C\u0627\u064A \u0627\u0644\u0645\u0627\u062A\u0634 \u0627\u0644\u0646\u0647\u0627\u0631\u062F\u0647\u061F", "WhatsApp"),
+                    new HistoryItem(now.AddMinutes(-18), "Meeting soon", "Design review in 12 min", "calendar"),
+                    new HistoryItem(now.AddMinutes(-42), "Download finished", "Setup.exe", "downloads"),
+                    new HistoryItem(now.AddHours(-2), "Battery low", "9% - plug in your charger", "battery"),
+                };
+                var stats = new[] { new MatchStat("Possession", 56, 44, true), new MatchStat("Shots", 17, 9, false), new MatchStat("On target", 8, 3, false), new MatchStat("Corners", 7, 4, false) };
+                _island.UpdateMedia(MediaInfo.Idle, force: true);
+                await Shot("idle", 1.2, Rest);
+                // ---- music
+                _island.UpdateMedia(Song(), force: true);
+                await Shot("music", 2.0, Rest);
+                await Shot("player", 3.0, () => _mgr.Show(null, true));
+                await Shot("looks", 4.8, () => { for (int i = 1; i <= Looks.All.Length; i++) { var look = Looks.All[i % Looks.All.Length]; After((i - 1) * 0.45, () => _island.ApplyLook(look)); } });
+                await Shot("volume", 1.8, () => { Rest(); for (int i = 0; i < 9; i++) { int n = i; After(0.12 * n, () => _island.Present(new IslandRequest(IslandKind.Volume, 3, "film:vol" + n + K(), 2, "Speakers", "", 0.35 + n * 0.06))); } });
+                await Shot("rest-1", 0.9, Rest);
+                _island.UpdateMedia(MediaInfo.Idle, force: true);
+                // ---- messages
+                await Shot("message", 2.6, () => Card(new IslandRequest(IslandKind.Notification, 2, "n:WhatsApp|Omar|long", 4, "Omar", "\u062C\u0627\u064A \u0627\u0644\u0645\u0627\u062A\u0634 \u0627\u0644\u0646\u0647\u0627\u0631\u062F\u0647\u061F",
+                    Glyph: "", Tint: Color.FromRgb(0x30, 0xD1, 0x58), Motion: "slide", Chip: "WhatsApp")));
+                await Shot("code", 2.6, () => Card(CodeCard(new NotificationPosted("Bank", "Your verification code is 482915", "Bank", 4), "482915", "")));
+                await Shot("history", 3.4, () => Card(WidgetCards.History(history, 12, () => { }), 1.0));
+                await Shot("rest-2", 0.9, Rest);
+                // ---- football
+                await Shot("prematch", 4.0, () => Card(MoreCards.WithGuess(MoreCards.Prematch(pre, xiHome, xiAway), null, () => { }, new[] { 'W', 'W', 'D', 'W', 'W' }, new[] { 'W', 'L', 'W', 'W', 'D' }), 1.0));
+                await Shot("goal", 2.4, () => { goalCard = goalCard with { Key = "goal:long" }; ForgetGoal(goalCard.Key); Card(goalCard); });
+                await Shot("replay", 10.4, () => { if (_island.ShowingKey == goalCard.Key) AttachDrawing(goalCard, move); });
+                await Shot("yellow", 1.5, () => Card(MoreCards.MatchUpdate(new MatchChange(live with { Clock = "89'" }, "yellow", Card: new CardInfo("Gavi", "89'", false)))));
+                await Shot("red", 1.5, () => Card(MoreCards.MatchUpdate(new MatchChange(live with { Clock = "90'+1'" }, "red", Card: new CardInfo("Araujo", "90'+1'", false)))));
+                await Shot("var", 1.8, () => Card(MoreCards.MatchUpdate(new MatchChange(live with { Clock = "90'+2'", HomeScore = 2 }, "var", new GoalInfo("Kylian Mbappe", "90'+2'", true, false, false)))));
+                await Shot("shootout", 2.6, () => Card(MoreCards.Shootout(pens, kicks)));
+                await Shot("shotmap", 2.6, () =>
+                {
+                    var rnd = new Random(7);
+                    var dots = new List<ShotDot> { new(true, ShotOutcome.Goal, 97.3, 49, 23, "Vinicius"), new(false, ShotOutcome.Goal, 94.6, 51, 51, "Lewandowski"), new(true, ShotOutcome.Goal, 95.9, 50.7, 88, "Mbappe"), new(true, ShotOutcome.Goal, 88.5, 50, 93, "Mbappe") };
+                    for (int i = 0; i < 24; i++)
+                        dots.Add(new ShotDot(i % 7 < 4, i == 11 ? ShotOutcome.Woodwork : (i % 5) switch { 0 => ShotOutcome.Saved, 2 => ShotOutcome.Blocked, 4 => ShotOutcome.Saved, _ => ShotOutcome.Missed }, 70 + rnd.NextDouble() * 25, 22 + rnd.NextDouble() * 56, 3 + i * 3.6, ""));
+                    Card(MoreCards.ShotMap(fin, dots));
+                });
+                await Shot("table", 3.2, () => Card(MoreCards.Table(laliga, table, () => { }, 1), 1.0));
+                await Shot("fulltime", 3.2, () => Card(MoreCards.WithSummary(MoreCards.WithStats(MoreCards.MatchUpdate(new MatchChange(fin, "fulltime")), stats), new StarPlayer("Kylian Mbappe", true, "2 goals, 1 assist"), null)));
+                await Shot("rest-3", 1.2, Rest);
+                // ---- your day
+                await Shot("calendar", 3.2, () => Card(MoreCards.Calendar(new[]
+                {
+                    new CalOccurrence("Design review", "Room 4", now.AddMinutes(12), now.AddMinutes(57), "https://meet.example.com/abc"),
+                    new CalOccurrence("Lunch with Sara", "Cafe", now.AddHours(3), now.AddHours(4), ""),
+                    new CalOccurrence("Football with the guys", "Pitch 2", now.AddHours(7), now.AddHours(8.5), ""),
+                }, DateTime.Now, true, true, "", () => { }, () => { }), 1.2));
+                await Shot("focus", 1.8, () => Card(FocusCard(new FocusSnapshot(FocusPhase.Work, FocusRun.Running, TimeSpan.FromMinutes(17) + TimeSpan.FromSeconds(42), TimeSpan.FromMinutes(25), 2))));
+                await Shot("garden", 2.8, () => DemoGarden());
+                await Shot("timer", 1.8, () => { var tm = new QuickTimerState(); tm.Start(TimeSpan.FromMinutes(10), DateTime.UtcNow); Card(MoreCards.Timer(tm, DateTime.UtcNow, () => { }, () => { }, () => { }, () => { })); });
+                await Shot("shelf", 1.8, () => Card(MoreCards.Shelf(new[] { @"C:\Work\Proposal.pdf", @"C:\Work\Logo.png", @"C:\Work\Notes.txt" }, false, () => { }, () => { })));
+                await Shot("clipboard", 1.6, () => Card(WidgetCards.Clipboard("https://example.com/trip-photos-2026", () => { })));
+                await Shot("summary", 2.4, () => Card(SummaryCard(new DaySummary(DateTime.Today, new[] { new AppUsage("code", "Visual Studio Code", 142, 0xFF4FA8FF), new AppUsage("chrome", "Chrome", 96, 0xFFF5C451), new AppUsage("discord", "Discord", 38, 0xFF7A83FF) }, 312, 4, 100, "A long coding day, with four focus sessions"))));
+                await Shot("rest-4", 1.0, Rest);
+                // ---- the weather and Ramadan
+                await Shot("weather", 2.8, () => DemoWeather("weather-hot"));
+                await Shot("rain", 2.8, () => DemoWeather("weather-rain"));
+                await Shot("iftar", 3.4, () => ShowIftar(true));
+                await Shot("rest-5", 1.0, Rest);
+                // ---- the PC
+                await Shot("mood", 4.4, () => DemoMood("mood-ram"));
+                await Shot("system", 1.6, () => { _island.SetCompactMood(null); Card(WidgetCards.SystemStats(new SystemStatsChanged(37, 61, 9UL * 1024 * 1024 * 1024 + 800_000_000, 16UL * 1024 * 1024 * 1024))); });
+                await Shot("gpu", 1.6, () => Card(WidgetCards.Gpu(new GpuStatsChanged("Radeon RX 7800 XT", 58, 6UL * 1024 * 1024 * 1024, 16UL * 1024 * 1024 * 1024))));
+                await Shot("thermal", 1.8, () => Card(MoreCards.Thermal(new ThermalReading(68, 74, 41, 63, 1))));
+                await Shot("network", 3.4, () =>
+                {
+                    var down = new List<double>(new[] { 0.4, 2.1, 6.8, 14.2, 22.7, 31.5 }.Select(x => x * 1024 * 1024));
+                    double[] next = { 38.2, 41.6, 40.9, 36.4, 29.8, 24.5, 24.9, 33.1, 18.3, 9.2, 24.0, 31.0 };
+                    IslandRequest Net(double mb) => WidgetCards.NetSpeed(new NetworkSpeed(mb * 1024 * 1024, (0.2 + 0.07 * mb) * 1024 * 1024, true, "Home Wi-Fi", "Wi-Fi"), down);
+                    Card(Net(31.5));
+                    for (int i = 0; i < next.Length; i++) { int n = i; After(0.4 + 0.22 * n, () => { down.Add(next[n] * 1024 * 1024); _island.RefreshWidget(Net(next[n])); }); }
+                });
+                await Shot("hog", 2.6, () => Card(HogCard(new HogVerdict(HogKind.App, "steam", "Steam", 8.4 * 1024 * 1024, true, "", Array.Empty<int>(), Ping: 142, Usual: 38), true, false) with { OnAction1 = null }));
+                await Shot("battery", 1.8, () => Card(WidgetCards.Battery(new BatterySnapshot(true, 64, true, true, null), "plugged")));
+                await Shot("headset", 1.8, () => Card(DeviceCards.Connected("Wireless Headset", 82, true)));
+                await Shot("rest-6", 1.0, Rest);
+                // ---- safety and help
+                await Shot("link", 3.2, () => DemoLink("link-demo"));
+                await Shot("claude", 2.2, () => Card(ClaudeCard(new ClaudeNote("Stop", "", "MyProject", "خلّصت التعديل، والتستات كلها عدّت.", "demo"))));
+                await Shot("claude-wait", 2.0, () => Card(ClaudeCard(new ClaudeNote("Notification", "permission_prompt", "MyProject", "Claude needs your permission to use Bash", "demo"))));
+                await Shot("crash", 2.8, () => DemoCrash());
+                await Shot("rest-end", 2.0, Rest);
+                skip = true;                                    // the ordinary scenes below are not played in this recording
+            }
+
+            if (film && !longFilm)
+            {
+                // the ad's raw footage (<c>--widget tour-film</c>): every card opens out of the resting pill and folds back into it, so any two
+                // shots cut together on the same frame
+                Task Shot(string name, double seconds, Action show) => Scene(name, seconds / TourBar, show);
+                var down = new[] { 0.4, 2.1, 6.8, 14.2, 22.7, 31.5, 38.2, 41.6, 40.9, 36.4, 29.8, 24.5, 24.9, 25.1, 18.3, 9.2, 15.0, 24.0, 31.0, 28.0, 24.5 }.Select(x => x * 1024 * 1024).ToArray();
+                _island.UpdateMedia(MediaInfo.Idle, force: true);
+                await Shot("idle", 1.6, Rest);
+                await Shot("goal", 2.4, () => { goalCard = goalCard with { Key = "goal:film" }; ForgetGoal(goalCard.Key); Card(goalCard); });
+                await Shot("replay", 7.6, () => { if (_island.ShowingKey == goalCard.Key) AttachDrawing(goalCard, move); });
+                await Shot("rest-a", 1.3, Rest);
+                await Shot("message", 2.4, () => Card(new IslandRequest(IslandKind.Notification, 2, "n:WhatsApp|Omar|film", 4, "Omar", "\u062C\u0627\u064A \u0627\u0644\u0645\u0627\u062A\u0634 \u0627\u0644\u0646\u0647\u0627\u0631\u062F\u0647\u061F",
+                    Glyph: "", Tint: Color.FromRgb(0x30, 0xD1, 0x58), Motion: "slide", Chip: "WhatsApp")));
+                await Shot("rest-b", 1.0, Rest);
+                _island.UpdateMedia(Song(), force: true);
+                await Shot("music", 1.8, Rest);
+                await Shot("player", 2.8, () => _mgr.Show(null, true));
+                await Shot("music-b", 1.2, Rest);
+                _island.UpdateMedia(MediaInfo.Idle, force: true);
+                await Shot("rest-c", 0.8, Rest);
+                await Shot("weather", 2.8, () => DemoWeather("weather-hot"));
+                await Shot("rest-d", 0.9, Rest);
+                await Shot("mood", 4.0, () => DemoMood("mood-ram"));
+                await Shot("rest-e", 1.0, () => { Rest(); _island.SetCompactMood(null); });
+                // the flurry: one card straight after another, the island reshaping itself each time
+                await Shot("m-table", 0.75, () => Card(MoreCards.Table(laliga, table, () => { }, 1)));
+                await Shot("m-calendar", 0.75, () => { var n = DateTime.Now; Card(MoreCards.Calendar(new[] { new CalOccurrence("Design review", "Room 4", n.AddMinutes(12), n.AddMinutes(57), "https://meet.example.com/abc"), new CalOccurrence("Lunch with Sara", "Cafe", n.AddHours(3), n.AddHours(4), "") }, n, true, true, "", () => { }, () => { })); });
+                await Shot("m-garden", 0.75, () => DemoGarden());
+                await Shot("m-network", 0.75, () => Card(WidgetCards.NetSpeed(new NetworkSpeed(24.5 * 1024 * 1024, 3.2 * 1024 * 1024, true, "Home Wi-Fi", "Wi-Fi"), down)));
+                await Shot("m-claude", 0.75, () => DemoClaude(false));
+                await Shot("m-summary", 0.75, () => Card(SummaryCard(new DaySummary(DateTime.Today, new[] { new AppUsage("code", "Visual Studio Code", 142, 0xFF4FA8FF), new AppUsage("chrome", "Chrome", 96, 0xFFF5C451), new AppUsage("discord", "Discord", 38, 0xFF7A83FF) }, 312, 4, 100, "A long coding day, with four focus sessions"))));
+                await Shot("m-shotmap", 1.0, () =>
+                {
+                    var rnd = new Random(7);
+                    var dots = new List<ShotDot> { new(true, ShotOutcome.Goal, 97.3, 49, 23, "Vinicius"), new(false, ShotOutcome.Goal, 94.6, 51, 51, "Lewandowski"), new(true, ShotOutcome.Goal, 88.5, 50, 93, "Mbappe") };
+                    for (int i = 0; i < 24; i++)
+                        dots.Add(new ShotDot(i % 7 < 4, i == 11 ? ShotOutcome.Woodwork : (i % 5) switch { 0 => ShotOutcome.Saved, 2 => ShotOutcome.Blocked, 4 => ShotOutcome.Saved, _ => ShotOutcome.Missed }, 70 + rnd.NextDouble() * 25, 22 + rnd.NextDouble() * 56, 3 + i * 3.6, ""));
+                    Card(MoreCards.ShotMap(fin, dots));
+                });
+                await Shot("rest-end", 2.0, Rest);
+                skip = true;                                    // the ordinary scenes below are not played in this recording
+            }
 
             // ---------------------------------------------------------------- the island and its music
             if (shots && !onlyCards)

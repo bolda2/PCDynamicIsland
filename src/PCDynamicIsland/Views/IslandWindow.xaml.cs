@@ -2198,7 +2198,9 @@ public partial class IslandWindow : Window, IIslandPresenter
         // Arabic reads from the right: the words, not the whole card
         var flow = r.Rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         WidgetTitle.FlowDirection = WidgetSub.FlowDirection = flow;
-        WidgetBody.FlowDirection = r.Rtl || HasArabic(r.Body) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;      // an Arabic line reads from the right even in a card that isn't
+        // An Arabic line reads from the right even in a card that isn't. The notification history is the exception: every line there
+        // starts with its time, and one Arabic message used to turn the whole list around and scramble the English lines.
+        WidgetBody.FlowDirection = r.Rtl || (r.Kind != IslandKind.History && HasArabic(r.Body)) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         if (r.Tall) { _widgetW = Math.Max(_widgetW, 460); WidgetPanel.Width = _widgetW; }
 
         bool hasBar = r.Progress >= 0;
@@ -2423,7 +2425,7 @@ public partial class IslandWindow : Window, IIslandPresenter
         var m = v.Match; if (m == null) return;
         // same identity as the board's own reset key, so every card that resets the board also reloads its pictures
         string key = $"{v.Kind}|{v.Tag}|{m.Id}|{m.HomeScore}-{m.AwayScore}|{v.League.Id}|{v.Rows.Count}|{v.Goal?.Scorer}|{m.HomeId}|{m.AwayId}";
-        if (key == _imgKey) return;
+        if (key == _imgKey && Board.HomeLogo != null) return;      // a board cleared by another card in between has lost its pictures: load them again
         _imgKey = key;
         if (v.Kind == MatchViewKind.Board)
         {
